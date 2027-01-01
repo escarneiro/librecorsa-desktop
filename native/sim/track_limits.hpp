@@ -25,7 +25,10 @@ struct LimitsRules {
         /// One point each time
         Strikes,
         /// By what it gained, in quarter points
-        Points
+        Points,
+        /// Warnings: each third one is 3 s the first time and 5 s after that. A room's, unless its host chose
+        /// others
+        Classic
     };
     Scoring scoring = Scoring::Points;
     /// So many points are the first time penalty, twice as many the second, and three times as many the end
@@ -35,7 +38,7 @@ struct LimitsRules {
 };
 /// @param preset "open_wheel", "endurance_sprint", or "auto": by the car's class
 bool openWheelRules(std::string_view carClass, std::string_view preset);
-/// @param preset as above
+/// @param preset as above, or "classic"
 /// @param limits "auto" or "off"
 LimitsRules limitsRules(std::string_view carClass, std::string_view preset, std::string_view limits);
 
@@ -65,6 +68,24 @@ double lastCornerFrom(double length, std::span<const Turn> turns, bool hillClimb
 /// @param speeds m/s, evenly round the lap
 double secondsBetween(std::span<const double> speeds, double length, double from, double to);
 
+/// Another car in the player's race
+struct LimitsRival {
+    /// By which it is known
+    std::size_t car = 0;
+    /// 1 for the leader
+    std::size_t position = 0;
+    bool inPits = false;
+    bool out = false;
+    bool offTrack = false;
+    /// It stands about, crawls or has spun
+    bool hazard = false;
+    /// m/s, if anybody knows
+    std::optional<double> speed{};
+
+    /// Only from such a car can a place be taken that has to be given back
+    bool races() const;
+};
+
 /// The player's car, once a step
 struct LimitsFrame {
     double seconds = 0.0;
@@ -88,6 +109,10 @@ struct LimitsFrame {
     std::optional<double> behindBest{};
     /// In a race, 1 for the leader
     std::optional<std::size_t> position{};
+    /// All the others in it. None if only its own place is known: then each one gained counts
+    std::optional<std::span<const LimitsRival>> rivals{};
+    /// It touched another car
+    bool touched = false;
     /// m/s
     double speed = 0.0;
     // World (m)
@@ -149,10 +174,11 @@ struct LimitsReading {
 };
 
 /// Outside a race, a lap on which all four wheels leave the track doesn't count. In a race the car is judged
-/// once it is back: who gained by it has some seconds to give that back, or gets points. A barrier costs the
-/// lap, and in a race a point. A cut course costs more time than it saved.
+/// once it is back: who gained by it has some seconds to give that back, or gets points. A place counts only
+/// if it was taken from a car that races, and not by one that was pushed off. A barrier costs the lap, and in
+/// a race a point for every few seconds along it. A cut course costs more time than it saved, up to a limit.
 ///
-/// Left out: the web's rules of online races, its flashback, and its frames that take too long.
+/// Left out: the web's frames that take too long.
 class TrackLimits {
 public:
     /// Time from one place of the lap forwards to another on a lap to compare with (s), if there is one
@@ -176,10 +202,22 @@ public:
     /// The car was put elsewhere since the last `watch`, as by a tow: that is no short cut. (The web forgets
     /// this on a circuit without a pit lane, and may add 10 s to the tow.)
     void moved() { lastS_.reset(); }
+    /// The car goes back to an earlier moment (the web's `noteFlashback`). Its lap is gone, which the caller
+    /// sees to: this says so. Outside a race the next lap goes too, or a lap could begin with what it had
+    /// gained
+    struct Back {
+        double seconds = 0.0;
+        /// Over the line, to an earlier lap or to before the first
+        bool overLine = false;
+        /// To past the last corner
+        bool lastCorner = false;
+    };
+    void goBack(const Back& back);
     /// After the car's own step
     std::optional<Verdict> watch(const LimitsFrame& frame);
 
     bool inRace() const { return rules_.has_value(); }
+    bool classic() const { return rules_ && rules_->scoring == LimitsRules::Scoring::Classic; }
     /// Not decided yet: a lap that ends now doesn't count
     bool undecided() const { return away_.has_value(); }
     /// s to add to its race
@@ -192,11 +230,17 @@ private:
     enum class Reason { Overtook, Cut, DidNotLift, Wall, Gained };
     /// Off the track, until that is decided
     struct Away {
+        /// When it left
+        double began = 0.0;
         int lap = 1;
         double off = 0.0;
         double back = 0.0;
         std::optional<double> behindBest;
         std::optional<std::size_t> position;
+        /// Who was before it, if that is known
+        std::optional<std::vector<std::size_t>> before{};
+        /// Another car touched it just before, or while it was off
+        bool pushed = false;
         double leastThrottle = 0.0;
         double mostBrake = 0.0;
         bool inside = false;
@@ -207,6 +251,8 @@ private:
         /// To be as far behind the best lap again
         std::optional<double> until{};
         std::optional<std::size_t> giveBack{};
+        /// To these cars, if they are known
+        std::optional<std::vector<std::size_t>> owedTo{};
         double owes = 0.0;
         double done = 0.0;
         double left = 0.0;
@@ -215,7 +261,9 @@ private:
         double throttle = 0.0;
         bool braked = false;
         double bends = 0.0;
-        double lastS = 0.0;
+        /// None after it was put back to an earlier moment, and then its way isn't measured any more
+        std::optional<double> lastS{};
+        bool followed = true;
         double leftAt = 0.0;
         double backAt = 0.0;
         /// The road's inside edge and the car's own way since it left the track (m)
@@ -231,6 +279,13 @@ private:
         double at = 0.0;
     };
     using Judged = std::optional<Verdict>;
+
+    /// Places taken from cars that race, and which cars those are, if that is known
+    struct Taken {
+        std::size_t places = 0;
+        std::optional<std::vector<std::size_t>> from{};
+    };
+    static Taken takenBy(const Away& away, const LimitsFrame& f);
 
     bool touchesWall(const LimitsFrame& f);
     bool lapStarts(const LimitsFrame& f);
@@ -261,7 +316,11 @@ private:
     int strikes_ = 0;
     double penalty_ = 0.0;
 
+    // On the track last: its place, and who was before it
     std::optional<std::size_t> position_;
+    std::optional<std::vector<std::size_t>> before_;
+    /// When another car touched it last
+    std::optional<double> touchedAt_;
     std::optional<Away> away_;
     /// m along the lap in the last frame
     double moved_ = 0.0;
@@ -270,6 +329,8 @@ private:
     /// The next lap doesn't count either, for a barrier
     bool nextLap_ = false;
     bool nextForWall_ = false;
+    /// When that was decided
+    double nextLapAt_ = 0.0;
     std::optional<int> lap_;
     double lapTime_ = 0.0;
 
@@ -278,6 +339,8 @@ private:
     std::optional<Spot> onRoad_;
     /// Where the car left the road for a cut that isn't paid yet
     std::optional<Spot> cutFrom_;
+    /// And when that was noticed
+    double cutAt_ = 0.0;
     bool afterCut_ = false;
 
     std::optional<double> wall_;
@@ -285,6 +348,9 @@ private:
     std::deque<double> touches_;
     bool onWall_ = false;
     bool touchesNow_ = false;
+    /// When riding along it last cost a point, and on which lap: none if this contact hasn't cost one yet
+    double struckAt_ = 0.0;
+    std::optional<int> struckLap_;
 
     std::shared_ptr<const LimitsCall> call_;
     double calledAt_ = 0.0;

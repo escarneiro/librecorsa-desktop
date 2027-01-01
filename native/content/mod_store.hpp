@@ -17,7 +17,7 @@ namespace lcd {
 // `installPackage`, whose place is the browser's storage): checked whole before anything is kept, in the same
 // words.
 
-/// What an import reads from: a zip's entries, or a folder's files
+/// What an import reads from: an archive's entries, or a folder's files
 class PackageSource {
 public:
     virtual ~PackageSource() = default;
@@ -31,8 +31,8 @@ protected:
     std::vector<std::pair<std::string, std::uint64_t>> files_;
 };
 
-/// Throws a ZipError
-std::unique_ptr<PackageSource> zipSource(const std::filesystem::path& archive);
+/// A .zip, .7z or .rar, told by what is in it and not by its name. Throws a ZipError
+std::unique_ptr<PackageSource> archiveSource(const std::filesystem::path& archive);
 /// A folder's files, under the folder's own name as a browser gives them; at most one more than a package may
 /// have
 std::unique_ptr<PackageSource> folderSource(const std::filesystem::path& folder);
@@ -57,7 +57,7 @@ struct InstallResult {
     /// An installed version of it made way
     bool replaced = false;
     std::vector<std::string> errors;
-    /// `foreignContent`, or "7z" or "rar" for such an archive
+    /// `foreignContent`
     std::string foreign;
 };
 
@@ -65,7 +65,7 @@ struct InstallResult {
 /// all of it is written it waits beside them, so an update that fails leaves the installed version as it was.
 /// Never throws.
 InstallResult installPackage(PackageSource& source, const std::filesystem::path& folder);
-/// The same from a zip or a folder on the disk
+/// The same from an archive or a folder on the disk
 InstallResult installPackageFrom(const std::filesystem::path& from, const std::filesystem::path& folder);
 
 /// The packages in a folder of them, by id: folders with a `mod.json` that names one, up to three down. One

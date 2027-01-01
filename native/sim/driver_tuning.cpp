@@ -2,6 +2,7 @@
 
 #include "core/jsmath.hpp"
 #include "sim/lap_ring.hpp"
+#include "sim/own_line.hpp"
 #include "sim/vehicle_parts.hpp"
 
 #include <algorithm>
@@ -30,7 +31,7 @@ constexpr double kPiece = 400.0;
 /// Nothing brakes worse than this (m/s²)
 constexpr double kLeastBraking = 8.0;
 /// How much of its speed a car that would fly over a crest gives up, at most: 8% for a driver of all caution
-constexpr double kCrests = 0.08 * 0.2;
+constexpr double kCrests = 0.08;
 /// The road bends (1/m)
 constexpr double kBend = 0.004;
 /// Nobody is slower (m/s)
@@ -59,6 +60,10 @@ bool LapSection::has(double s, double length) const {
     const double a = wrap(from, length);
     const double b = wrap(to, length);
     return a <= b ? x >= a && x < b : x >= a || x < b;
+}
+
+const RaceClass& raceClassOf(const CarData& car) {
+    return drivenLine(car) == RacingLine::F1 ? kFormulaClass : kGtClass;
 }
 
 std::vector<LapSection> lapSections(const Track& track) {
@@ -124,7 +129,8 @@ BrakingBySpeed brakingOf(std::span<const float> speeds, double length) {
 
 std::vector<double> targetSpeeds(std::span<const float> own, const Track& track,
                                  const std::function<SpeedChange(double)>& change,
-                                 const BrakingBySpeed& braking) {
+                                 const BrakingBySpeed& braking, double crests) {
+    const double overCrests = kCrests * crests;
     const std::size_t n = own.size();
     const double step = track.length() / static_cast<double>(n);
     std::vector<double> out(n);
@@ -139,8 +145,8 @@ std::vector<double> targetSpeeds(std::span<const float> own, const Track& track,
             static_cast<double>(own[(i + 1) % n]) <= speed + 0.05 || std::abs(road.curvature) > kBend;
         double wanted = held ? speed * here.corners : speed;
         if (road.verticalCurvature < 0.0)
-            wanted *=
-                1.0 - kCrests * clamp((-road.verticalCurvature * speed * speed) / (2.0 * kGravity), 0.0, 1.0);
+            wanted *= 1.0 - overCrests *
+                                clamp((-road.verticalCurvature * speed * speed) / (2.0 * kGravity), 0.0, 1.0);
         out[i] = js::max(kSlowest, wanted);
         reserve[i] = static_cast<float>(clamp(here.brakeReserve, 0.0, 0.9));
     }

@@ -8,7 +8,7 @@ APP=io.github.escarneiro.LibreCorsaDesktop
 VERSION=${VERSION:?}
 export LD_LIBRARY_PATH=$QT/lib:/usr/local/lib64
 
-cmake -S /source/native -B /work/build -G Ninja -DLCD_CONVERTER=/out/converter -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
+cmake -S /source/native -B /work/build -G Ninja -DLCD_CONVERTER=/out/converter -DLCD_SHIPPED=/out/shipped -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/usr \
     -DCMAKE_PREFIX_PATH="$QT;/usr/local" -DBUILD_TESTING=$([ "${1:-}" = test ] && echo ON || echo OFF)
 ninja -C /work/build -j"${JOBS:-4}"
 if [ "${1:-}" = test ]; then ctest --test-dir /work/build --output-on-failure -j3; fi
@@ -22,7 +22,8 @@ strip "$DIR/usr/bin/librecorsa-desktop"
 # Qt's plugins and QML modules, which no program links to. linuxdeploy then brings the libraries of all of them
 mkdir -p "$DIR/usr/plugins" "$DIR/usr/qml/QtQuick" "$DIR/usr/qml/QtQml"
 for p in platforms platformthemes/libqxdgdesktopportal.so platforminputcontexts xcbglintegrations egldeviceintegrations \
-    wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client imageformats iconengines tls; do
+    wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client imageformats iconengines tls \
+    multimedia/libffmpegmediaplugin.so; do
     [ -e "$QT/plugins/$p" ] || { echo "no Qt plugin $p" >&2; continue; }
     mkdir -p "$DIR/usr/plugins/$(dirname "$p")"
     cp -r "$QT/plugins/$p" "$DIR/usr/plugins/$(dirname "$p")/"
@@ -41,9 +42,12 @@ while IFS= read -r f; do libs+=(--deploy-deps-only "$f"); done < <(find "$DIR/us
 NO_STRIP=1 /opt/tools/linuxdeploy --appdir "$DIR" --executable "$DIR/usr/bin/librecorsa-desktop" \
     --desktop-file "$DIR/usr/share/applications/$APP.desktop" \
     --icon-file "$DIR/usr/share/icons/hicolor/512x512/apps/$APP.png" "${libs[@]}"
-# linuxdeploy breaks SDL as it writes the search path into it, which SDL doesn't need: the one that was built
-cp --remove-destination "$(realpath /usr/local/lib64/libSDL3.so.0)" "$DIR/usr/lib/libSDL3.so.0"
-strip --strip-unneeded "$DIR/usr/lib/libSDL3.so.0"
+# linuxdeploy breaks the libraries built here as it writes the search path into them (the program then ends before it
+# begins). Those that were built: SDL's don't need the path, as the program has loaded SDL by its own, libarchive has it
+for l in libSDL3.so.0 libSDL3_sound.so.0 libarchive.so.13; do
+    cp --remove-destination "$(realpath "/usr/local/lib64/$l")" "$DIR/usr/lib/$l"
+    strip --strip-unneeded "$DIR/usr/lib/$l"
+done
 printf '[Paths]\nPrefix = ..\nPlugins = plugins\nQmlImports = qml\n' > "$DIR/usr/bin/qt.conf"
 
 # The licences of the libraries packed along, as their packages have them

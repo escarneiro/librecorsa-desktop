@@ -48,6 +48,9 @@ public:
         return found;
     }
 
+    /// It really answers `atEach` at once, not place by place
+    virtual bool atOnce() const { return false; }
+
     /// `at`, but for the kerbs: what they stand on. Only a circuit's model knows
     virtual bool withoutKerbs(GroundPoint /*place*/, double /*from*/, GroundHit& /*hit*/) const { return false; }
     /// The tallest that a kerb may stand over it (m), where the circuit says so

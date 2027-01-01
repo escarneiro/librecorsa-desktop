@@ -212,6 +212,14 @@ public:
                     cut(model_.roots[r], false, false);
         for (std::size_t r = 0; r < model_.roots.size(); r++)
             visit(model_.roots[r], tops[r], false, false);
+        // What the shown scene leaves out isn't there in Three.js
+        std::vector<bool> shown(model_.nodes.size(), false);
+        for (const ThreeObject& object : tree.objects)
+            if (object.node)
+                shown[*object.node] = true;
+        for (std::size_t n = 0; n < shown.size(); n++)
+            if (!shown[n])
+                model_.nodes[n].hidden = true;
     }
 
 private:

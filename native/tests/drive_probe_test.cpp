@@ -1,23 +1,30 @@
-// A tool, not a check: the autopilot drives a circuit of one's own as the program loads it (the model's ground and
-// walls, pit road included), and says where it slows, stops or meets a wall. Does nothing unless given a circuit.
+// A tool, not a check: the autopilot drives a circuit of one's own as the program loads it (the model's
+// ground and walls, pit road included), and says where it slows, stops or meets a wall. Does nothing unless
+// given a circuit.
 //
 //   LCD_DRIVE_CIRCUIT=<package>/<layout>/track_data.json lcd_content_tests -tc="drive probe"
 //
-// LCD_DRIVE_SECONDS (default 120) how long; LCD_DRIVE_EVERY (default 2) seconds between lines; LCD_DRIVE_CAR a car's
-// model (.glb), else the Scirocco. The other cases, with the same LCD_DRIVE_CIRCUIT:
-//   "drive probe: walls by the road"  every wall face within LCD_DRIVE_MARGIN m of the road's edges, the model's or
+// LCD_DRIVE_SECONDS (default 120) how long; LCD_DRIVE_EVERY (default 2) seconds between lines; LCD_DRIVE_CAR
+// a car's model (.glb), else the Scirocco. The other cases, with the same LCD_DRIVE_CIRCUIT:
+//   "drive probe: walls by the road"  every wall face within LCD_DRIVE_MARGIN m of the road's edges, the
+//   model's or
 //                                     the pit road's
-//   "drive probe: walls on the road"  faces standing over road or kerb more than LCD_DRIVE_INSIDE m inside the edge
-//   "drive probe: dump"               LCD_DRIVE_DUMP=<folder>: samples, wall faces and (LCD_DRIVE_BOX=x0,z0,x1,z1) the
+//   "drive probe: walls on the road"  faces standing over road or kerb more than LCD_DRIVE_INSIDE m inside
+//   the edge "drive probe: dump"               LCD_DRIVE_DUMP=<folder>: samples, wall faces and
+//   (LCD_DRIVE_BOX=x0,z0,x1,z1) the
 //                                     ground's layer on a 0.5 m grid, as CSV, for a picture
-//   "drive probe: sweep"              LCD_SWEEP_FROM/LCD_SWEEP_TO (m): cars placed across the road and rolled forward,
-//                                     a row of marks per place (X: met a wall); with LCD_DRIVE_DUMP also sweep.csv
+//   "drive probe: sweep"              LCD_SWEEP_FROM/LCD_SWEEP_TO (m): cars placed across the road and rolled
+//   forward,
+//                                     a row of marks per place (X: met a wall); with LCD_DRIVE_DUMP also
+//                                     sweep.csv
+//   "drive probe: standing on a kerb" LCD_KERB_S=<m>: how much a car left standing there still shakes
 // Used to find walls an import put on the road (plan step 6.9).
-#include "content/model.hpp"
 #include "content/car_file.hpp"
 #include "content/circuit_walls.hpp"
+#include "content/model.hpp"
 #include "content/pit_road.hpp"
 #include "content/track_file.hpp"
+#include "sim/drive_force.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/track.hpp"
 #include "sim/walls.hpp"
@@ -26,12 +33,13 @@
 
 #include <algorithm>
 #include <array>
-#include <memory>
-#include <set>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
+#include <set>
+#include <vector>
 
 TEST_CASE("drive probe") {
     const char* circuit = std::getenv("LCD_DRIVE_CIRCUIT");
@@ -248,4 +256,164 @@ TEST_CASE("drive probe: sweep") {
     }
     if (sweep)
         std::fclose(sweep);
+}
+
+// Cars left standing across the road at LCD_KERB_S (m), LCD_KERB_FROM to LCD_KERB_TO (m, left is positive):
+// how much each still shakes after 4 s. LCD_KERB_TRACE=<lateral>: that one's wheels, step by step
+TEST_CASE("drive probe: standing on a kerb") {
+    const char* circuit = std::getenv("LCD_DRIVE_CIRCUIT");
+    const char* at = std::getenv("LCD_KERB_S");
+    if (!circuit || !at)
+        return;
+    const auto number = [](const char* name, double usual) {
+        return std::getenv(name) ? std::atof(std::getenv(name)) : usual;
+    };
+    const lcd::Track track(lcd::loadTrack(circuit));
+    const lcd::CircuitColliders colliders = lcd::circuitColliders(
+        lcd::loadModel(std::filesystem::path(circuit).parent_path().parent_path() / track.data().mesh->url),
+        track);
+    const char* model = std::getenv("LCD_DRIVE_CAR");
+    const lcd::CarData data = model ? lcd::carOfModel(model).value() : lcd::ownCar("vw-scirocco-gtx");
+    const auto stand = [&](double lateral, bool trace) {
+        lcd::DrivenCar car(data, track, colliders.ground.get(), colliders.walls.get());
+        car.toPlace(std::atof(at), number("LCD_KERB_SPEED", 0.0), lateral);
+        // One that rolls along the road is measured at once: against its own mean over a tenth of a second
+        if (number("LCD_KERB_SPEED", 0.0) > 0.0) {
+            std::vector<double> heights;
+            for (int i = 0; i < 500; i++) {
+                car.drive(lcd::kVehicleStep, {});
+                heights.push_back(car.vehicle().state().position.y);
+            }
+            double most = 0;
+            for (std::size_t i = 25; i + 25 < heights.size(); i++) {
+                double mean = 0;
+                for (std::size_t k = i - 25; k <= i + 25; k++)
+                    mean += heights[k] / 51.0;
+                most = std::max(most, std::abs(heights[i] - mean));
+            }
+            std::printf("lateral %+.2f to %+.2f  body shakes %.2f mm\n", lateral, car.place().lateral,
+                        most * 1e3);
+            return;
+        }
+        for (double t = 0; t < 4.0; t += lcd::kVehicleStep)
+            car.drive(lcd::kVehicleStep, {});
+        double low = 1e9, high = -1e9, fast = 0;
+        std::array<double, 4> least, most;
+        least.fill(1e9);
+        most.fill(-1e9);
+        for (int i = 0; i < 1000; i++) {
+            car.drive(lcd::kVehicleStep, {});
+            const lcd::VehicleState& now = car.vehicle().state();
+            low = std::min(low, now.position.y);
+            high = std::max(high, now.position.y);
+            fast = std::max(fast, std::abs(now.velocity.y));
+            for (std::size_t w = 0; w < 4; w++) {
+                least[w] = std::min(least[w], now.wheels[w].load);
+                most[w] = std::max(most[w], now.wheels[w].load);
+            }
+            if (trace && i < 40)
+                for (std::size_t w = 0; w < 4; w++) {
+                    const lcd::VehicleWheel& wheel = now.wheels[w];
+                    std::printf("%s%d.%zu x %.6f z %.6f h %.5f n (%+.4f %+.4f) load %6.0f half %.4f defl "
+                                "%.5f hub %.5f %s",
+                                w ? " | " : "", i, w, wheel.mountPlace.x, wheel.mountPlace.z,
+                                wheel.ground.height, wheel.ground.normal.x, wheel.ground.normal.z, wheel.load,
+                                wheel.patchHalfLength, wheel.deflection, wheel.hubHeight, w == 3 ? "\n" : "");
+                }
+        }
+        const lcd::VehicleState& now = car.vehicle().state();
+        std::printf("lateral %+.2f  body %.2f mm, %.4f m/s; drifts %.4f m/s; loads swing", lateral,
+                    (high - low) * 1e3, fast, std::hypot(now.velocity.x, now.velocity.z));
+        for (std::size_t w = 0; w < 4; w++)
+            std::printf(
+                " %5.0f (%s)", most[w] - least[w],
+                std::string(lcd::kSurfaceNames[static_cast<std::size_t>(now.wheels[w].ground.surface)])
+                    .c_str());
+        std::printf("\n");
+    };
+    if (std::getenv("LCD_KERB_TRACE")) {
+        stand(number("LCD_KERB_TRACE", 0), true);
+        return;
+    }
+    for (double lateral = number("LCD_KERB_FROM", -7); lateral <= number("LCD_KERB_TO", 7) + 1e-9;
+         lateral += number("LCD_KERB_STEP", 0.5))
+        stand(lateral, false);
+}
+
+// What the wheel gets on the circuit's kerbs: LCD_FORCE_KMH (120), LCD_FORCE_EVERY (25 m). At each place the
+// car rolls 0.35 s with a front wheel on the kerb; the shake is the force's own swing over 60 ms, the buzz
+// the kerb cue's level
+TEST_CASE("drive probe: force on kerbs") {
+    const char* circuit = std::getenv("LCD_DRIVE_CIRCUIT");
+    if (!circuit)
+        return;
+    const auto number = [](const char* name, double usual) {
+        return std::getenv(name) ? std::atof(std::getenv(name)) : usual;
+    };
+    const lcd::Track track(lcd::loadTrack(circuit));
+    const lcd::CircuitColliders colliders = lcd::circuitColliders(
+        lcd::loadModel(std::filesystem::path(circuit).parent_path().parent_path() / track.data().mesh->url),
+        track);
+    const char* model = std::getenv("LCD_DRIVE_CAR");
+    const lcd::CarData data = model ? lcd::carOfModel(model).value() : lcd::ownCar("vw-scirocco-gtx");
+    std::vector<double> feels, shakes, rates;
+    // The buzz the wheel plays at the usual settings: its height, of full force
+    std::vector<double> played;
+    for (double s = 5; s < track.length(); s += number("LCD_FORCE_EVERY", 25)) {
+        for (const double side : {-1.0, 1.0}) {
+            const double half = track.sampleAt(s).width / 2;
+            for (double past = -1.2; past < 0.6; past += 0.3) {
+                lcd::DrivenCar car(data, track, colliders.ground.get(), colliders.walls.get());
+                car.toPlace(s, number("LCD_FORCE_KMH", 120) / 3.6, side * (half + past));
+                std::vector<double> force;
+                double feel = 0, rate = 0, buzz = 0;
+                lcd::DriveForce drive;
+                drive.settings.everyKerb = std::getenv("LCD_FORCE_WEB") == nullptr;
+                int on = 0;
+                for (int i = 0; i < 175; i++) {
+                    car.drive(lcd::kVehicleStep, {});
+                    const lcd::FfbTelemetry t = lcd::ffbTelemetry(car, 0);
+                    const lcd::VehicleState& now = car.vehicle().state();
+                    const bool kerb = now.wheels[0].ground.surface == lcd::Surface::Kerb ||
+                                      now.wheels[1].ground.surface == lcd::Surface::Kerb;
+                    const double height =
+                        (drive.settings.everyKerb ? 0.3 : 0.12) * drive.step(car, 0, std::nullopt, 900).kerb;
+                    if (i < 50 || !kerb)
+                        continue;
+                    on++;
+                    buzz += height;
+                    force.push_back(t.torque);
+                    feel += std::max(t.frontKerbHits[0], t.frontKerbHits[1]);
+                    rate += std::max(t.kerbHitRates[0], t.kerbHitRates[1]);
+                }
+                if (on < 90)
+                    continue;
+                double swing = 0;
+                for (std::size_t i = 15; i + 15 < force.size(); i++) {
+                    double mean = 0;
+                    for (std::size_t k = i - 15; k <= i + 15; k++)
+                        mean += force[k] / 31.0;
+                    swing += (force[i] - mean) * (force[i] - mean) / static_cast<double>(force.size() - 30);
+                }
+                feels.push_back(feel / on);
+                played.push_back(buzz / on);
+                rates.push_back(rate / on);
+                shakes.push_back(std::sqrt(swing));
+                break;
+            }
+        }
+    }
+    const auto at = [](std::vector<double> v, double q) {
+        std::sort(v.begin(), v.end());
+        return v.empty() ? 0.0 : v[static_cast<std::size_t>(q * static_cast<double>(v.size() - 1))];
+    };
+    std::printf("the wheel's shake: median %.1f %%, weakest tenth %.1f %%, strongest %.1f %% of full force\n",
+                100 * at(played, 0.5), 100 * at(played, 0.1), 100 * at(played, 1.0));
+    std::printf("%3zu kerbs: cue median %.2f, top tenth %.2f, none at %zu; rate %.0f Hz; the steering's own "
+                "shake median "
+                "%.3f, top tenth %.3f of full\n",
+                feels.size(), at(feels, 0.5), at(feels, 0.9),
+                static_cast<std::size_t>(
+                    std::count_if(feels.begin(), feels.end(), [](double f) { return f < 0.02; })),
+                at(rates, 0.5), at(shakes, 0.5), at(shakes, 0.9));
 }

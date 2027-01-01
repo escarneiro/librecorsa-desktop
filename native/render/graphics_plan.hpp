@@ -47,12 +47,21 @@ struct GraphicsPlan {
     /// Streaks in the heaviest rain, and the cars whose beams show in it (rain-fx.ts, headlight-cones.ts)
     double streaks = 4800.0;
     std::size_t beamCars = 4;
+    /// The other cars whose headlamps light the circuit, and whether with a dipped beam's shape (`MAX_BEAMS`)
+    std::size_t othersBeams = 8;
+    bool othersBeamsShaped = true;
     /// Other cars shorter than this in a picture are drawn as from far away: half-way through the web's fade
     double farCarPixels = 62.0;
     /// The rain on the glass before the driver
     GlassWaterDetail glassWater = GlassWaterDetail::High;
     /// Of the people in the stands (drive-session.ts's `crowdTier`)
     CrowdDetail crowd = CrowdDetail::High;
+    /// How many of a circuit's trees there are (scenery-instances.ts's DENSITY), and how much further out
+    /// than its file says they change to plainer ones, where they do so one by one (BLEND_REACH_HIGH)
+    double trees = 1.0;
+    double treesReach = 1.25;
+    /// How far a city's houses, lamps and trees keep their detail, and how far away the small ones are drawn at all
+    double cityReach = 1.0;
     /// The sky and the air's light by how air scatters it, not the plain sky (`plan.volumetricSky`)
     bool physicalSky = true;
     /// With clouds that have depth (`cloudsQualityFor`)

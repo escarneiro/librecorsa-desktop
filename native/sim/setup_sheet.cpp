@@ -2,13 +2,15 @@
 
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
+
 #include "sim/car_setup.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <regex>
-#include <utility>
 #include <string>
+#include <utility>
 
 namespace lcd {
 
@@ -141,10 +143,14 @@ std::string rowText(const SetupRow& row, double value) {
     const double last = static_cast<double>(row.texts.size() - 1);
     if (nearest >= 0.0 && nearest <= last && std::abs(place - nearest) < 1e-6)
         return row.texts[static_cast<std::size_t>(nearest)];
-    // Between two steps: a dial kept to 3 places, or a tyre setup the car came with. A row of plain numbers writes it
-    // as it writes them; a dial's words (OFF, an engine map's names) stand for whole values only, and between them
-    // the web writes the whole number (not so the differential's percentages, a dial no car here has). A chassis row
+    // Between two steps: a dial kept to 3 places, or a tyre setup the car came with. A row of plain numbers
+    // writes it as it writes them; a dial's words (OFF, an engine map's names) stand for whole values only,
+    // and between them the web writes the whole number, but for the differential's percentages. A chassis row
     // of a setup in the sheet is always on a step
+    const auto dial = static_cast<TunerDial>(row.field);
+    if (row.kind == SetupRow::Kind::Tuner &&
+        (dial == TunerDial::DiffEntry || dial == TunerDial::DiffMid || dial == TunerDial::DiffExit))
+        return js::text(js::round(10.0 + (value - 1.0) * 90.0 / 11.0)) + "%";
     if (row.kind == SetupRow::Kind::Chassis)
         return row.texts[static_cast<std::size_t>(clamp(js::round(place), 0.0, last))];
     if (const auto way = plainNumbers(row.texts))
@@ -205,8 +211,21 @@ SetupState clampedToSheet(const std::vector<SetupGroup>& sheet, const SetupState
                     : clamped;
             out = withRowValue(row, out, safe);
         }
-    // The differential's dials are the garage's mechanical setting on every car with a sheet here (the web's GT3
-    // sheet): none is ever set by a row of it, so none is kept
+    // The differential's dials go together: where the sheet has one, the car has those without a row in its
+    // cockpit. On any other car they are the garage's mechanical setting, and none is kept
+    const auto has = [&sheet](TunerDial dial) {
+        return std::ranges::any_of(sheet, [dial](const SetupGroup& group) {
+            return std::ranges::any_of(group.rows, [dial](const SetupRow& row) {
+                return row.kind == Kind::Tuner && row.field == static_cast<std::size_t>(dial);
+            });
+        });
+    };
+    if (has(TunerDial::DiffEntry))
+        for (const TunerDial dial : {TunerDial::DiffEntry, TunerDial::DiffMid, TunerDial::DiffExit}) {
+            const auto i = static_cast<std::size_t>(dial);
+            if (!out.tuner[i] && state.tuner[i] && std::isfinite(*state.tuner[i]))
+                out.tuner[i] = js::min(12.0, js::max(1.0, js::round(*state.tuner[i])));
+        }
     return out;
 }
 

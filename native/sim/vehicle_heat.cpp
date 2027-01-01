@@ -65,6 +65,8 @@ struct Vehicle::TyreWork {
 
 void Vehicle::resetTyres() {
     const BrakeData& brakes = car_.brakes;
+    state_.drive.coolant = Drivetrain{}.coolant;
+    state_.skidWear = {};
     const double discs =
         setup.coldStart && brakes.garageTemperature ? *brakes.garageTemperature : brakes.startTemperature;
     for (VehicleWheel& wheel : state_.wheels) {

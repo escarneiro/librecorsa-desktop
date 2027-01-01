@@ -98,12 +98,19 @@ FocusScope {
             { id: "keyboard", label: "Keyboard", icon: "keyboard", detail: "Keys only; a controller still works the menus" },
             { id: "controller", label: "Controller", icon: "controller", detail: "Even with a wheel plugged in, which then gets no force" },
             { id: "wheel", label: "Wheel", icon: "wheel", detail: "The controller takes over only while no wheel is plugged in" }] },
-        // The web's profile card, but for the name, which only the online game shows
+        driverName: { id: "driverName", kind: "text", key: "profile.name", label: "Driver name", longest: 16,
+                      hint: "What the others see in a room, up to 16 characters", def: "Driver" },
+        roomServer: { id: "roomServer", kind: "text", key: "desktop.roomServer", label: "Room server", longest: 256, wide: true,
+                      hint: "Where rooms are opened and found; everyone in a room needs the same one", def: "wss://librecorsa.org/api" },
+        // The web's profile card
         driverCode: { id: "driverCode", kind: "text", key: "profile.code", label: texts.profile.code,
                       hint: "Three letters, in the order, the results and on the circuit map", def: "DRV" },
         driverColour: { id: "driverColour", kind: "colour", key: "profile.color", label: texts.profile.colour, def: "#E10600",
                         options: ["#E10600", "#00D2BE", "#FF8700", "#0600EF", "#006F62", "#2B4562", "#B6BABD", "#CCFF00"].map((c, i) => ({
                             id: c, label: texts.profile.colours[["red", "teal", "orange", "blue", "racingGreen", "navy", "silver", "lime"][i]] })) },
+        // Kept as the opposite
+        musicOn: { id: "musicOn", kind: "toggle", key: "audio.musicMuted", special: "musicOn", label: texts.audio.music, def: true },
+        nextTrack: { id: "nextTrack", kind: "action", label: "Now playing", action: "Skip track" },
         // As a list, for the pause; as pictures under Display
         hudLayout: { id: "hudLayout", kind: "select", key: "hud.preset", special: "hudLayout", label: "HUD layout", def: "blade",
                      options: Layouts.layouts },
@@ -115,6 +122,9 @@ FocusScope {
                     options: [{ id: "", label: "Your best lap" }].concat(ghostFiles) },
         autopilot: { id: "autopilot", kind: "toggle", special: "autopilot", label: "Autopilot", def: false },
         adjustSeat: { id: "adjustSeat", kind: "action", label: texts.display.camera.adjustSeat, action: texts.display.camera.adjust },
+        // With their keys, as in the web's page; in the pause they are its two buttons
+        freeCamera: { id: "freeCamera", kind: "action", label: texts.display.camera.freeCamera },
+        tvCamera: { id: "tvCamera", kind: "action", label: texts.display.camera.tvCamera },
         resetSeats: { id: "resetSeats", kind: "action", label: texts.display.camera.resetSeats, danger: true,
                       action: texts.display.camera.resetSeatsButton },
         // A car's own strength, from the force's meter in the HUD (the web lists every such car)
@@ -127,12 +137,31 @@ FocusScope {
         const button = texts.padButtonNames[Navigation.family][bindings.padButtons.camera] || texts.padButtonLabels[bindings.padButtons.camera];
         return text.replace("{key}", bindings.keys.camera[0] || "the camera key").replace("{button}", button || "the camera button");
     }
+    /// What a row's button says
+    function actionOf(row) {
+        if (row.id === "freeCamera")
+            return scene.seat === "free" ? "Exit free cam" : "Fly";
+        if (row.id === "tvCamera")
+            return scene.seat === "tv_side" ? "Exit TV" : "Watch";
+        return row.action || "";
+    }
     /// A row's button
     function act(row) {
         if (row.id === "adjustSeat")
             seatPanelAsked();
         else if (row.id === "editLayout")
             layoutEditorAsked();
+        else if (row.id === "freeCamera" || row.id === "tvCamera") {
+            // To be seen at once
+            const free = row.id === "freeCamera";
+            close();
+            if (free)
+                scene.toggleFreeCamera();
+            else
+                scene.toggleTvCamera();
+            scene.paused = false;
+        } else if (row.id === "nextTrack")
+            scene.music.next();
         else if (row.id === "resetSeats")
             resetSeats.open();
         else if (row.id === "carForce")
@@ -157,10 +186,11 @@ FocusScope {
     /// What a driver changes in a drive's pause, each card a step from its whole page (the web's QuickSettings.tsx)
     readonly property var quick: ({
         id: "quick", label: "Quick settings", icon: "settings", tabs: [{ id: "main", label: "Quick settings", cards: [
-            { title: texts.screen.tabs.display.camera, link: ["display", "camera"], rows: ["camera", "cockpitFovDeg"] },
+            { title: texts.screen.tabs.display.camera, link: ["display", "camera"], rows: ["camera", "freeCamera", "tvCamera", "cockpitFovDeg"] },
             { title: "View", link: ["hud", "layout"], rows: ["virtualMirror", "racingLine", "hudLayout", "autopilot"] },
             quickInput,
-            { title: texts.screen.categories.audio, link: ["audio", "main"], rows: ["volume", "muted"] },
+            { title: texts.screen.categories.audio, link: ["audio", "main"],
+              rows: ["volume", "muted"].concat(scene.music.available ? ["raceMusicOn", "raceMusic", "nextTrack"] : [], ["spotter"]) },
             { title: texts.screen.tabs.display.graphics, link: ["display", "graphics"], rows: ["quality", "windowMode"] }
         ] }]
     })
@@ -178,7 +208,7 @@ FocusScope {
                   more: { label: texts.driving.lineOptions, less: texts.driving.lineOptionsHide,
                           rows: ["racingLineShows", "racingLineFollowsGrip", "racingLineLength", "racingLineOpacity", "racingLineColour",
                               "racingLineShape", "racingLineWarning", "trackEdges", "trackEdgeColour"] },
-                  after: ["ghost", "ghostLap", "pitGuide", "autoGearbox", "autoClutch", "gamepadAssist"] },
+                  after: ["ghost", "ghostLap", "pitGuide", "autoGearbox", "autoClutch", "autoOvertake", "gamepadAssist"] },
                 { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] },
                 { title: texts.driving.onTrack, rows: ["realism", "practiceDamage"] }
             ] },
@@ -231,7 +261,7 @@ FocusScope {
         { id: "display", label: texts.screen.categories.display, icon: "display", tabs: [
             { id: "graphics", label: texts.screen.tabs.display.graphics, cards: [{ title: texts.display.graphics.title, rows: ["quality", "sharpLow", "renderScale", "sharpen", "fpsCap", "driverBody", "carMirrors", "roadDetailBlur", "maxVisibleCars"] }] },
             { id: "camera", label: texts.screen.tabs.display.camera, cards: [
-                { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats"] },
+                { title: texts.display.camera.title, rows: ["camera", "cockpitFovDeg", "headMovement", "helmetCam", "helmetCamStrength", "adjustSeat", "resetSeats", "freeCamera", "tvCamera"] },
                 { title: texts.display.camera.speedTitle, description: () => texts.display.camera.speedDescription,
                   rows: ["speedFov", "speedVignette", "radialBlur", "cameraShake", "cameraFeelOutside"] }
             ] },
@@ -260,17 +290,21 @@ FocusScope {
             ] },
             { id: "messages", label: "Race messages", cards: [
                 { title: "Race messages", rows: ["noticeSize", "raceMessages", "raceEventCards"] },
-                { title: "Race presentation", rows: ["gtLike.startCamera", "fullPodium"] }
+                { title: "Race presentation", rows: ["preRaceShow", "gtLike.startCamera", "fullPodium"] }
             ] }
         ] },
         { id: "audio", label: texts.screen.categories.audio, icon: "audio", tabs: [
             { id: "main", label: texts.screen.tabs.audio.main, cards: [
-                { title: texts.audio.sound, rows: ["volume", "kerbs", "shiftBeep", "muted"] },
-                { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] }
+                { title: texts.audio.sound, rows: ["volume", "kerbs", "spotterVolume", "muted"] },
+                { title: texts.audio.interfaceSound, shown: () => UiSounds.available, rows: ["uiSound", "uiSoundSet", "uiSoundVolume"] },
+                { title: texts.audio.music, shown: () => scene.music.available, extra: "music",
+                  rows: ["musicOn", "menuMusic", "raceMusicOn", "raceMusic", "replayMusic"] },
+                { title: texts.audio.cockpitCues, rows: ["shiftBeep", "spotter", "spotterVoice", "spotterRadio"] }
             ] }
         ] },
         { id: "profile", label: texts.screen.tabs.profile.driver, icon: "profile", tabs: [
-            { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverCode", "driverColour"] },
+            { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverName", "driverCode", "driverColour"] },
+                { title: "Online", shown: () => scene.room.possible, rows: ["roomServer"] },
                 { title: "Your stats", description: () => "Combined totals across all sessions. Visible only to you.", bindings: "totals", rows: [] }] }
         ] }
     ])
@@ -433,6 +467,8 @@ FocusScope {
             return from.cockpitFovDeg || carFieldOfView;
         case "hudLayout":
             return Layouts.shown(from["hud.preset"]);
+        case "musicOn":
+            return !from["audio.musicMuted"];
         case "autopilot":
             return from === values && scene.autopilot;
         case "ghostLap":
@@ -468,6 +504,9 @@ FocusScope {
                 out[row.group + "." + s.key] = p.tuning[s.key];
             break;
         }
+        case "musicOn":
+            out["audio.musicMuted"] = !v;
+            break;
         case "padSensitivity": {
             const feel = special.padSensitivity[v];
             out.padSensitivity = v;
@@ -521,6 +560,12 @@ FocusScope {
             return texts.carForce.noneHint;
         if ((row.id === "uiSoundSet" || row.id === "uiSoundVolume") && !values["audio.uiSound"])
             return texts.audio.interfaceSoundOff;
+        if ((row.id === "spotterVolume" || row.id === "spotterVoice" || row.id === "spotterRadio") && !values["audio.spotter"])
+            return texts.audio.spotterOff;
+        if (row.id === "raceMusic" && !values["audio.raceMusicOn"])
+            return texts.audio.raceMusicOff;
+        if (row.id === "nextTrack" && scene.music.title === "")
+            return "";
         if (row.id === "sharpLow" && values["graphics.quality"] !== "low")
             return texts.sharpLowOff;
         if ((row.id === "helmetCam" || row.id === "helmetCamStrength") && values["hud.headMovement"] !== "natural")
@@ -529,6 +574,8 @@ FocusScope {
             return texts.helmetCam.off;
         if (row.id === "adjustSeat" && !scene.live)
             return seatKeysIn(texts.display.camera.adjustSeatOff);
+        if ((row.id === "freeCamera" || row.id === "tvCamera") && !scene.live)
+            return "Start a drive first";
         if (row.id === "editLayout" && !scene.live)
             return "Start a drive first: it is edited there, from the pause";
         if (row.id === "resetSeats" && !scene.seatsMoved)
@@ -578,6 +625,15 @@ FocusScope {
             return texts.practiceDamage[values.practiceDamage] ?? "";
         if (row.id === "autopilot")
             return bindings.keys.autopilot?.[0] ? "Key " + bindings.keys.autopilot[0] : "";
+        if (row.id === "freeCamera" || row.id === "tvCamera") {
+            const key = bindings.keys[row.id]?.[0];
+            const named = key ? "Key " + key : "No key";
+            return row.id === "freeCamera" ? `${named} · ${texts.display.camera.freeCameraHint}` : named;
+        }
+        if (row.id === "raceMusic")
+            return bindings.keys.nextTrack[0] ? "Skip track: " + bindings.keys.nextTrack[0] : "";
+        if (row.id === "nextTrack")
+            return scene.music.title === "" ? "Nothing" : scene.music.composer === "" ? scene.music.title : `${scene.music.title}, ${scene.music.composer}`;
         if (row.id === "muted")
             return bindings.keys.mute[0] ? "Key " + bindings.keys.mute[0] : "";
         return row.hint || "";
@@ -1014,7 +1070,7 @@ FocusScope {
     }
     /// A card's part that isn't made of rows
     readonly property var partKinds: ({ keys: keysKind, pad: padKind, wheel: wheelKind, fixed: fixedKind, rim: rimKind, pedals: pedalsKind,
-                                        check: checkKind, devices: devicesKind, curves: curvesKind, layouts: layoutsKind, totals: totalsKind })
+                                        check: checkKind, devices: devicesKind, curves: curvesKind, layouts: layoutsKind, totals: totalsKind, music: musicKind })
     // What the wheel and the gamepad say is followed only for someone to see
     Binding {
         target: screen.bindings
@@ -1061,6 +1117,16 @@ FocusScope {
         DriverTotals {
             objectName: "driverTotals"
             figures: screen.scene.driverTotals
+        }
+    }
+    Component {
+        id: musicKind
+
+        MusicShelf {
+            objectName: "musicShelf"
+            music: screen.scene.music
+            texts: screen.texts.audio
+            advanced: screen.detail === "advanced"
         }
     }
     Component {
@@ -1237,7 +1303,7 @@ FocusScope {
             Button {
                 size: "sm"
                 variant: r.row.danger ? "danger" : "secondary"
-                text: r.row.action || ""
+                text: screen.actionOf(r.row)
                 reason: r.off || ""
                 onClicked: screen.act(r.row)
             }
@@ -1255,16 +1321,23 @@ FocusScope {
             TextField {
                 id: written
 
-                /// Letters without their accents, which the settings would leave out
+                /// Letters without their accents, which the settings would leave out; other rows' as they are
                 function keep() {
+                    if (r.row.longest !== undefined) {
+                        if (text !== r.saved)
+                            screen.write(r.row, text.trim());
+                        text = r.saved;
+                        return;
+                    }
                     const plain = text.normalize("NFD").toUpperCase().replace(/[^A-Z]/g, "");
                     if (plain !== r.saved)
                         screen.write(r.row, plain);
                     text = r.saved;
                 }
 
-                width: 120
-                maximumLength: 8
+                objectName: "written-" + r.row.id
+                width: r.row.wide ? 280 : r.row.longest !== undefined ? 200 : 120
+                maximumLength: r.row.longest ?? 8
                 onAccepted: keep()
                 onCursorChanged: if (!cursor)
                     keep()

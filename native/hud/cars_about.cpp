@@ -212,15 +212,18 @@ std::vector<CarName> CarNames::look(std::span<const Car> cars, const View& view)
 }
 
 std::vector<NameRank> nameRanks(const RaceState& race) {
-    std::vector<NameRank> out(race.order.size());
+    // In a room a car's number may be higher than there are cars
+    std::size_t cars = 0;
+    for (const RaceState::Standing& it : race.order)
+        cars = std::max(cars, it.car + 1);
+    std::vector<NameRank> out(cars);
     std::optional<double> fastest;
     for (const RaceState::Standing& it : race.order)
         if (it.best && *it.best > 0.0 && (!fastest || *it.best < *fastest))
             fastest = it.best;
     for (std::size_t i = 0; i < race.order.size(); i++) {
         const RaceState::Standing& it = race.order[i];
-        if (it.car < out.size())
-            out[it.car] = {static_cast<int>(i) + 1, fastest && it.best == fastest};
+        out[it.car] = {static_cast<int>(i) + 1, fastest && it.best == fastest};
     }
     return out;
 }

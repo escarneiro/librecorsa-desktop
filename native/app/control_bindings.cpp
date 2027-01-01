@@ -20,24 +20,29 @@ namespace {
 /// The actions that something here answers to. The others keep their keys and buttons for the version that
 /// has them.
 constexpr std::array kKeys{
-    KeyAction::Throttle,       KeyAction::Brake,      KeyAction::SteerLeft,  KeyAction::SteerRight,
-    KeyAction::ShiftUp,        KeyAction::ShiftDown,  KeyAction::Neutral,    KeyAction::Camera,
-    KeyAction::RacingLine,     KeyAction::Mute,       KeyAction::Autopilot,  KeyAction::Restart,
-    KeyAction::ThrottleHalf,   KeyAction::BrakeHalf,  KeyAction::Clutch,     KeyAction::Handbrake,
-    KeyAction::Replay,         KeyAction::Hud,        KeyAction::Headlights, KeyAction::HeadlightFlash,
-    KeyAction::MfdPage,        KeyAction::Mfd,        KeyAction::MfdUp,      KeyAction::MfdDown,
-    KeyAction::MfdPrev,        KeyAction::MfdNext,    KeyAction::ExtraA,     KeyAction::ExtraB,
-    KeyAction::MpsPresetCycle, KeyAction::MpsPreset1, KeyAction::MpsPreset2, KeyAction::MpsPreset3,
-    KeyAction::MpsPreset4,     KeyAction::PitLimiter, KeyAction::TowToPit,   KeyAction::GtSimList,
-    KeyAction::Usage,          KeyAction::Odometer};
-constexpr std::array kButtons{
-    PadAction::ShiftUp,    PadAction::ShiftDown,  PadAction::Neutral,        PadAction::Handbrake,
-    PadAction::Camera,     PadAction::RacingLine, PadAction::Restart,        PadAction::Pause,
-    PadAction::Hud,        PadAction::Headlights, PadAction::HeadlightFlash, PadAction::Mfd,
-    PadAction::MfdPage,    PadAction::MfdUp,      PadAction::MfdDown,        PadAction::MfdPrev,
-    PadAction::MfdNext,    PadAction::ExtraA,     PadAction::ExtraB,         PadAction::MpsPresetCycle,
-    PadAction::MpsPreset1, PadAction::MpsPreset2, PadAction::MpsPreset3,     PadAction::MpsPreset4,
-    PadAction::PitLimiter, PadAction::TowToPit};
+    KeyAction::Throttle,   KeyAction::Brake,      KeyAction::SteerLeft,      KeyAction::SteerRight,
+    KeyAction::ShiftUp,    KeyAction::ShiftDown,  KeyAction::Neutral,        KeyAction::Camera,
+    KeyAction::FreeCamera, KeyAction::TvCamera,   KeyAction::RacingLine,     KeyAction::Mute,
+    KeyAction::NextTrack,  KeyAction::Autopilot,  KeyAction::Restart,        KeyAction::ThrottleHalf,
+    KeyAction::BrakeHalf,  KeyAction::Clutch,     KeyAction::Handbrake,      KeyAction::Replay,
+    KeyAction::Hud,        KeyAction::Headlights, KeyAction::HeadlightFlash, KeyAction::MfdPage,
+    KeyAction::Mfd,        KeyAction::MfdUp,      KeyAction::MfdDown,        KeyAction::MfdPrev,
+    KeyAction::MfdNext,    KeyAction::ExtraA,     KeyAction::ExtraB,         KeyAction::MpsPresetCycle,
+    KeyAction::MpsPreset1, KeyAction::MpsPreset2, KeyAction::MpsPreset3,     KeyAction::MpsPreset4,
+    KeyAction::PitLimiter, KeyAction::TowToPit,   KeyAction::GtSimList,      KeyAction::Usage,
+    KeyAction::Odometer,   KeyAction::Aero,       KeyAction::BoostHold,      KeyAction::BoostLatch,
+    KeyAction::Overtake};
+constexpr std::array kButtons{PadAction::ShiftUp,        PadAction::ShiftDown,  PadAction::Neutral,
+                              PadAction::Handbrake,      PadAction::Camera,     PadAction::FreeCamera,
+                              PadAction::TvCamera,       PadAction::RacingLine, PadAction::Restart,
+                              PadAction::Pause,          PadAction::Hud,        PadAction::Headlights,
+                              PadAction::HeadlightFlash, PadAction::Mfd,        PadAction::MfdPage,
+                              PadAction::MfdUp,          PadAction::MfdDown,    PadAction::MfdPrev,
+                              PadAction::MfdNext,        PadAction::ExtraA,     PadAction::ExtraB,
+                              PadAction::MpsPresetCycle, PadAction::MpsPreset1, PadAction::MpsPreset2,
+                              PadAction::MpsPreset3,     PadAction::MpsPreset4, PadAction::PitLimiter,
+                              PadAction::TowToPit,       PadAction::Aero,       PadAction::Boost,
+                              PadAction::Overtake};
 constexpr std::array kPedalIds{"throttle", "brake", "clutch"};
 
 bool shown(KeyAction action) {

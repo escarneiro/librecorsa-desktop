@@ -4,8 +4,7 @@ import QtQuick
 import "../ui"
 
 // The podium over the circuit from the air: the first three on their steps, the fourth to the tenth beside them, and
-// the race's fastest lap (the web's PodiumBoard.tsx). For later: the halftone on the cards, and a career's names,
-// numbers and points.
+// the race's fastest lap, and what a career's round did to the championship (the web's PodiumBoard.tsx).
 Item {
     id: page
 
@@ -19,6 +18,8 @@ Item {
     readonly property var podium: board.podium ?? []
     readonly property var rest: board.rest ?? []
     readonly property var fastest: board.fastest ?? null
+    /// In a career's round
+    readonly property var championship: board.championship ?? null
     readonly property var inks: ({ lost: Theme.loss, running: Theme.info, lapped: Theme.fog, plain: Theme.chalk })
     /// It is laid out for a window of at least this size, and made smaller for one that isn't
     readonly property real fit: Math.min(1, width / 1100, height / 640)
@@ -129,14 +130,17 @@ Item {
                         id: laps
 
                         readonly property int count: page.board.laps ?? 0
+                        /// A career's series and round
+                        readonly property string round: page.board.round ?? ""
 
-                        visible: count > 0
+                        objectName: "podiumBug"
+                        visible: text !== ""
                         anchors.verticalCenter: parent.verticalCenter
                         role: "mono"
                         size: 13
                         weight: 700
                         color: Theme.fog
-                        text: count === 1 ? "1 lap" : count + " laps"
+                        text: round !== "" ? round : count > 1 ? count + " laps" : count === 1 ? "1 lap" : ""
                     }
                 }
             }
@@ -200,12 +204,14 @@ Item {
                             width: parent.width
                             height: driver.height + 46
                             topRightRadius: Theme.cardRadius
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: Qt.tint(Theme.carbon, Theme.alpha(card.colour, 0.7)) }
-                                GradientStop { position: 0.76; color: Theme.carbon }
-                                GradientStop { position: 1; color: Theme.void_ }
-                            }
+                            color: Theme.carbon
 
+                            Print {
+                                anchors.fill: parent
+                                halftone: true
+                                corner: Theme.cardRadius
+                                ink: Theme.alpha(card.colour, 0.7)
+                            }
                             Rectangle {
                                 width: parent.width - parent.topRightRadius
                                 height: 3
@@ -219,7 +225,27 @@ Item {
                                 size: 110
                                 lineHeightFactor: 1
                                 color: Theme.alpha(Theme.chalk, 0.08)
-                                text: card.modelData
+                                text: card.who?.number ?? card.modelData
+                            }
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: 48
+                                gradient: Gradient {
+                                    GradientStop { position: 0; color: Theme.alpha(Theme.void_, 0) }
+                                    GradientStop { position: 1; color: Theme.void_ }
+                                }
+                            }
+                            UiText {
+                                objectName: text !== "" ? "podiumNumber" : ""
+                                visible: text !== ""
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                y: 11
+                                role: "disp"
+                                size: 24
+                                lineHeightFactor: 1
+                                text: card.who?.number ?? ""
                             }
                             Rectangle {
                                 width: place.implicitWidth + 24
@@ -272,16 +298,31 @@ Item {
                                 height: 40
                                 color: card.accent
                             }
-                            UiText {
+                            Column {
                                 x: 30
-                                y: 20
+                                y: 13 + (40 - height) / 2
                                 width: parent.width - 44
-                                elide: Text.ElideRight
-                                role: "disp"
-                                size: 24
-                                lineHeightFactor: 1.05
-                                color: card.mine ? Theme.volt : Theme.chalk
-                                text: card.who?.code ?? ""
+
+                                UiText {
+                                    visible: text !== ""
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    role: "rowLabel"
+                                    size: 14
+                                    lineHeightFactor: 1.1
+                                    color: Theme.fog
+                                    text: card.who?.first ?? ""
+                                }
+                                UiText {
+                                    objectName: "podiumName"
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    role: "disp"
+                                    size: 24
+                                    lineHeightFactor: 1.05
+                                    color: card.mine ? Theme.volt : Theme.chalk
+                                    text: card.who?.last ?? ""
+                                }
                             }
                             Rectangle {
                                 x: 14
@@ -298,6 +339,17 @@ Item {
                                 variant: "solid"
                                 size: "sm"
                                 text: "You"
+                            }
+                            UiText {
+                                visible: !card.mine
+                                x: 14
+                                y: 69
+                                role: "mono"
+                                size: 13
+                                weight: 800
+                                tracking: 0.12
+                                color: Theme.slate
+                                text: card.who?.code ?? ""
                             }
                             Rectangle {
                                 anchors.right: parent.right
@@ -363,8 +415,8 @@ Item {
             anchors.horizontalCenter: cards.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 68
-            width: lap.width * shown
-            height: page.fastest !== null ? 38 : 0
+            width: bars.width * shown
+            height: page.fastest !== null || page.championship !== null ? 38 : 0
             clip: true
 
             Entrance {
@@ -372,104 +424,208 @@ Item {
                 after: 720
                 lasts: 520
             }
-            Rectangle {
-                id: lap
+            Row {
+                id: bars
 
-                objectName: "podiumFastest"
-                visible: page.fastest !== null
-                width: cells.width
-                height: 38
-                color: Theme.alpha(Theme.void_, 0.92)
+                spacing: 12
 
-                Row {
-                    id: cells
+                Rectangle {
+                    id: lap
 
-                    height: parent.height
+                    objectName: "podiumFastest"
+                    visible: page.fastest !== null
+                    width: cells.width
+                    height: 38
+                    color: Theme.alpha(Theme.void_, 0.92)
 
-                    Rectangle {
-                        width: title.width + 28
-                        height: parent.height
-                        color: Theme.alpha(Theme.best, 0.15)
+                    Row {
+                        id: cells
 
-                        Row {
-                            id: title
-
-                            x: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            Icon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "lapTimes"
-                                size: 14
-                                colour: Theme.bestInk
-                            }
-                            UiText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                role: "data"
-                                size: 14
-                                tracking: 0.04
-                                lineHeightFactor: 1
-                                color: Theme.bestInk
-                                text: "Fastest lap"
-                            }
-                        }
-                    }
-                    Item {
-                        width: by.width + 28
-                        height: parent.height
-
-                        Row {
-                            id: by
-
-                            x: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 6
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 8
-                                height: 8
-                                radius: 4
-                                color: page.fastest?.colour ?? "transparent"
-                            }
-                            UiText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                role: "data"
-                                size: 14
-                                tracking: 0.04
-                                lineHeightFactor: 1
-                                color: page.fastest?.player ? Theme.volt : Theme.chalk
-                                text: page.fastest?.code ?? ""
-                            }
-                        }
-                    }
-                    Item {
-                        width: figure.implicitWidth + 28
                         height: parent.height
 
                         Rectangle {
-                            width: 1
+                            width: title.width + 28
                             height: parent.height
-                            color: Theme.alpha(Theme.line, 0.85)
-                        }
-                        UiText {
-                            id: figure
+                            color: Theme.alpha(Theme.best, 0.15)
 
-                            anchors.centerIn: parent
-                            role: "data"
-                            size: 14
-                            tracking: 0.04
-                            lineHeightFactor: 1
-                            color: Theme.best
-                            text: page.fastest?.lap ?? ""
+                            Row {
+                                id: title
+
+                                x: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "lapTimes"
+                                    size: 14
+                                    colour: Theme.bestInk
+                                }
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "data"
+                                    size: 14
+                                    tracking: 0.04
+                                    lineHeightFactor: 1
+                                    color: Theme.bestInk
+                                    text: "Fastest lap"
+                                }
+                            }
+                        }
+                        Item {
+                            width: by.width + 28
+                            height: parent.height
+
+                            Row {
+                                id: by
+
+                                x: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+
+                                Rectangle {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 8
+                                    height: 8
+                                    radius: 4
+                                    color: page.fastest?.colour ?? "transparent"
+                                }
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "data"
+                                    size: 14
+                                    tracking: 0.04
+                                    lineHeightFactor: 1
+                                    color: page.fastest?.player ? Theme.volt : Theme.chalk
+                                    text: [page.fastest?.first, page.fastest?.last].filter(it => it).join(" ")
+                                }
+                            }
+                        }
+                        Item {
+                            width: figure.implicitWidth + 28
+                            height: parent.height
+
+                            Rectangle {
+                                width: 1
+                                height: parent.height
+                                color: Theme.alpha(Theme.line, 0.85)
+                            }
+                            UiText {
+                                id: figure
+
+                                anchors.centerIn: parent
+                                role: "data"
+                                size: 14
+                                tracking: 0.04
+                                lineHeightFactor: 1
+                                color: Theme.best
+                                text: page.fastest?.lap ?? ""
+                            }
                         }
                     }
+                    Rectangle {
+                        width: parent.width
+                        height: 2
+                        color: Theme.best
+                    }
                 }
+
+                // What the round did to the player's championship
                 Rectangle {
-                    width: parent.width
-                    height: 2
-                    color: Theme.best
+                    id: season
+
+                    readonly property var it: page.championship ?? ({})
+
+                    objectName: "podiumChampionship"
+                    visible: page.championship !== null
+                    width: won.width
+                    height: 38
+                    color: Theme.alpha(Theme.void_, 0.92)
+
+                    Row {
+                        id: won
+
+                        height: parent.height
+
+                        Rectangle {
+                            width: scored.implicitWidth + 28
+                            height: parent.height
+                            color: Theme.volt
+
+                            UiText {
+                                id: scored
+
+                                anchors.centerIn: parent
+                                role: "data"
+                                size: 14
+                                weight: 800
+                                tracking: 0.04
+                                lineHeightFactor: 1
+                                color: Theme.void_
+                                text: season.it.scored ?? ""
+                            }
+                        }
+                        Item {
+                            visible: season.it.place !== undefined
+                            width: stands.width + 28
+                            height: parent.height
+
+                            Row {
+                                id: stands
+
+                                x: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 8
+
+                                UiText {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "data"
+                                    size: 14
+                                    tracking: 0.04
+                                    lineHeightFactor: 1
+                                    text: season.it.place ?? ""
+                                }
+                                UiText {
+                                    readonly property int moved: season.it.moved ?? 0
+
+                                    objectName: "podiumMoved"
+                                    visible: moved !== 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "data"
+                                    size: 14
+                                    lineHeightFactor: 1
+                                    color: moved > 0 ? Theme.gain : Theme.loss
+                                    text: (moved > 0 ? "▲ " : "▼ ") + Math.abs(moved)
+                                }
+                            }
+                        }
+                        Item {
+                            width: total.implicitWidth + 28
+                            height: parent.height
+
+                            Rectangle {
+                                width: 1
+                                height: parent.height
+                                color: Theme.alpha(Theme.line, 0.85)
+                            }
+                            UiText {
+                                id: total
+
+                                anchors.centerIn: parent
+                                role: "data"
+                                size: 14
+                                tracking: 0.04
+                                lineHeightFactor: 1
+                                color: Theme.fog
+                                text: season.it.total ?? ""
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: parent.width
+                        height: 2
+                        color: Theme.volt
+                    }
                 }
             }
         }
@@ -549,15 +705,32 @@ Item {
                             border.width: row.mine ? 1 : 0
                             border.color: Theme.alpha(Theme.void_, 0.5)
                         }
-                        UiText {
+                        Row {
                             x: 68
                             anchors.verticalCenter: parent.verticalCenter
-                            role: "body"
-                            weight: 800
-                            color: row.mine ? Theme.void_ : Theme.chalk
-                            text: row.modelData.code
+                            width: rows.width - 82 - gap.width - 10
+                            clip: true
+                            spacing: 4
+
+                            UiText {
+                                visible: text !== ""
+                                role: "body"
+                                weight: row.mine ? 600 : 400
+                                color: row.mine ? Theme.alpha(Theme.void_, 0.85) : Theme.fog
+                                text: row.modelData.first ?? ""
+                            }
+                            UiText {
+                                objectName: "podiumRowName"
+                                role: "body"
+                                weight: 800
+                                font.capitalization: row.modelData.first ? Font.AllUppercase : Font.MixedCase
+                                color: row.mine ? Theme.void_ : Theme.chalk
+                                text: row.modelData.last ?? ""
+                            }
                         }
                         UiText {
+                            id: gap
+
                             anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter

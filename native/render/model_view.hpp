@@ -13,6 +13,7 @@
 #include "render/environment.hpp"
 #include "render/model_parts.hpp"
 #include "render/pipeline.hpp"
+#include "render/road_beams.hpp"
 #include "render/road_surface.hpp"
 #include "render/sun_shadow.hpp"
 #include "render/surface_maps.hpp"
@@ -127,6 +128,9 @@ public:
             Vec3 from;
         };
         std::optional<Mirrored> mirrored{};
+        /// The other cars' beams that light it (nearestBeams), and whether they have a dipped beam's shape
+        std::span<const RoadBeam> beams{};
+        bool beamsShaped = false;
     };
     /// What a frame is drawn with, the same for all models in it
     struct Scene {
@@ -222,6 +226,8 @@ private:
     std::vector<VkImageView> mirrored_;
     /// Where that was seen from in the frame being drawn
     std::optional<Vec3> mirroredFrom_;
+    std::vector<RoadBeam> beams_;
+    bool beamsShaped_ = false;
     /// For what throws shadows, without holes and with
     std::optional<Pipeline> shadow_;
     std::optional<Pipeline> cutShadow_;

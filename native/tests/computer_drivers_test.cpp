@@ -8,6 +8,7 @@
 #include "sim/cool_down.hpp"
 #include "sim/day_clock.hpp"
 #include "sim/dice.hpp"
+#include "sim/drive_thread.hpp"
 #include "sim/driven_car.hpp"
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
@@ -15,6 +16,7 @@
 #include "sim/race.hpp"
 #include "sim/race_fuel.hpp"
 #include "sim/racecraft.hpp"
+#include "sim/room_computers.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/track.hpp"
 #include "sim/weather.hpp"
@@ -37,6 +39,7 @@
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -159,6 +162,9 @@ void look(const lcd::DrivenCar& car, Hash& hash) {
           car.place().forwards, car.place().sideways, car.place().turning, car.steering(), car.times().now,
           car.place().offTrack ? 1.0 : 0.0})
         hash.add(y);
+    if (car.vehicle().car().hybrid)
+        for (const double y : {state.drive.battery, state.flaps.open, car.overtakes() ? 1.0 : 0.0})
+            hash.add(y);
 }
 
 double orNever(const Json& value) {
@@ -284,6 +290,9 @@ public:
         if (!held || car.heldOnGrid)
             car.drive(step, other.value_or(input));
     }
+
+    /// Back at an earlier moment
+    void placed() { last_ = car.place().lateral; }
 
     lcd::DrivenCar car;
 
@@ -513,6 +522,28 @@ void race(const Json& r, const Circuit& circuit) {
     const bool pits = hasPits(r.at("where"));
     const Json worn = raced ? r["raced"].value("worn", Json::array()) : Json::array();
     std::size_t wornSoFar = 0;
+    using Frame = std::vector<std::optional<lcd::DriverField::Before>>;
+    const Json back = r.value("back", Json::array());
+    std::size_t wentBack = 0;
+    std::vector<Frame> frames;
+    const auto remember = [&] {
+        Frame& was = frames.emplace_back();
+        for (const auto& driver : field.drivers()) {
+            auto& car = was.emplace_back();
+            if (driver->removed())
+                continue;
+            lcd::ReplayCar seen = lcd::replayCarOf(1, driver->car());
+            seen.pit = driver->inPits();
+            car = {.place = lcd::placeOf(seen), .distance = driver->clock().distance()};
+        }
+        if (!player)
+            return;
+        lcd::ReplayCar seen = lcd::replayCarOf(lcd::ReplayCar::kPlayer, player->car);
+        seen.lap = player->car.times().lap;
+        seen.outLap = player->car.times().outLap;
+        was.push_back(lcd::DriverField::Before{.place = lcd::placeOf(seen),
+                                               .distance = field.playerClock().distance()});
+    };
     bool again = raced && r["raced"].contains("again");
     Hash hash;
     for (std::size_t k = 0; static_cast<double>(k) * step < r.at("seconds").get<double>(); k++) {
@@ -520,6 +551,16 @@ void race(const Json& r, const Circuit& circuit) {
         if (again && r["raced"]["again"] <= now) {
             again = false;
             raced->start(setupOf(r), r.at("seed").get<std::uint32_t>(), weather.get(), nullptr);
+        }
+        for (; wentBack < back.size() && back[wentBack][0] <= now; wentBack++) {
+            const auto by = static_cast<std::size_t>(std::lround(back[wentBack][1].get<double>() / step));
+            const Frame was = frames.at(frames.size() - 1 - by);
+            if (player) {
+                player->car.goBackTo(was.back()->place);
+                player->placed();
+            }
+            raced->goBack(static_cast<double>(by) * step, was);
+            frames.resize(frames.size() - by);
         }
         for (; wornSoFar < worn.size() && worn[wornSoFar][0] <= now; wornSoFar++)
             for (lcd::VehicleWheel& wheel :
@@ -566,6 +607,8 @@ void race(const Json& r, const Circuit& circuit) {
             raced->drive(step, weather.get());
         else
             field.drive(step, weather.get());
+        if (!back.empty())
+            remember();
         if (out)
             raced->playerOut(lcd::OutReason::Damage);
         for (const auto& driver : field.drivers()) {
@@ -618,6 +661,243 @@ void race(const Json& r, const Circuit& circuit) {
         CHECK(driver.tally().marshals == end.at("marshals"));
         CHECK(driver.retired() == end.at("retired"));
         CHECK(driver.removed() == end.at("removed"));
+    }
+}
+
+bool within(const Json& r, const char* what, double now) {
+    return r.contains(what) && std::ranges::any_of(r[what], [now](const Json& time) {
+               return now >= time[0].get<double>() && now < time[1].get<double>();
+           });
+}
+
+/// Another player in a room's race, as `room` in the tool moves them
+class Guest {
+public:
+    Guest(const Json& how, int id, double lap, double speed)
+        : how_(how), id_(id), s_(how.at("from")), driven_(s_ - lap), lateral_(how.at("wants")[0][1]),
+          speed_(speed) {
+        const std::string car = how.at("car");
+        if (lcd::hasOwnCar(car)) {
+            model_ = std::make_shared<const lcd::CarData>(lcd::ownCar(car));
+            box_ = lcd::contactBoxOf(*model_, model_->compounds[model_->fitted[0]]);
+            mass_ = model_->chassis.mass;
+            yawInertia_ = model_->chassis.yawInertia;
+        }
+    }
+
+    bool finished = false;
+
+    void drive(double now, double step, const lcd::Track& track, double laps, const lcd::DriverField& field) {
+        const double lap = track.length();
+        const auto to = [](double y, double most) { return std::max(-most, std::min(most, y)); };
+        Json wants;
+        for (const Json& want : how_.at("wants"))
+            if (want[0] <= now)
+                wants = want;
+        speed_ += to(wants[2].get<double>() - speed_, 8.0 * step);
+        lateral_ += to(wants[1].get<double>() - lateral_, 1.5 * step);
+        s_ = std::fmod(s_ + speed_ * step, lap);
+        driven_ += speed_ * step;
+        for (const Json& beside : how_.value("beside", Json::array())) {
+            if (!(now >= beside[0] && now < beside[1]))
+                continue;
+            const lcd::CarPlace& at = field.drivers()[beside[2].get<std::size_t>()]->car().place();
+            const double ahead = beside[3];
+            driven_ += std::fmod(std::fmod(at.s + ahead - s_, lap) + 1.5 * lap, lap) - 0.5 * lap;
+            s_ = std::fmod(at.s + ahead + lap, lap);
+            lateral_ = at.lateral + beside[4].get<double>();
+            speed_ = at.forwards;
+            break;
+        }
+        finished = finished || driven_ >= laps * lap;
+    }
+
+    std::optional<lcd::OnlineCar> seen(double now, double step, const lcd::Track& track) {
+        const double aside = (lateral_ - std::exchange(before_, lateral_).value_or(lateral_)) / step;
+        if (within(how_, "away", now))
+            return std::nullopt;
+        const lcd::TrackSample at = track.sampleAt(s_);
+        const lcd::GroundPoint velocity{at.tangent.x * speed_ + at.binormal.x * aside,
+                                        at.tangent.z * speed_ + at.binormal.z * aside};
+        const double yaw = speed_ > 1.0 ? lcd::js::atan2(velocity.x, velocity.z)
+                                        : lcd::js::atan2(at.tangent.x, at.tangent.z);
+        const lcd::Quaternion turn{0.0, lcd::js::sin(yaw / 2.0), 0.0, lcd::js::cos(yaw / 2.0)};
+        const lcd::Vector3 place{at.position.x + at.binormal.x * lateral_, at.position.y,
+                                 at.position.z + at.binormal.z * lateral_};
+        const lcd::Track::Projection on = track.project(place.x, place.z, s_);
+        lcd::OnlineCar out;
+        out.seen = {
+            .id = id_, .position = place, .orientation = turn, .speedKmh = speed_ * 3.6, .throttle = 0.5};
+        out.body.at = {place.x, place.z};
+        out.body.height = place.y;
+        out.body.forward = lcd::noseOf(turn);
+        out.body.velocity = velocity;
+        out.body.mass = mass_;
+        out.body.yawInertia = yawInertia_;
+        out.body.box = box_;
+        // The wake as the web's cars tell their speed
+        out.wake = {on.s, on.lateral, speed_ * 3.6 / 3.6};
+        out.safety.hazard = within(how_, "hazard", now);
+        out.model = model_;
+        out.race = {.distance = driven_, .finished = finished, .slot = how_.at("slot")};
+        return out;
+    }
+
+private:
+    const Json& how_;
+    int id_;
+    double s_;
+    double driven_;
+    double lateral_;
+    double speed_;
+    std::optional<double> before_;
+    std::shared_ptr<const lcd::CarData> model_;
+    // Of a car that nobody knows
+    lcd::ContactBox box_;
+    double mass_ = 778.0;
+    double yawInertia_ = 1120.0;
+};
+
+/// A room's race with its host, computer's drivers and other players, as `room` in the tool
+void room(const Json& r, const Circuit& circuit) {
+    const lcd::Track& track = *circuit.track;
+    const bool rolling = r.contains("rolls");
+    const double starts = r.at("starts");
+    Player host(r.at("player"), circuit, nullptr);
+    lcd::DrivenCar& car = host.car;
+    std::vector<std::unique_ptr<lcd::DrivenCar>> cars;
+    lcd::DriverField field(track);
+    lcd::RoomComputers::Start start{.seed = r.at("seed"),
+                                    .standing = !rolling,
+                                    .places = r.at("slots").get<std::vector<std::size_t>>(),
+                                    .slot = r.at("slot"),
+                                    .cars = r.at("grid"),
+                                    .skill = r.at("skill"),
+                                    .damage = lcd::damageLevelNamed(r.at("damage").get<std::string>()),
+                                    .touch = r.at("collisions") != "off",
+                                    .truce = r.at("collisions") == "ghost_lap1" ||
+                                             r.at("collisions") == "protected",
+                                    .laps = r.at("laps"),
+                                    .minutes = r.value("minutes", 0),
+                                    .stops = r.value("stops", 0)};
+    for (std::size_t i = 0; i < start.places.size(); i++) {
+        cars.push_back(std::make_unique<lcd::DrivenCar>(lcd::ownCar(r.at("car").get<std::string>()), track,
+                                                        circuit.ground.get(), circuit.walls.get()));
+        field.add(*cars.back(), lcd::driverProfiles()[i], start.skill);
+    }
+    lcd::Weather weather(track.length(),
+                         lcd::Weather::Start{.kind = lcd::weatherOf(r.value("weather", "clear")).value(),
+                                             .hour = lcd::hourOf("midday").value(),
+                                             .pace = 1.0,
+                                             .seed = 3.0});
+    if (rolling)
+        car.toRollingStart(start.slot, start.cars);
+    else
+        car.toGrid(start.slot, true);
+    lcd::RoomComputers computers(field, track);
+    computers.start(start, car, &weather);
+    std::vector<Guest> guests;
+    for (const Json& guest : r.at("guests"))
+        guests.emplace_back(guest, static_cast<int>(guests.size()) + 10, track.length(),
+                            rolling ? r["rolls"][0].get<double>() : 0.0);
+
+    const double step = 1.0 / r.at("rate").get<double>();
+    const std::size_t chunk = reference().at("chunk");
+    const Json shoves = r.value("shoves", Json::array());
+    const Json rams = r.value("rams", Json::array());
+    std::size_t shoved = 0;
+    std::size_t rammed = 0;
+    Hash hash;
+    for (std::size_t k = 0; static_cast<double>(k) * step < r.at("seconds").get<double>(); k++) {
+        const double now = static_cast<double>(k) * step;
+        const bool racing = now >= starts;
+        const bool paused = within(r, "paused", now);
+        for (; shoved < shoves.size() && shoves[shoved][0] <= now; shoved++) {
+            const Json& by = shoves[shoved];
+            lcd::DrivenCar& hit = *cars[by[1].get<std::size_t>()];
+            const lcd::TrackSample at = track.sampleAt(hit.place().s);
+            const double along = by[3];
+            const double across = by[4];
+            hit.shove({.move = {},
+                       .velocity = {at.tangent.x * along + at.binormal.x * across,
+                                    at.tangent.z * along + at.binormal.z * across},
+                       .turning = by[2]});
+        }
+        for (; rammed < rams.size() && rams[rammed][0] <= now; rammed++) {
+            const Json& by = rams[rammed];
+            const lcd::CarPlace& at = cars[by[1].get<std::size_t>()]->place();
+            car.toPlace(std::fmod(at.s - by[2].get<double>() + track.length(), track.length()),
+                        at.forwards + by[4].get<double>(), at.lateral + by[3].get<double>(), false);
+            host.placed();
+        }
+        host.take(now);
+        car.vehicle().racing = racing && !field.playerClock().finishedAt();
+        host.drive(now, step, !racing || paused, std::nullopt);
+        std::vector<lcd::OnlineCar> others;
+        bool flag = field.playerClock().finishedAt().has_value();
+        for (Guest& guest : guests) {
+            if (racing)
+                guest.drive(now, step, track, start.laps, field);
+            flag = flag || guest.finished;
+            if (auto seen = guest.seen(now, step, track))
+                others.push_back(std::move(*seen));
+        }
+        if (racing)
+            weather.advance(step);
+        lcd::RoomComputers::Now is{.racing = racing,
+                                   .now = racing ? now - starts : 0.0,
+                                   .flag = flag,
+                                   .away = paused,
+                                   .lets = paused || within(r, "lets", now)};
+        if (rolling && racing && now < r["rolls"][1])
+            is.rolls = r["rolls"][0];
+        if (r.contains("endsAt") && now >= r["endsAt"][0])
+            is.lastLap = r["endsAt"][1];
+        computers.drive(step, is, others, 0.0, &weather);
+        if (racing) {
+            for (std::size_t i = 0; i < cars.size(); i++) {
+                const lcd::ComputerDriver& driver = *field.drivers()[i];
+                if (driver.removed())
+                    continue;
+                look(driver.car(), hash);
+                const lcd::ComputerDriver::Stops& stops = driver.stops();
+                for (const double y :
+                     {static_cast<double>(driver.hands().mode()), driver.aside(),
+                      std::min(999.0, driver.car().autopilot().cap), driver.clock().distance(),
+                      static_cast<double>(driver.clock().laps()), driver.damage().overall(),
+                      stops.run ? static_cast<double>(stops.run->phase()) : -1.0,
+                      static_cast<double>(stops.made)})
+                    hash.add(y);
+            }
+            look(car, hash);
+            hash.add(field.playerClock().distance());
+            hash.add(field.playerClock().laps());
+            for (const lcd::CarDamage::Hit& hit : field.playerHits())
+                for (const double y : {hit.left, hit.forward, hit.speed})
+                    hash.add(y);
+            for (std::size_t i = 0; i < cars.size(); i++)
+                if (const auto its = computers.reading(i); !its.removed)
+                    hash.add(its.lets ? 1.0 : 0.0);
+        }
+        if ((k + 1) % chunk == 0)
+            REQUIRE_MESSAGE(hash.text() == r.at("hashes").at((k + 1) / chunk - 1).get<std::string>(),
+                            "in the frames to ", now, " s");
+    }
+    CHECK(computers.touches() == r.at("touches"));
+    for (std::size_t i = 0; i < cars.size(); i++) {
+        const lcd::RoomComputers::Reading its = computers.reading(i);
+        const Json& after = r.at("after")[i];
+        CHECK((its.best ? Json(*its.best) : Json()) == after.at("best"));
+        CHECK(its.out == after.at("retired"));
+        CHECK(its.removed == after.at("removed"));
+        const std::string peer = "bot_" + std::to_string(i + 1);
+        const auto told =
+            std::ranges::find(r.at("told"), Json(peer), [](const Json& it) { return it.at("peer"); });
+        CHECK(its.finishedAt.has_value() == (told != r.at("told").end() && told->contains("time")));
+        if (its.finishedAt) {
+            CHECK(*its.finishedAt == told->at("time"));
+            CHECK(its.finishLaps == told->at("laps"));
+        }
     }
 }
 
@@ -912,6 +1192,118 @@ TEST_CASE("computer drivers: an autopilot with a field's dials drives as in the 
     CHECK(drives > 20);
 }
 
+TEST_CASE("computer drivers: a race's flaps open for who is close, from the leader's third lap, and not in "
+          "the wet") {
+    const Circuit circuit = circuitOf("pad");
+    const lcd::Track& track = *circuit.track;
+    std::vector<std::unique_ptr<lcd::DrivenCar>> cars;
+    constexpr std::size_t kCars = 7;
+    for (std::size_t i = 0; i < kCars; i++)
+        cars.push_back(std::make_unique<lcd::DrivenCar>(lcd::ownCar("lc25"), track, circuit.ground.get(),
+                                                        circuit.walls.get()));
+    lcd::DriverField field(track);
+    // Many of them, so that some are close
+    for (std::size_t i = 0; i + 1 < kCars; i++)
+        field.add(*cars[i], lcd::driverProfiles()[i], 95.0);
+    lcd::Weather dry(track.length(), lcd::Weather::Start{});
+    lcd::Weather::Told rained = dry.told();
+    rained.water = 2.0;
+    lcd::Weather wet(track.length(), rained);
+    lcd::Race race(field, track);
+    lcd::RaceSetup setup;
+    setup.laps = 40;
+    setup.fuel = false;
+    race.start(setup, 4, &dry, cars.back().get());
+    cars.back()->autopilotDrives = true;
+    cars.back()->autopilot().pace = 1.0;
+    const auto distance = [&](std::size_t car) {
+        return (car + 1 < kCars ? field.drivers()[car]->clock() : field.playerClock()).distance();
+    };
+    const auto leaderLaps = [&] {
+        double lead = 0.0;
+        for (std::size_t i = 0; i < kCars; i++)
+            lead = std::max(lead, distance(i));
+        return std::floor(lead / track.length());
+    };
+    std::vector<lcd::RaceCall::Note> notes;
+    int opened = 0;
+    std::array<std::uint64_t, kCars> earned{};
+    int tooSoon = 0;
+    int tooFar = 0;
+    int inTheWet = 0;
+    int wronglyBarred = 0;
+    double rainsFrom = 0.0;
+    double driesFrom = 0.0;
+    double freeFrom = 0.0;
+    for (int step = 0; step < 500 * 420 && freeFrom == 0.0; step++) {
+        // Rain for a lap, once somebody has used them
+        if (rainsFrom == 0.0 && opened > 0)
+            rainsFrom = leaderLaps() + 1.0;
+        const bool rains = rainsFrom > 0.0 && leaderLaps() >= rainsFrom && leaderLaps() < rainsFrom + 1.0;
+        if (rainsFrom > 0.0 && driesFrom == 0.0 && leaderLaps() >= rainsFrom + 1.0)
+            driesFrom = leaderLaps();
+        if (!race.holdsPlayer())
+            cars.back()->drive(0.002, {});
+        race.drive(0.002, rains ? &wet : &dry);
+        for (const lcd::RaceCall& call : field.calls())
+            if (call.note != lcd::RaceCall::Note::None) {
+                notes.push_back(call.note);
+                if (call.note == lcd::RaceCall::Note::FlapsFree)
+                    freeFrom = leaderLaps();
+            }
+        const bool locked = driesFrom > 0.0 && freeFrom == 0.0;
+        const bool calm = field.yellows().zones().empty() && !field.safetyCar().isOut();
+        for (std::size_t i = 0; i < kCars; i++) {
+            if (cars[i]->vehicle().flapRules.barred != (rains || locked) && (calm || rains || locked))
+                wronglyBarred++;
+            const lcd::Flaps& flaps = cars[i]->vehicle().state().flaps;
+            if (flaps.opening && leaderLaps() < 2.0)
+                tooSoon++;
+            if ((rains || locked) && flaps.available)
+                inTheWet++;
+            if (flaps.earned & ~earned[i]) {
+                double apart = track.length();
+                for (std::size_t other = 0; other < kCars; other++)
+                    if (const double d =
+                            std::fmod(distance(other) - distance(i) + 50.0 * track.length(), track.length());
+                        other != i && d > 0.0)
+                        apart = std::min(apart, d);
+                // By how fast it is now: about the second, never far from it
+                if (apart > 1.6 * std::max(5.0, cars[i]->place().forwards))
+                    tooFar++;
+                opened++;
+            }
+            earned[i] = flaps.earned;
+        }
+    }
+    CAPTURE(leaderLaps());
+    CHECK(tooSoon == 0);
+    CHECK(tooFar == 0);
+    // The step in which the rain begins still had the last one's word
+    CHECK(inTheWet <= static_cast<int>(kCars));
+    CHECK(opened > 0);
+    using Note = lcd::RaceCall::Note;
+    CHECK(notes == std::vector{Note::FlapsShut, Note::FlapsSoon, Note::FlapsFree});
+    CHECK(freeFrom == driesFrom + 2.0);
+    // The same at each change of the weather
+    CHECK(wronglyBarred <= 3 * static_cast<int>(kCars));
+
+    // The gaps are times at the same place
+    for (std::size_t i = 0; i < kCars; i++)
+        CHECK(field.splits().timeAt(i, 1000.0));
+
+    // The next race begins without the last one's rain
+    for (int step = 0; step < 10; step++)
+        race.drive(0.002, &wet);
+    CHECK(cars[0]->vehicle().flapRules.barred);
+    race.start(setup, 5, &dry, cars.back().get());
+    for (int step = 0; step < 500 * 12; step++)
+        race.drive(0.002, &dry);
+    CHECK(!race.holdsPlayer());
+    CHECK_FALSE(cars[0]->vehicle().flapRules.barred);
+    CHECK_FALSE(cars.back()->vehicle().flapRules.barred);
+}
+
 TEST_CASE("computer drivers: each start of a race begins the weather and the road's rubber again") {
     const Circuit circuit = circuitOf("pad");
     lcd::DriverField field(*circuit.track);
@@ -990,6 +1382,205 @@ TEST_CASE("computer drivers: a field races as in the web") {
         races++;
     }
     CHECK(races > 20);
+}
+
+TEST_CASE("computer drivers: in a room's race, on its host's computer, as in the web") {
+    std::map<std::string, Circuit> circuits;
+    int rooms = 0;
+    for (const Json& r : reference().at("rooms")) {
+        const std::string where = r.at("where");
+        SUBCASE(r.at("name").get<std::string>().c_str()) {
+            if (!circuits.contains(where))
+                circuits.emplace(where, circuitOf(where));
+            room(r, circuits.at(where));
+        }
+        rooms++;
+    }
+    CHECK(rooms > 10);
+}
+
+namespace {
+
+/// A room's race on the Test Pad, with a host who stands on the grid
+struct SmallRoom {
+    explicit SmallRoom(lcd::RoomComputers::Start how) {
+        host.toGrid(how.slot, true);
+        for (std::size_t i = 0; i < how.places.size(); i++) {
+            cars.push_back(std::make_unique<lcd::DrivenCar>(lcd::ownCar("nissan-r33-jgtc"), *circuit().track,
+                                                            circuit().ground.get(), circuit().walls.get()));
+            field.add(*cars.back(), lcd::driverProfiles()[i], how.skill);
+        }
+        computers.start(how, host, nullptr);
+    }
+    static const Circuit& circuit() {
+        static const Circuit made = circuitOf("pits");
+        return made;
+    }
+    void drive(double seconds, std::span<const lcd::OnlineCar> others = {}, double since = 0.0,
+               lcd::Weather* weather = nullptr) {
+        for (int k = 0; k < static_cast<int>(seconds * 60.0 + 0.5); k++) {
+            now += 1.0 / 60.0;
+            computers.drive(1.0 / 60.0, {.racing = true, .now = now, .flag = flag, .lastLap = lastLap},
+                            others, since, weather);
+            for (const lcd::Incident& it : computers.incidents())
+                touched += it.kind == lcd::Incident::Kind::Contact && it.car < 2 && it.other < 2;
+        }
+    }
+
+    lcd::DrivenCar host{lcd::ownCar("nissan-r33-jgtc"), *circuit().track, circuit().ground.get(),
+                        circuit().walls.get()};
+    std::vector<std::unique_ptr<lcd::DrivenCar>> cars;
+    lcd::DriverField field{*circuit().track};
+    lcd::RoomComputers computers{field, *circuit().track};
+    double now = 0.0;
+    int touched = 0;
+    std::optional<int> lastLap;
+    bool flag = false;
+};
+
+/// Another player's car, just like theirs
+lcd::OnlineCar guestAt(double s, double lateral, double speed, double distance) {
+    const lcd::Track& track = *SmallRoom::circuit().track;
+    static const auto model = std::make_shared<const lcd::CarData>(lcd::ownCar("nissan-r33-jgtc"));
+    const lcd::TrackSample at = track.sampleAt(s);
+    lcd::OnlineCar out;
+    const double yaw = lcd::js::atan2(at.tangent.x, at.tangent.z);
+    out.seen = {.id = 10,
+                .position = {at.position.x + at.binormal.x * lateral, at.position.y,
+                             at.position.z + at.binormal.z * lateral},
+                .orientation = {0.0, lcd::js::sin(yaw / 2.0), 0.0, lcd::js::cos(yaw / 2.0)},
+                .speedKmh = speed * 3.6};
+    out.body.at = {out.seen.position.x, out.seen.position.z};
+    out.body.height = at.position.y;
+    out.body.forward = lcd::noseOf(out.seen.orientation);
+    out.body.velocity = {at.tangent.x * speed, at.tangent.z * speed};
+    out.body.mass = model->chassis.mass;
+    out.body.yawInertia = model->chassis.yawInertia;
+    out.body.box = lcd::contactBoxOf(*model, model->compounds[model->fitted[0]]);
+    out.wake = {s, lateral, speed};
+    out.model = model;
+    out.race = {.distance = distance, .finished = false, .slot = 3};
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("computer drivers: a small room: they touch each other as its rules have it") {
+    const auto touches = [](bool touch, bool truce) {
+        SmallRoom room({.seed = 3, .places = {1, 2}, .cars = 3, .touch = touch, .truce = truce, .laps = 3});
+        room.drive(1.0);
+        // One right behind the other, and quicker
+        room.cars[1]->toPlace(400.0, 20.0, 0.0);
+        room.cars[0]->toPlace(393.5, 45.0, 0.0);
+        room.drive(1.0);
+        return room.touched;
+    };
+    CHECK(touches(true, false) > 0);
+    CHECK(touches(false, false) == 0);
+    CHECK(touches(true, true) == 0);
+}
+
+TEST_CASE("computer drivers: a small room: the other players' cars are where they have got to by now") {
+    std::array<lcd::CarPlace, 2> after;
+    std::array<std::size_t, 2> touches{};
+    for (const std::size_t late : {0u, 1u}) {
+        SmallRoom room({.seed = 3, .places = {1}, .cars = 3, .laps = 3});
+        room.drive(4.0);
+        const lcd::CarPlace& it = room.cars[0]->place();
+        // Rammed by it from behind, on the straight; as it is told now, or was told a while ago
+        lcd::OnlineCar guest = guestAt(it.s - 4.0, it.lateral + 0.3, it.forwards + 6.0,
+                                       room.computers.reading(0).distance - 4.0);
+        const double since = late == 1 ? 0.2 : 0.0;
+        guest.body.at.x -= guest.body.velocity.x * since;
+        guest.body.at.z -= guest.body.velocity.z * since;
+        guest.wake.s -= guest.wake.speed * since;
+        room.drive(0.1, std::span(&guest, 1), since);
+        after[late] = room.cars[0]->place();
+        touches[late] = room.computers.touches();
+    }
+    CHECK(touches[0] > 0);
+    CHECK(touches[1] == touches[0]);
+    CHECK(after[1].forwards == doctest::Approx(after[0].forwards).epsilon(1e-6));
+    CHECK(after[1].lateral == doctest::Approx(after[0].lateral).epsilon(1e-6));
+
+    // Its race is over: it is let through
+    SmallRoom room({.seed = 3, .places = {1}, .cars = 3, .laps = 3});
+    room.drive(4.0);
+    const lcd::CarPlace& it = room.cars[0]->place();
+    lcd::OnlineCar guest = guestAt(it.s - 4.0, it.lateral + 0.3, it.forwards + 6.0, 6000.0);
+    guest.race->finished = true;
+    room.drive(0.1, std::span(&guest, 1));
+    CHECK(room.computers.touches() == 0);
+}
+
+TEST_CASE("computer drivers: a small room: their crews know everybody's place") {
+    SmallRoom room({.seed = 3, .places = {2, 1}, .cars = 4, .laps = 3});
+    lcd::Weather weather(SmallRoom::circuit().track->length(), lcd::Weather::Start{});
+    std::vector<lcd::OnlineCar> guests{guestAt(900.0, 0.0, 20.0, 900.0)};
+    // More than there are places for
+    for (int i = 1; i < 6; i++) {
+        guests.push_back(guestAt(900.0 + 40.0 * i, 0.0, 20.0, 900.0 + 40.0 * i));
+        guests.back().seen.id = 10 + i;
+    }
+    room.drive(20.0, std::span(guests).first(1), 0.0, &weather);
+    // The guest is far ahead; the host stands on the grid's first place, with one of them held up behind it
+    const std::vector<std::size_t> now(room.field.order.begin(), room.field.order.end());
+    REQUIRE(now.size() == 4);
+    CHECK(now[0] == 3);
+    CHECK(now[1] == 1);
+    CHECK(now[2] == 2);
+    CHECK(now[3] == 0);
+    room.drive(20.0, guests, 0.0, &weather);
+    CHECK(room.field.order.size() == 7);
+}
+
+TEST_CASE("computer drivers: a small room: another race before leaves nothing behind") {
+    const lcd::RoomComputers::Start second{.seed = 3, .places = {1, 2}, .cars = 4, .skill = 70.0, .laps = 3};
+    std::array<lcd::CarPlace, 2> after;
+    std::array<double, 2> distance{};
+    for (const std::size_t other : {0u, 1u}) {
+        lcd::RoomComputers::Start first = second;
+        if (other == 1) {
+            first.seed = 8;
+            first.standing = false;
+            first.skill = 5.0;
+            first.touch = false;
+            first.truce = true;
+            first.minutes = 5;
+            first.stops = 2;
+        }
+        SmallRoom room(first);
+        lcd::OnlineCar guest = guestAt(30.0, 0.0, 10.0, 30.0);
+        if (other == 1)
+            room.drive(0.1, std::span(&guest, 1));
+        room.computers.start(second, room.host, nullptr);
+        room.now = 0.0;
+        CHECK(room.computers.touches() == 0);
+        CHECK(room.computers.incidents().empty());
+        CHECK_FALSE(room.computers.reading(0).lets);
+        room.drive(8.0);
+        after[other] = room.cars[0]->place();
+        distance[other] = room.computers.reading(1).distance;
+        CHECK_FALSE(room.computers.reading(0).lapsAtTimeUp);
+    }
+    CHECK(after[1].s == doctest::Approx(after[0].s).epsilon(1e-3));
+    CHECK(distance[1] == doctest::Approx(distance[0]).epsilon(1e-3));
+}
+
+TEST_CASE("computer drivers: a small room: the race ends as its host says") {
+    const auto laps = [](const std::function<void(SmallRoom&)>& ends) {
+        SmallRoom room({.seed = 3, .places = {1}, .cars = 2, .laps = 5, .minutes = 1});
+        room.drive(3.0);
+        ends(room);
+        for (int i = 0; i < 150 && !room.computers.reading(0).finishedAt; i++)
+            room.drive(1.0);
+        const lcd::RoomComputers::Reading it = room.computers.reading(0);
+        REQUIRE(it.finishedAt);
+        CHECK(it.lapsAtTimeUp.has_value() == (room.now >= 60.0));
+        return it.finishLaps;
+    };
+    CHECK(laps([](SmallRoom& room) { room.lastLap = 2; }) == 2);
+    CHECK(laps([](SmallRoom& room) { room.flag = true; }) == 1);
 }
 
 TEST_CASE("computer drivers: what they make of the cars around") {
@@ -1189,7 +1780,7 @@ TEST_CASE("computer drivers: what they make of the cars around") {
 TEST_CASE("computer drivers: the laps that a race over a time is taken to have, and the stops it asks for") {
     std::map<std::string, Circuit> circuits;
     const Json& all = reference().at("stops");
-    REQUIRE(all.size() == 72);
+    REQUIRE(all.size() == 192);
     for (const Json& of : all) {
         CAPTURE(of.dump());
         const std::string where = of[1];

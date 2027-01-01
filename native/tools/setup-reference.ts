@@ -11,6 +11,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
+import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { LC26_SIM_PROFILE } from "../../src/lib/sim/f12026-car/Lc26Sim";
+import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
+import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
@@ -117,7 +122,7 @@ function someTuner(): GarageTuner {
 const tunerValues = (t: GarageTuner) => TUNER_DIALS.map((d) => (t as Record<string, number | undefined>)[d] ?? null);
 
 /** A car's sheet over made-up setups */
-function sheets(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" | "nissan-r32-jtcc" = MODEL, count = 250) {
+function sheets(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" | "nissan-r32-jtcc" | "amg-gt3" | "lc-gt3" | "lc-lmdh" | "lc25" | "lc26" = MODEL, count = 250) {
   const out = [];
   for (let i = 0; i < count; i++) {
     const own = someTyreSetup();
@@ -250,11 +255,17 @@ function readings(sim: F12026CarSim): Record<string, number> {
     brakeSteps: v.ebbUser,
     migration: v.liveBrakeMigrationAmount,
     engineMap: v.engineMap,
+    frontDuctSteps: v.coolingSteps.brakeDuctFront,
+    rearDuctSteps: v.coolingSteps.brakeDuctRear,
+    radiatorSteps: v.coolingSteps.radiator,
+    ratios: config.gearbox.ratios.reduce((sum, r, i) => sum + r * (i + 1), config.gearbox.reverse),
+    slideLevel: sim.profile.tcSlipAngleDial ? sim.tcSlipAngleLevel : NaN,
   });
   // The dials as the garage reads them back
   const tuner = sim.getLiveTunerState();
-  for (const dial of ["tcLevel", "tc2Level", "absLevel", "brakeBiasPct", "brakeMigrationPct", "engineMap"] as const)
-    out[`tuner.${dial}`] = tuner[dial];
+  for (const dial of ["tcLevel", "tc2Level", "absLevel", "brakeBiasPct", "brakeMigrationPct", "engineMap", "motorDeployKw", "regenKw", "diffEntry", "diffMid", "diffExit"] as const)
+    // A differential without these dials tells of them too
+    out[`tuner.${dial}`] = (dial.startsWith("diff") && !sim.profile.cockpitDiff ? undefined : tuner[dial]) ?? NaN;
   tyreValues(t).forEach((x, i) => (out[`tyres.${TYRE_FIELDS[i]}`] = x));
   v.wheels.forEach((w, i) => {
     Object.assign(out, { [`wheel${i}.staticHubDist`]: w.staticHubDist, [`wheel${i}.springPreload`]: w.springPreload, [`wheel${i}.mount`]: w.hardpoint.x, [`wheel${i}.coldPressure`]: w.coldPressurePsi, [`wheel${i}.pressure`]: w.pressurePsi });
@@ -396,7 +407,7 @@ function savedAids(): unknown {
 }
 
 /** The aid levels kept per car and preset (player-aids.ts): read for each preset, then kept and forgotten in turn */
-function aids(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" = MODEL) {
+function aids(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" | "amg-gt3" = MODEL) {
   const key = `lc.garage.aids.${model}`;
   const out = [];
   for (let i = 0; i < 400; i++) {
@@ -463,8 +474,17 @@ console.log(JSON.stringify({
   r32Cars: listed(cars({ "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE }, true)),
   // Raced with ABS and without traction control: the Pro preset leaves it the one
   r33Aids: aids("nissan-r33-jgtc"),
+  gt3Sheets: { "amg-gt3": sheets("amg-gt3", 120), "lc-gt3": sheets("lc-gt3", 120) },
+  gt3Cars: listed(cars({ "amg-gt3": AMG_GT3_SIM_PROFILE, "lc-gt3": LC_GT3_SIM_PROFILE }, true)),
+  gt3Aids: aids("amg-gt3"),
+  lmdhSheets: sheets("lc-lmdh", 120),
+  lmdhCars: listed(cars({ "lc-lmdh": LC_LMDH_SIM_PROFILE }, true)),
+  lc25Sheets: sheets("lc25", 120),
+  lc25Cars: listed(cars({ lc25: LC25_SIM_PROFILE }, true)),
+  lc26Sheets: sheets("lc26", 120),
+  lc26Cars: listed(cars({ lc26: LC26_SIM_PROFILE }, true)),
   // Which rows each preset shows, by the sheet's pages
-  presetRows: [MODEL, "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "f1-2007"].flatMap((car) =>
+  presetRows: [MODEL, "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-lmdh", "lc25", "lc26", "f1-2007"].flatMap((car) =>
     ASSIST_PRESETS.map((preset) => ({
       car,
       preset,

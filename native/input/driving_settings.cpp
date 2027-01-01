@@ -64,7 +64,8 @@ FfbSettings ffbSettings(const WheelSettings& w, const std::string& car) {
             .kerb = w.ffbKerb,
             .abs = w.ffbAbs,
             .slip = w.ffbSlip,
-            .shift = w.ffbShift};
+            .shift = w.ffbShift,
+            .everyKerb = true};
 }
 
 WheelSettings wheelForBase(const WheelSettings& wheel, const std::string& baseType) {

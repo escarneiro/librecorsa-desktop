@@ -1023,7 +1023,24 @@ ext_fx, _ = ac_ext_config.build_ext_fx(
     car_dir=d,
     material_fx=mfx,
 )
+
+def placed(exhaust_y, offset='0,-0.52,-0.155', extra=''):
+    open(os.path.join(d, 'extension', 'ext_config.ini'), 'w').write(f'''
+[LIGHT_BRAKE_0]
+POSITION=0.7, 0.3, -2.9
+[LIGHT_LICENSEPLATE]
+COLOR=1,1,1
+[PARTICLES_FX_EXHAUST_0]
+POSITION=0.8, {exhaust_y}, -2.9
+{extra}''')
+    fx, _ = ac_ext_config.build_ext_fx(
+        ac_ext_config.load_car_ext_config(d),
+        {'car.ini': f'[BASIC]\\nGRAPHICS_OFFSET={offset}\\n', 'flames.ini': '[FLAME_0]\\nPOSITION=0.8,0.25,-2.7\\n'},
+        nodes, materials, np.array([0.0, 0.01, 0.0]), car_dir=d)
+    return [*(l['position'] for l in fx['lights']), *(q['position'] for q in fx['particles']),
+            *(q['position'] for q in fx['exhaustFlames'])]
 print(json.dumps({
+    'placed_cg': placed(-0.265), 'placed_model': placed(0.25), 'placed_neither': placed(-0.7), 'placed_no_offset': placed(-0.265, '0,0,0'),
     'token_spoiler': ac_ext_config.map_signal_source('SPOILER', default=''),
     'token_cockpit': ac_ext_config.map_signal_source('COCKPIT', default=''),
     'token_handbrake': ac_ext_config.map_signal_source('HANDBRAKE', default=''),
@@ -1045,6 +1062,19 @@ print(json.dumps({
       check("Python regression probe runs cleanly", r.status === 0, r.status !== 0 ? r.stderr.slice(-300) : "");
       if (r.status === 0) {
         const out = JSON.parse(r.stdout.trim().split("\n").pop() ?? "{}");
+        const flame = [0.8, 0.26, -2.7];
+        const asWritten = (y: number) => [[0.7, 0.31, -2.9], [0, 0.61, 0], [0.8, y, -2.9], flame];
+        const same = (a: unknown, e: unknown) => JSON.stringify(a) === JSON.stringify(e);
+        check(
+          "places counted from the centre of gravity (one of them under the road) move by GRAPHICS_OFFSET; a light without a place and flames.ini's don't",
+          same(out.placed_cg, [[0.7, 0.83, -2.745], [0, 0.61, 0], [0.8, 0.265, -2.745], flame]),
+          JSON.stringify(out.placed_cg),
+        );
+        check(
+          "places in the model's own frame stay, and so do those the offset doesn't explain",
+          same(out.placed_model, asWritten(0.26)) && same(out.placed_neither, asWritten(-0.69)) && same(out.placed_no_offset, asWritten(-0.255)),
+          JSON.stringify([out.placed_model, out.placed_neither, out.placed_no_offset]),
+        );
         check(
           "Medium 9: token signal mapping prevents SPOILER/COCKPIT/HANDBRAKE/NUMBERS false matches",
           out.token_spoiler === "" &&

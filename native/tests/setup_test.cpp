@@ -65,7 +65,7 @@ lcd::TyreSetup tyresOf(const Json& values) {
 
 lcd::GarageTuner tunerOf(const Json& values) {
     lcd::GarageTuner out;
-    for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+    for (std::size_t i = 0; i < lcd::kNumberDials; i++)
         if (!values.at(i).is_null())
             out[i] = values.at(i).get<double>();
     return out;
@@ -236,7 +236,7 @@ TEST_CASE("saved setups are read, written and loaded as in the web version") {
                 for (std::size_t i = 0; i < values.size(); i++)
                     CHECK(same(values[i], orNaN(their.at("tyres")[i])));
             }
-            for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+            for (std::size_t i = 0; i < lcd::kNumberDials; i++) {
                 const Json& dial = their.at("tuner")[i];
                 CHECK(preset.tuner[i].has_value() == !dial.is_null());
                 if (preset.tuner[i] && !dial.is_null())
@@ -250,7 +250,7 @@ TEST_CASE("saved setups are read, written and loaded as in the web version") {
             for (std::size_t i = 0; i < lcd::kChassisFields; i++)
                 CHECK(same(loaded.chassis.values[i], applied.at("chassis")[i]));
             CHECK(valuesOf(loaded.tyres) == applied.at("tyres").get<std::vector<double>>());
-            for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+            for (std::size_t i = 0; i < lcd::kNumberDials; i++)
                 CHECK(same(loaded.tuner[i].value_or(NAN), applied.at("tuner")[i]));
             loads++;
         }
@@ -294,7 +294,7 @@ void checkAids(const std::string& model, const lcd::GarageData& garage, const Js
         for (std::size_t p = 0; p < 3; p++) {
             const std::string preset = std::array{"pro", "semi_pro", "assisted"}[p];
             const lcd::GarageTuner levels = file.aidLevels(model, preset, garage);
-            for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+            for (std::size_t i = 0; i < lcd::kNumberDials; i++) {
                 const Json& web = one.at("read")[p][i];
                 CHECK(levels[i].has_value() == !web.is_null());
                 if (levels[i] && !web.is_null())
@@ -307,7 +307,7 @@ void checkAids(const std::string& model, const lcd::GarageData& garage, const Js
                 file.forgetAidLevels(model, preset, garage);
             } else {
                 lcd::GarageTuner levels{};
-                for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+                for (std::size_t i = 0; i < lcd::kNumberDials; i++)
                     if (const Json& v = step.at("levels")[i]; !v.is_null())
                         levels[i] = v.is_number() ? v.get<double>() : NAN;
                 file.keepAidLevels(model, preset, levels, garage);
@@ -326,6 +326,7 @@ void checkAids(const std::string& model, const lcd::GarageData& garage, const Js
 
 TEST_CASE("the player's own aid levels are kept per car and preset as in the web version") {
     checkAids("vw-scirocco-gtx", scirocco().garage, reference().at("aids"));
+    checkAids("amg-gt3", lcd::ownCar("amg-gt3").garage, reference().at("gt3Aids"));
     checkAids("nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc").garage, reference().at("r33Aids"));
 }
 
@@ -348,7 +349,7 @@ TEST_CASE("each assist preset shows the aids that the car can have on it") {
         CHECK(pages == one.at("pages"));
         cases++;
     }
-    CHECK(cases == 15);
+    CHECK(cases == 24);
 }
 
 TEST_CASE("a bar that comes off is off at a click of 0 or less") {
@@ -409,7 +410,7 @@ void checkSheet(const lcd::CarData& car, const Json& all) {
             CHECK(same(lcd::clampedToSheet(sheet, state.chassis).values[i], one.at("chassisClamped")[i]));
         }
         CHECK(valuesOf(clamped.tyres) == web.at("tyres").get<std::vector<double>>());
-        for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+        for (std::size_t i = 0; i < lcd::kNumberDials; i++) {
             CAPTURE(lcd::kTunerDialNames[i]);
             CHECK(clamped.tuner[i].has_value() == !web.at("tuner")[i].is_null());
             if (clamped.tuner[i])
@@ -428,6 +429,17 @@ TEST_CASE("the setup sheet is the web version's") {
     checkSheet(lcd::ownCar("nissan-r33-jgtc"), reference().at("r33Sheets"));
     REQUIRE(reference().at("r32Sheets").size() == 120);
     checkSheet(lcd::ownCar("nissan-r32-jtcc"), reference().at("r32Sheets"));
+    for (const char* id : {"amg-gt3", "lc-gt3"}) {
+        CAPTURE(id);
+        REQUIRE(reference().at("gt3Sheets").at(id).size() == 120);
+        checkSheet(lcd::ownCar(id), reference().at("gt3Sheets").at(id));
+    }
+    REQUIRE(reference().at("lmdhSheets").size() == 120);
+    checkSheet(lcd::ownCar("lc-lmdh"), reference().at("lmdhSheets"));
+    REQUIRE(reference().at("lc25Sheets").size() == 120);
+    checkSheet(lcd::ownCar("lc25"), reference().at("lc25Sheets"));
+    REQUIRE(reference().at("lc26Sheets").size() == 120);
+    checkSheet(lcd::ownCar("lc26"), reference().at("lc26Sheets"));
 }
 
 namespace {
@@ -526,9 +538,25 @@ const std::map<std::string, Reading>& readings() {
             return c.vehicle().setup.brakeMigration.value_or(c.vehicle().car().brakes.migration.most);
         };
         out["engineMap"] = [](Car c) { return static_cast<double>(c.vehicle().setup.engineMap); };
+        out["frontDuctSteps"] = [](Car c) { return c.vehicle().setup.frontDuctSteps; };
+        out["rearDuctSteps"] = [](Car c) { return c.vehicle().setup.rearDuctSteps; };
+        out["radiatorSteps"] = [](Car c) { return c.vehicle().setup.radiatorSteps; };
+        // All of them in one, as a car may have any number of gears
+        out["ratios"] = [](Car c) {
+            const lcd::GearboxData& gearbox = c.vehicle().car().gearbox;
+            double sum = gearbox.reverse;
+            for (std::size_t i = 0; i < gearbox.ratios.size(); i++)
+                sum += gearbox.ratios[i] * static_cast<double>(i + 1);
+            return sum;
+        };
+        out["slideLevel"] = [](Car c) {
+            const bool dial = c.vehicle().car().electronics.slideDial;
+            return dial ? static_cast<double>(c.aids.slide.value()) : NAN;
+        };
         using D = lcd::TunerDial;
-        for (const D dial : {D::TractionLevel, D::TractionCutLevel, D::AbsLevel, D::BrakeBiasPct,
-                             D::BrakeMigrationPct, D::EngineMap}) {
+        for (const D dial :
+             {D::TractionLevel, D::TractionCutLevel, D::AbsLevel, D::BrakeBiasPct, D::BrakeMigrationPct,
+              D::EngineMap, D::MotorDeployKw, D::RegenKw, D::DiffEntry, D::DiffMid, D::DiffExit}) {
             const auto i = static_cast<std::size_t>(dial);
             out["tuner." + std::string(lcd::kTunerDialNames[i])] = [i](Car c) { return c.tuner()[i].value_or(NAN); };
         }
@@ -554,6 +582,11 @@ const lcd::CarData& carOf(const std::string& name) {
         {"vw-scirocco-gtx", scirocco()},
         {"nissan-r33-jgtc", lcd::ownCar("nissan-r33-jgtc")},
         {"nissan-r32-jtcc", lcd::ownCar("nissan-r32-jtcc")},
+        {"amg-gt3", lcd::ownCar("amg-gt3")},
+        {"lc-gt3", lcd::ownCar("lc-gt3")},
+        {"lc-lmdh", lcd::ownCar("lc-lmdh")},
+        {"lc25", lcd::ownCar("lc25")},
+        {"lc26", lcd::ownCar("lc26")},
         {"flat", lcd::wholeCar(reference().at("flat").dump())},
         {"winged", lcd::wholeCar(reference().at("winged").dump())},
         {"odd", lcd::wholeCar(reference().at("odd").dump())},
@@ -644,6 +677,10 @@ TEST_CASE("the garage tells what a wing package does as the web version does") {
 TEST_CASE("wing clicks and aero packages turn the wings as in the web version") {
     CHECK(checkSetups(reference().at("r33Cars")) == 100);
     CHECK(checkSetups(reference().at("r32Cars")) == 50);
+    CHECK(checkSetups(reference().at("gt3Cars")) == 100);
+    CHECK(checkSetups(reference().at("lmdhCars")) == 50);
+    CHECK(checkSetups(reference().at("lc25Cars")) == 50);
+    CHECK(checkSetups(reference().at("lc26Cars")) == 50);
     // The web's cars so far have one step for both wings
     lcd::CarData car = carOf("nissan-r33-jgtc");
     car.garage.frontWingClick = 0.5;
@@ -661,9 +698,32 @@ TEST_CASE("wing clicks and aero packages turn the wings as in the web version") 
     }
 }
 
+TEST_CASE("gear sets change the whole gearbox, and only a car with the dial for slides shows it") {
+    lcd::CarData car = carOf("lc-gt3");
+    REQUIRE(car.gearSets.size() == 2);
+    // The real sets have one reverse gear between them
+    car.gearSets[1].reverse = 1.5;
+    lcd::ChassisSetup setup{};
+    setup[lcd::ChassisField::GearRatioSet] = 1.0;
+    const lcd::CarData turned = lcd::withChassis(car, setup, lcd::AeroPackage::Balanced);
+    CHECK(turned.gearbox.ratios == car.gearSets[1].ratios);
+    CHECK(turned.gearbox.reverse == 1.5);
+    CHECK(turned.gearbox.finalDrive == car.gearSets[1].finalDrive);
+
+    const auto slide = static_cast<std::size_t>(lcd::TunerDial::TractionSlipAngleLevel);
+    const auto dialOf = [&](const lcd::CarData& of) {
+        return lcd::tunerOf(of, of.semiPro, lcd::VehicleSetup{})[slide];
+    };
+    CHECK(dialOf(car) == car.semiPro.slide);
+    CHECK_FALSE(dialOf(scirocco()));
+    car.semiPro.slide.reset();
+    CHECK(dialOf(car) == car.semiPro.traction);
+}
+
 TEST_CASE("a car's own tyres and dials are a new car's") {
     const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
-    for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville", "nissan-r33-jgtc", "nissan-r32-jtcc"}) {
+    for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville", "nissan-r33-jgtc",
+                                   "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh", "lc25", "lc26"}) {
         CAPTURE(name);
         const lcd::CarData data = carOf(name);
         const lcd::DrivenCar car(data, pad);

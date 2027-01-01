@@ -23,6 +23,11 @@ FocusScope {
     readonly property int early: 700
     property bool ready: false
 
+    /// SceneControls::careerRound
+    property var career: ({})
+    /// In a room only its host starts it anew
+    property bool canRestart: true
+    readonly property bool restarts: canRestart && (career.driven !== true || career.restarts === true)
     signal restartAsked
     /// There is one to watch
     property bool replays: false
@@ -382,6 +387,7 @@ FocusScope {
                                 }
                                 Badge {
                                     anchors.verticalCenter: parent.verticalCenter
+                                    visible: line.row.player === true || line.row.computer === true || page.sheet.online !== true
                                     size: "sm"
                                     tone: line.row.player ? "player" : "neutral"
                                     variant: line.row.player ? "solid" : "outline"
@@ -581,8 +587,11 @@ FocusScope {
 
                     Button {
                         objectName: "resultsMenu"
-                        text: "Main menu"
+                        text: page.career.driven === true ? "Back to career" : "Main menu"
                         icon: "leave"
+                        // All there is to do once the round has its result
+                        variant: page.restarts ? "secondary" : "primary"
+                        Nav.entry: !page.restarts
                         onClicked: if (page.ready)
                             page.menuAsked()
                     }
@@ -596,6 +605,7 @@ FocusScope {
                     }
                     Button {
                         objectName: "resultsRestart"
+                        visible: page.restarts
                         Nav.entry: true
                         variant: "primary"
                         text: "Restart race"

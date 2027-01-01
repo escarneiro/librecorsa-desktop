@@ -213,6 +213,10 @@ void HudTables::updateCar(const DriveState& car, const hud::BladeInputs& in, con
         renew(car_, {{"tc", level(dial(TunerDial::TractionLevel))},
                      {"tcCut", traction ? text(js::text(dial(TunerDial::TractionCutLevel).value_or(0.0)))
                                         : QStringLiteral("--")},
+                     // Only a car with a dial for it has this one
+                     {"tcSlip", dial(TunerDial::TractionSlipAngleLevel)
+                                    ? level(dial(TunerDial::TractionSlipAngleLevel))
+                                    : QString()},
                      {"abs", level(dial(TunerDial::AbsLevel))},
                      {"bias", text(js::toFixed(in.brakeBias, 1))},
                      {"migration", text(js::toFixed(dial(TunerDial::BrakeMigrationPct).value_or(0.0), 1))},

@@ -2,18 +2,21 @@
 
 #include "sim/computer_drivers.hpp"
 #include "sim/dice.hpp"
+#include "sim/lap_marks.hpp"
 #include "sim/qualifying.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_order.hpp"
 #include "sim/race_setup.hpp"
 #include "sim/race_start.hpp"
 #include "sim/race_timing.hpp"
+#include "sim/track_limits.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,6 +50,10 @@ struct RaceState {
     std::optional<Qualified> qualified{};
     /// Seconds since the start
     double now = 0.0;
+    /// In a room: passing a detection point now would let the player open the flaps
+    bool earnsFlaps = false;
+    /// And this one the overtake mode of 2026
+    bool earnsOvertake = false;
     /// On the way to a rolling start's green flag
     std::optional<Formation> formation{};
     /// The player holds the car at the lights by the clutch
@@ -113,10 +120,46 @@ struct RaceState {
     std::optional<YellowPasses::Shown> owed{};
     /// What race control says now, the newest first
     std::vector<RaceCall> calls;
+    // All of the race's, for the player's own account of it
+    std::vector<RaceIncidents::PlayerCall> playerCalls{};
+    LapMarks marks{};
     /// Once the player has finished, or is out
     std::vector<RaceResult> results;
     /// They don't change any more
     bool closed = false;
+    /// The one that a room's race director shows over the whole race. A virtual safety car is `safetyCar`, as
+    /// in any race, and under a yellow or red one `yellow` is out too
+    struct DirectorFlag {
+        enum class Kind { FullCourseYellow, Red, Chequered };
+        Kind kind = Kind::FullCourseYellow;
+        /// Green comes in so long (s)
+        std::optional<double> greenIn{};
+        /// km/h
+        int limit = 0;
+        /// The player's car is
+        bool tooFast = false;
+        /// The last one
+        int lap = 0;
+
+        bool operator==(const DirectorFlag&) const = default;
+    };
+    std::optional<DirectorFlag> directorFlag{};
+    /// What the player has to serve in the pits first
+    struct ToServe {
+        bool stops = false;
+        /// To stand (s)
+        double seconds = 0.0;
+        /// 0 for this lap
+        int laps = 0;
+        /// After it
+        int more = 0;
+
+        bool operator==(const ToServe&) const = default;
+    };
+    std::optional<ToServe> toServe{};
+    // In a room: it is one of its races, and the results are its host's, not this computer's own
+    bool online = false;
+    bool official = false;
 };
 
 /// Against the computer's drivers: puts them all on the grid, starts them, counts their laps and says who is
@@ -146,6 +189,9 @@ public:
     LaunchPedals pedals;
     /// One step for all but the player, whose car has made its own
     void drive(double seconds, Weather* weather = nullptr);
+    /// Everybody back to an earlier moment while the player races, and the race goes on from there:
+    /// `DriverField::goBack`. Race control's penalties stay
+    void goBack(double seconds, std::span<const std::optional<DriverField::Before>> cars);
     /// The player's car can't go on
     void playerOut(OutReason why);
     /// The player's track limits so far: s to add to its race, and whether that is over for them
@@ -158,7 +204,17 @@ public:
     /// The player's so far. At its flag, those that it still owes cost it time
     void judgeStops(int made, const CompoundsUsed& used);
     /// 1 for the leader
-    std::optional<std::size_t> playerPosition() const;
+    std::optional<std::size_t> playerPosition() const { return around().position; }
+    /// The same with all the others, for the track limits
+    struct Around {
+        std::optional<std::size_t> position{};
+        std::vector<LimitsRival> rivals{};
+        /// One of them has just touched the player's car, hard enough to be felt
+        bool touched = false;
+    };
+    Around around() const;
+    /// 1 for the first
+    int playerLap() const;
     /// More care of a driver after a mistake that was called
     double caution(std::size_t car) const { return stewards_.caution(car, now_); }
 
@@ -196,6 +252,7 @@ private:
     /// A frame of the player's own start
     void judgeStart(double seconds, bool lit);
     double distanceOf(std::size_t car) const;
+    int lapAt(double distance) const;
     const DrivenCar& carOf(std::size_t car) const;
     /// Since the lights went out, until it has finished or is out
     bool playerRaces() const;
@@ -226,6 +283,9 @@ private:
     /// By the car's own name: a restart measures nothing again
     std::map<std::string, std::optional<FuelLap>> fuelLaps_;
     std::optional<Formation> formation_;
+    /// Of a rolling start: how fast everybody rolled (m/s), and when the flag was green
+    std::optional<double> rolled_;
+    std::optional<double> greenAt_;
     /// The first car hardly moves, for so long (s), and the longest that this may take
     double stalled_ = 0.0;
     double formsFor_ = 0.0;
@@ -241,7 +301,6 @@ private:
     double limitsPenalty_ = 0.0;
     bool disqualified_ = false;
     GapTimer gaps_{10.0};
-    SplitTimer splits_;
     PlayerSplits playerSplits_;
 };
 

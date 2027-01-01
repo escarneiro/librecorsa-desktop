@@ -28,9 +28,15 @@ const Json& reference() {
 
 GarageTuner tunerIn(const Json& dials) {
     GarageTuner out;
-    for (std::size_t i = 0; i < kTunerDials; i++)
+    for (std::size_t i = 0; i < kNumberDials; i++)
         if (const auto found = dials.find(kTunerDialNames[i]); found != dials.end())
             out[i] = found->get<double>();
+    if (const auto mode = dials.find("ersMode"); mode != dials.end()) {
+        const auto at = std::ranges::find(kEnergyModeNames, mode->get<std::string>());
+        REQUIRE(at != kEnergyModeNames.end());
+        out[static_cast<std::size_t>(TunerDial::EnergyMode)] =
+            energyOnDial(static_cast<EnergyMode>(at - kEnergyModeNames.begin()));
+    }
     return out;
 }
 
@@ -54,9 +60,17 @@ ButtonActions::Frame frameOf(const Json& held, const Json& pressed) {
 TEST_CASE("the menu lists a car's own dials, and each steps, fills its bar and is written as the web's") {
     std::size_t ends = 0;
     std::size_t off = 0;
-    for (const Json& car : reference()["cars"]) {
+    std::vector<Json> cars = reference()["cars"];
+    for (const char* more : {"hybrids", "formulas"})
+        for (const Json& car : reference()[more])
+            cars.push_back(car);
+    REQUIRE(cars.size() == 280);
+    for (const Json& car : cars) {
         const GarageTuner tuner = tunerIn(car["tuner"]);
-        const std::vector<CarDial> dials = carDials(tuner, car["presets"].get<bool>());
+        MotorSteps motor;
+        if (car.contains("steps"))
+            motor = {car["steps"][0].get<std::vector<double>>(), car["steps"][1].get<std::vector<double>>()};
+        const std::vector<CarDial> dials = carDials(tuner, car["presets"].get<bool>(), motor);
         REQUIRE(dials.size() == car["dials"].size());
         for (std::size_t i = 0; i < dials.size(); i++) {
             const Json& expected = car["dials"][i];
@@ -67,10 +81,10 @@ TEST_CASE("the menu lists a car's own dials, and each steps, fills its bar and i
             CHECK(dialText(tuner, dial) == expected["text"].get<std::string>());
             CHECK(isOff(tuner, dial) == (expected["text"] == "OFF"));
             off += isOff(tuner, dial) ? 1 : 0;
-            CHECK(dialFill(tuner, dial).share == expected["fill"]["frac"].get<double>());
-            CHECK(dialFill(tuner, dial).pieces == expected["fill"]["segments"].get<int>());
+            CHECK(dialFill(tuner, dial, motor).share == expected["fill"]["frac"].get<double>());
+            CHECK(dialFill(tuner, dial, motor).pieces == expected["fill"]["segments"].get<int>());
             for (std::size_t way = 0; way < 2; way++) {
-                const auto step = dialStep(tuner, dial, way == 0 ? -1 : 1);
+                const auto step = dialStep(tuner, dial, way == 0 ? -1 : 1, motor);
                 CHECK(step.has_value() == !expected["steps"][way].is_null());
                 if (step && !expected["steps"][way].is_null())
                     CHECK(*step == tunerIn(expected["steps"][way]));
@@ -84,8 +98,9 @@ TEST_CASE("the menu lists a car's own dials, and each steps, fills its bar and i
 
 TEST_CASE("the dials are called as the web's") {
     for (const CarDial dial :
-         {CarDial::BrakeBias, CarDial::Traction, CarDial::Abs, CarDial::EngineMap, CarDial::TractionCut,
-          CarDial::TractionSlip, CarDial::DiffEntry, CarDial::DiffMid, CarDial::DiffExit, CarDial::Preset}) {
+         {CarDial::MotorDrive, CarDial::MotorCharge, CarDial::BrakeBias, CarDial::Traction, CarDial::Abs,
+          CarDial::EngineMap, CarDial::Energy, CarDial::TractionCut, CarDial::TractionSlip,
+          CarDial::DiffEntry, CarDial::DiffMid, CarDial::DiffExit, CarDial::Preset}) {
         const Json& expected = reference()["words"][idOf(dial)];
         const DialWords& words = wordsOf(dial);
         CHECK(words.title == expected["title"].get<std::string>());
@@ -109,18 +124,22 @@ TEST_CASE("the dials are called as the web's") {
 TEST_CASE("a press moves round the menu as the web's does") {
     std::size_t turned = 0;
     for (const Json& run : reference()["navRuns"]) {
+        constexpr std::array kNames{"rel", "stnd", "tyre", "energy", "radar"};
+        std::vector<MfdSheet> sheets;
+        for (const Json& name : run["sheets"])
+            sheets.push_back(
+                static_cast<MfdSheet>(std::ranges::find(kNames, name.get<std::string>()) - kNames.begin()));
         MfdNav nav;
         nav.folded = run["folded"].get<bool>();
         for (const Json& step : run["steps"]) {
-            const MfdMove move = mfdPress(nav, kPresses.at(step[1].get<std::string>()), step[0].get<int>(),
-                                          false, {}, run["sheets"].get<int>());
+            const MfdMove move =
+                mfdPress(nav, kPresses.at(step[1].get<std::string>()), step[0].get<int>(), false, {}, sheets);
             nav = move.nav;
             CAPTURE(step.dump());
             CHECK(nav.folded == step[2].get<bool>());
             CHECK((nav.tab == MfdTab::Car ? "car" : "info") == step[3].get<std::string>());
             CHECK(nav.row == step[4].get<int>());
-            CHECK(std::array{"rel", "stnd", "tyre", "radar"}[static_cast<std::size_t>(nav.sheet)] ==
-                  step[5].get<std::string>());
+            CHECK(kNames[static_cast<std::size_t>(nav.sheet)] == step[5].get<std::string>());
             CHECK(move.turns == step[6].get<int>());
             turned += move.turns != 0 ? 1 : 0;
         }

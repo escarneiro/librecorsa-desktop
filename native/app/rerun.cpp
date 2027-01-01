@@ -22,20 +22,56 @@ ReplayPlayer playerOf(const DriveThread& drive, bool fromStart, bool plays) {
 } // namespace
 
 bool Rerun::canOpen(const DriveThread& drive) {
-    bool out = false;
-    drive.lookAtReplay([&out](const Replay& replay) { out = replay.length() >= kShortest; });
+    return recorded(drive) >= kShortest;
+}
+
+double Rerun::recorded(const DriveThread& drive) {
+    double out = 0.0;
+    drive.lookAtReplay([&out](const Replay& replay) { out = replay.length(); });
     return out;
 }
 
-Rerun::Rerun(DriveThread& drive, bool fromStart, bool plays)
+Rerun::Rerun(DriveThread& drive, bool fromStart, bool plays,
+             const std::vector<std::optional<DriveThread::Other>>& others)
     : player(playerOf(drive, fromStart, plays)), drive_(drive), myself_(drive.state()), car_(myself_) {
-    for (const std::optional<DriveThread::Other>& other : drive.others())
+    for (const std::optional<DriveThread::Other>& other : others)
         themselves_.push_back(other ? *other->state : DriveState{});
+    drive_.lookAtReplay([this](const Replay& replay) { highlights_ = findHighlights(replay); });
 }
 
-void Rerun::advance(double seconds, const ReplayedModel& mine,
+void Rerun::playHighlights() {
+    if (highlights_.empty())
+        return;
+    reel_.emplace(highlights_, player.start(), player.end());
+    goToHighlight(0);
+}
+
+void Rerun::skipHighlight() {
+    if (reel_)
+        goToHighlight(reel_->index() + 1);
+}
+
+void Rerun::goToHighlight(std::size_t from) {
+    if (!reel_->go(from)) {
+        reel_.reset();
+        player.stop();
+        return;
+    }
+    player.playFrom(reel_->window().from);
+    if (const int car = highlights_[reel_->index()].car; car != followed_) {
+        // It is held once it is seen at that moment
+        followed_ = car;
+        held_.reset();
+    }
+}
+
+bool Rerun::advance(double seconds, const ReplayedModel& mine,
                     const std::function<ReplayedModel(std::size_t)>& others, Ground& ground) {
+    const bool played = player.playing();
     player.advance(seconds);
+    const bool over = reel_ && played && player.time() >= reel_->window().to;
+    if (over)
+        goToHighlight(reel_->index() + 1);
     struct Found {
         ReplayCar car;
         Vector3 velocity;
@@ -58,6 +94,7 @@ void Rerun::advance(double seconds, const ReplayedModel& mine,
     }
     hold();
     view_ = replayView(cars, followed_);
+    return over && reel_;
 }
 
 void Rerun::follow(int car) {

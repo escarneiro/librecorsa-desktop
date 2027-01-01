@@ -176,11 +176,17 @@ enum class TunerDial : std::size_t {
     EngineMap,
     MotorDeployKw,
     RegenKw,
+    /// A single-seater's way with its battery, from charging to attacking (energyOnDial). The web's files
+    /// have its name where the others have numbers
+    EnergyMode,
 };
-inline constexpr std::size_t kTunerDials = 12;
+inline constexpr std::size_t kTunerDials = 13;
+/// Those with numbers in the files: all before it
+inline constexpr std::size_t kNumberDials = 12;
 inline constexpr std::array<std::string_view, kTunerDials> kTunerDialNames{
-    "tcLevel",   "tc2Level", "tcSlipAngleLevel", "absLevel", "brakeBiasPct",  "brakeMigrationPct",
-    "diffEntry", "diffMid",  "diffExit",         "engineMap", "motorDeployKw", "regenKw"};
+    "tcLevel",           "tc2Level",  "tcSlipAngleLevel", "absLevel", "brakeBiasPct",
+    "brakeMigrationPct", "diffEntry", "diffMid",          "diffExit", "engineMap",
+    "motorDeployKw",     "regenKw",   "ersMode"};
 /// Missing: not set
 using GarageTuner = std::array<std::optional<double>, kTunerDials>;
 

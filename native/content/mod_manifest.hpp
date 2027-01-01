@@ -51,6 +51,21 @@ struct ManifestSkin {
     std::optional<std::string> finish;
     std::optional<std::string> layout;
     std::optional<std::string> variant;
+    // `paint`, which only the packages of LibreCorsa's own cars have (native/packaging/content/pack.py): the
+    // web has it in its code
+    /// A picture on the car's own paint map, and one of its finish: lacquer in red, roughness in green, metal
+    /// in blue
+    std::optional<std::string> picture;
+    std::optional<std::string> finishPicture;
+    /// Or one laid on the body from five sides, its finish (as `finish`), and whether it has a panel of its
+    /// own for the rear wing's top
+    std::optional<std::string> laidOn;
+    std::optional<std::string> laidOnFinish;
+    bool wingPanel = false;
+    /// How much its darkest places look like bare carbon, 0 to 1 (a painted atlas's 0.7 without)
+    std::optional<double> carbon;
+    /// "#rrggbb", of a single-seater's rims
+    std::optional<std::string> rim;
     /// For a livery of one of the game's cars (the manifest's own `skins`): that car
     std::optional<std::string> car;
 };

@@ -79,7 +79,7 @@ std::optional<CarEye> eyeOf(const Model& model, const char* name) {
 
 /// The models' anchors, and those the web places from the driver's eye (ported-car-model.ts,
 /// onboard-views.ts)
-void CarRig::placeEyes(const Model& model) {
+void CarRig::placeEyes(const Model& model, const CarLook& look) {
     const auto at = [&](DrivingView view) -> std::optional<CarEye>& {
         return eyes_[static_cast<std::size_t>(view)];
     };
@@ -87,8 +87,12 @@ void CarRig::placeEyes(const Model& model) {
     at(DrivingView::Pod) = eyeOf(model, "tcam");
     if (const std::optional<CarEye> eye = eyeOf(model, "cockpit")) {
         at(DrivingView::Cockpit) = eye;
+        at(DrivingView::Cockpit)->position.z += look.cockpitForward;
         // Over the steering wheel's rim. The models' own "dash" leaves the dash out of the picture
         at(DrivingView::Dash) = CarEye{eye->position + Vector3{0.0, -0.05, 0.25}, -8.0 * kPerDegree, 58.0};
+        if (const std::optional<CarLook::OverWheel>& own = look.overWheel)
+            at(DrivingView::Dash) =
+                CarEye{eye->position + own->fromEye, own->pitchDeg * kPerDegree, own->fieldOfViewDeg};
         if (const std::optional<Vector3> place = hoodPlace(model, eye->position))
             at(DrivingView::Hood) = CarEye{*place, kHoodPitch, kHoodFieldOfView};
         std::optional<CarEye>& shoulder = at(DrivingView::Shoulder);
@@ -104,15 +108,17 @@ void CarRig::placeEyes(const Model& model) {
         }
     }
     for (std::optional<CarEye>& eye : eyes_)
-        if (eye)
-            eye->position.y -= bodyDrop_;
+        if (eye) {
+            eye->position = transformed(eye->position, bodyPlace_);
+            eye->pitch += seat_.tilt;
+        }
 }
 
 // The steering wheel on the screen turns like the player's own, as far as the car's turns
-CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double middle)
+CarRig::CarRig(const Model& model, const BodySeat& seat, double wheelLock, double middle, const CarLook& look)
     : driver_(CarDriver::in(model)), lamps_(model, middle),
-      fumes_(effectsIn(carNotes(model, threeTree(model, "")))), bodyDrop_(bodyDrop),
-      steeringLock_(wheelLock / 2.0 * kPerDegree) {
+      fumes_(effectsIn(carNotes(model, threeTree(model, "")))), seat_(seat), bodyPlace_(seat.place()),
+      flaps_(model), arms_(model), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
     }
@@ -129,7 +135,7 @@ CarRig::CarRig(const Model& model, double bodyDrop, double wheelLock, double mid
     if (corners_[0].wheel && corners_[2].wheel)
         axlesAhead_ = (corners_[0].centre.z + corners_[2].centre.z) / 2.0;
     steeringWheel_ = find(model, "STEER");
-    placeEyes(model);
+    placeEyes(model, look);
     for (std::size_t i = 0; i < model.nodes.size(); i++) {
         std::optional<std::size_t> at = i;
         while (at &&
@@ -174,7 +180,7 @@ Matrix CarRig::axes(const CarPose& car, const CarShape& shape) {
 }
 
 Matrix CarRig::body(const CarPose& car, const CarShape& shape) const {
-    return multiply(axes(car, shape), moved({0.0, -bodyDrop_, 0.0}));
+    return multiply(axes(car, shape), bodyPlace_);
 }
 
 Matrix CarRig::onRoad(const CarPose& car, const CarShape& shape) const {
@@ -199,6 +205,7 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
     for (const CarDriver::Posed& part : driver)
         posed.nodes[part.node].local = part.local;
     const Vector3 up = rotated({0.0, 1.0, 0.0}, car.orientation);
+    std::array<SuspensionArms::Hub, kWheels> hubs;
     for (std::size_t i = 0; i < kWheels; i++) {
         const Corner& corner = corners_[i];
         const WheelPose& wheel = car.wheels[i];
@@ -206,6 +213,7 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
         const Vector3 foot{corner.centre.x, 0.0, corner.centre.z + shape.middle};
         const double ground = car.position.y + rotated(foot, car.orientation).y;
         const double height = (wheel.hubHeight - ground) / std::max(0.5, up.y);
+        hubs[i] = {{corner.centre.x, height, corner.centre.z}, wheel.steer};
         // The wheels' nodes are in the car's space: their parent has none of its own
         const Matrix turn = multiply(moved({corner.centre.x, height, corner.centre.z}),
                                      multiply(turnedY(wheel.steer), moved(corner.centre * -1.0)));
@@ -221,8 +229,13 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
         local = multiply(local, turnedZ(car.steering * steeringLock_));
     }
     const Matrix place = axes(car, shape);
-    const Matrix bodyPlace = lean != nullptr ? multiply(multiply(place, *lean), moved({0.0, -bodyDrop_, 0.0}))
-                                             : body(car, shape);
+    const Matrix bodyPlace =
+        lean != nullptr ? multiply(multiply(place, *lean), bodyPlace_) : body(car, shape);
+    std::vector<CarDriver::Posed> moved;
+    flaps_.pose(car.flaps, moved);
+    arms_.pose(hubs, lean != nullptr ? inverted(multiply(*lean, bodyPlace_)) : inverted(bodyPlace_), moved);
+    for (const CarDriver::Posed& part : moved)
+        posed.nodes[part.node].local = part.local;
     std::vector<Matrix> out = posed.worldMatrices();
     for (std::size_t i = 0; i < out.size(); i++)
         out[i] = multiply(onWheel_[i] ? place : bodyPlace, out[i]);

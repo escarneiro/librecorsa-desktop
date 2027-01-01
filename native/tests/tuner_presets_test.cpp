@@ -25,9 +25,12 @@ const Json& reference() {
 
 GarageTuner tunerIn(const Json& dials) {
     GarageTuner out;
-    for (std::size_t i = 0; i < kTunerDials; i++)
+    for (std::size_t i = 0; i < kNumberDials; i++)
         if (const auto found = dials.find(kTunerDialNames[i]); found != dials.end())
             out[i] = found->get<double>();
+    if (const auto mode = dials.find("ersMode"); mode != dials.end())
+        out[static_cast<std::size_t>(TunerDial::EnergyMode)] = energyOnDial(static_cast<EnergyMode>(
+            std::ranges::find(kEnergyModeNames, mode->get<std::string>()) - kEnergyModeNames.begin()));
     return out;
 }
 
@@ -38,7 +41,6 @@ void sameAs(const TunerPreset& preset, const Json& expected) {
     CHECK(preset.shortLabel == expected["shortLabel"].get<std::string>());
     const Json& patch = expected["patch"];
     CHECK(preset.dials == tunerIn(patch));
-    CHECK(preset.ersMode == patch.value("ersMode", std::string()));
     CHECK(preset.driveMode.has_value() == patch.contains("driveMode"));
     if (preset.driveMode && patch.contains("driveMode"))
         CHECK(*preset.driveMode == patch["driveMode"].get<double>());
@@ -51,7 +53,10 @@ TEST_CASE("the presets of the car's dials are read, put on, found and taken as t
         sameAs(usualTunerPresets()[i], reference()["usual"][i]);
     std::size_t matched = 0;
     std::size_t n = 0;
-    for (const Json& c : reference()["files"]) {
+    std::vector<Json> files = reference()["files"];
+    for (const Json& c : reference()["formulaFiles"])
+        files.push_back(c);
+    for (const Json& c : files) {
         CAPTURE(c["raw"].dump());
         const PlayerSettings settings = parsePlayerSettings(Json{{"tunerPresets", c["raw"]}}.dump());
         const TunerPresets& presets = settings.tunerPresets;
@@ -66,7 +71,7 @@ TEST_CASE("the presets of the car's dials are read, put on, found and taken as t
         sameAs(capturedPreset(presets[n++ % kTunerPresets], car), c["captured"]);
     }
     CHECK(matched > 150);
-    CHECK(matched < 380);
+    CHECK(matched < 480);
 }
 
 TEST_CASE("a preset is taken without an electric motor's dials, the brake bias to a tenth") {
@@ -90,7 +95,8 @@ TEST_CASE("the presets, the pit plans and the menu's tab are kept in the setting
     mine.tunerPresets[2].dials = {};
     mine.tunerPresets[2].dials[static_cast<std::size_t>(TunerDial::TractionLevel)] = 3.0;
     mine.tunerPresets[2].dials[static_cast<std::size_t>(TunerDial::AbsLevel)] = 0.0;
-    mine.tunerPresets[2].ersMode.clear();
+    mine.tunerPresets[3].dials[static_cast<std::size_t>(TunerDial::EnergyMode)] =
+        energyOnDial(EnergyMode::LiftAndCoast);
     mine.tunerPresets[3].driveMode = 2.0;
     mine.mfdTab = "car";
     mine.pitPlans[0] = {.compound = lcd::CompoundSlot::Wet, .repair = false};

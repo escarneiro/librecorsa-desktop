@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Shapes
 import "../ui"
+import ".." as App
 
-// A closed car from above with its damage by zone, and its tyres in their heat's colour (the web's TopDownCar). Drawn in
+// The car from above, a closed one or a single-seater, with its damage by zone, and its tyres in their heat's colour (the web's TopDownCar). Drawn in
 // 100 x 144 units.
 Item {
     id: car
@@ -10,6 +11,7 @@ Item {
     /// HudTables::damage; the wheels front left first
     property var damage: ({})
     property var tyreColours: []
+    property bool open: false
     readonly property real frontHurt: damage.front ?? 0
     readonly property real rearHurt: damage.rear ?? 0
 
@@ -39,7 +41,9 @@ Item {
         PathSvg { path: outline }
     }
 
+    App.OpenCarFromAbove { visible: car.open; damage: car.damage }
     Shape {
+        visible: !car.open
         anchors.fill: parent
         preferredRendererType: Shape.CurveRenderer
 
@@ -54,6 +58,7 @@ Item {
         Zone { level: car.rearHurt; outline: "M26 116 Q50 120 74 116 L71 130 Q50 135 29 130 Z" }
     }
     component Wing: Rectangle {
+        visible: !car.open
         radius: 1
         antialiasing: true
         color: car.zone(car.rearHurt)
@@ -72,17 +77,17 @@ Item {
             required property int index
             readonly property bool flat: car.damage.flats?.[index] === true
 
-            x: index % 2 === 0 ? 17 : 73.5
-            y: index < 2 ? 26 : 97
-            width: 9.5
-            height: index < 2 ? 21 : 22
+            x: car.open ? [17, 72, 15, 72][index] : index % 2 === 0 ? 17 : 73.5
+            y: index > 1 ? 97 : car.open ? 25 : 26
+            width: car.open ? (index < 2 ? 11 : 13) : 9.5
+            height: index < 2 ? 21 : car.open ? 24 : 22
             radius: 3
             antialiasing: true
             color: flat ? Theme.loss : car.tyreColours[index] ?? Theme.titanium
             border.width: 1.2
             border.color: flat ? Theme.chalk : Theme.void_
 
-            Rectangle { x: 4.15; y: 3; width: 1.2; height: parent.height - 6; color: Theme.alpha(Theme.void_, 0.22) }
+            Rectangle { x: parent.width / 2 - 0.6; y: 3; width: 1.2; height: parent.height - 6; color: Theme.alpha(Theme.void_, 0.22) }
         }
     }
 }

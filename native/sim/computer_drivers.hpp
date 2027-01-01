@@ -6,15 +6,18 @@
 #include "sim/driven_car.hpp"
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
+#include "sim/flap_race.hpp"
 #include "sim/lap_clock.hpp"
 #include "sim/pit_run.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_stops.hpp"
+#include "sim/race_timing.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/traffic_plan.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <map>
 #include <memory>
@@ -33,7 +36,7 @@ namespace lcd {
 
 struct DriverProfile {
     /// Three letters, on boards and maps
-    std::string_view code;
+    std::string code;
     /// 0xRRGGBB
     std::uint32_t colour = 0;
     /// Share of the car's limits that it drives at, at the usual skill
@@ -66,6 +69,8 @@ public:
     ComputerDriver(DrivenCar& car, const Circuit& circuit, const DriverProfile& profile, double skill);
 
     void setSkill(double skill);
+    /// Of the race that it is in
+    void setClass(const RaceClass& to);
     double skill() const { return skill_; }
 
     /// Before its first frame, once its car is where it starts from: at rest on the grid, or rolling anywhere
@@ -75,6 +80,8 @@ public:
     /// @param box of the lane's, for its own
     void ready(std::uint32_t seed, int race, bool standing, DamageLevel damage, RaceStops* stops = nullptr,
                std::size_t box = 0);
+    /// The laps of those that the race asks for
+    void planStops();
     /// Its lap's form. After `ready`, once the car feels the weather
     void newLap();
 
@@ -131,6 +138,24 @@ public:
     /// @param held whose wheel and pedals a startled driver holds on to
     /// @returns what that broke, as `CarDamage::Report::severity`
     std::optional<double> touched(const CarTouch::Side& how, double speed, const ComputerDriver& held);
+    /// How often another car did, once a step
+    std::uint64_t touches() const { return touches_; }
+    /// What became of it so far
+    struct Fate {
+        CarDamage::Parts damage;
+        std::optional<double> retiredAt{};
+        bool removed = false;
+
+        bool operator==(const Fate&) const = default;
+    };
+    Fate fate() const { return {damage_.parts(), retiredAt_, removed_}; }
+    /// Back to an earlier moment
+    /// @param was of then
+    /// @param to where it was; none for a car that wasn't on the circuit
+    /// @param distance as `LapClock::distance` was
+    /// @param now that moment (seconds since the start)
+    void goBack(const Fate& was, const std::optional<DrivenCar::Before>& to, std::optional<double> distance,
+                double now);
     /// It stands about: goes on, or waits for the marshals
     /// @returns whether they are to move it (`moved`)
     bool stuck(double seconds);
@@ -146,6 +171,10 @@ public:
         bool out = false;
     };
     Broken judge(double seconds, double now, const LapClock::Finish& finish, IncidentHeat& heat);
+    /// Its race turns out to have ended after so many laps
+    void finishAfter(int laps) { clock_.finishAfter(laps); }
+    /// A car touched it that is driven elsewhere: what that broke
+    void bumped(const CarDamage::Hit& hit);
 
     DrivenCar& car() const { return car_; }
     const DriverProfile& profile() const { return profile_; }
@@ -211,6 +240,7 @@ private:
     DrivenCar& car_;
     const Circuit& circuit_;
     DriverProfile profile_;
+    const RaceClass* class_ = &kGtClass;
     double skill_ = kUsualSkill;
     SkillLevel level_;
     Dice dice_;
@@ -244,6 +274,7 @@ private:
     double calmUntil_ = 0.0;
     /// Another car touched it in this frame
     bool touched_ = false;
+    std::uint64_t touches_ = 0;
     std::optional<TyreCall> tyres_;
     RaceStops* race_ = nullptr;
     Stops stops_;
@@ -258,6 +289,8 @@ private:
 
 /// The share of its dry pace that a driver takes a car round at in this weather, on the tyres that it has
 double paceIn(const Weather& weather, const DrivenCar& car, const Track& track);
+/// A driver's on a usual lap, of the autopilot's at its quickest
+double paceAtSkill(const DriverProfile& profile, double skill);
 
 /// All of them on one circuit, among whom the player may be
 class DriverField {
@@ -302,11 +335,43 @@ public:
     /// What the player did under the flags. After `drive`
     /// @param racing the player's race goes on
     std::vector<RaceCall> judgePlayer(double seconds, bool racing);
+    /// Another player's car, in a race of some computers: driven elsewhere, and placed anew before each
+    /// `drive`
+    struct Guest {
+        /// Of its race only `grid` counts here, and where it is in it as it comes (back) on the road
+        RoadCar seen;
+        WakeCar air;
+        /// None for a car that nobody knows here
+        std::shared_ptr<const CarData> car;
+    };
+    /// For such a race, before `start`: no flags, and whoever holds the race tells its clock
+    struct Shared {
+        /// As many as may ever come
+        std::size_t guests = 0;
+        /// Whether two of the cars here can touch each other now, by their numbers: the player's is the last
+        std::function<bool(std::size_t, std::size_t)> touch{};
+        /// The race's time in the next `drive` (s), and whether somebody has taken the flag
+        double now = 0.0;
+        bool flag = false;
+        /// The player's car isn't driven now: for the others it isn't there
+        bool playerAway = false;
+        /// The race director's virtual safety car is out
+        bool safetyCar = false;
+    };
+    std::optional<Shared> shared;
+    /// @param guest none while it isn't on the road
+    void setGuest(std::size_t place, const std::optional<Guest>& guest);
+    /// By `setGuest`'s places
+    const LapClock& guestClock(std::size_t place) const { return guests_.at(place).clock; }
+    /// Without any driver again
+    void clear();
     /// What the last `drive` has to say of the virtual safety car
     const std::vector<RaceCall>& calls() const { return calls_; }
     // While the player's race goes on: the flag where its car is, for somebody else's trouble, and who is
     // about to lap it
     Yellow playerYellow() const;
+    /// This driver's car is something to go round, as things are now
+    bool standsInWay(std::size_t driver) { return plan_.standsInWay(driver, now_); }
     std::optional<BlueFlags::Shown> playerBlue() const;
     const SafetyCar& safetyCar() const { return safetyCar_; }
     const YellowPasses& passes() const { return passes_; }
@@ -315,6 +380,8 @@ public:
     /// Everybody rolls up to the start at this speed (m/s), in the order of the grid: no racing yet
     /// @param grid each car's place, the player's last
     void roll(double pace, std::vector<std::size_t> grid);
+    /// Put back so near to the line that there is no more of that
+    void stopRolling();
     /// And is let go
     /// @param now of the race (s)
     /// @param atOnce somebody was put elsewhere, so there is no start to speak of
@@ -322,6 +389,16 @@ public:
     /// Instead of `drive`, while everybody waits for the start: the player's autopilot, if that is to drive,
     /// stays in its lane
     void hold();
+    /// Where a car was at an earlier moment
+    struct Before {
+        DrivenCar::Before place;
+        /// As `LapClock::distance`
+        std::optional<double> distance{};
+    };
+    /// Everybody back to an earlier moment of the race, and it goes on from there. The player's car is there
+    /// already; what is broken on it is put back here
+    /// @param cars as they were, the player's last; none for one that wasn't on the circuit
+    void goBack(double seconds, std::span<const std::optional<Before>> cars);
     /// Otherwise its autopilot, if that drives, only keeps off the cars ahead: the player's race is over
     bool playerRaces = true;
     /// The player's car is out of the race
@@ -343,8 +420,35 @@ public:
     const LapClock& playerClock() const { return playerClock_; }
     /// Seconds since the start
     double now() const { return now_; }
+    /// When everybody was where, by their numbers
+    const SplitTimer& splits() const { return splits_; }
 
 private:
+    struct Placed {
+        std::optional<Guest> guest;
+        LapClock clock;
+        const OwnPace* pace = nullptr;
+    };
+    struct Seen {
+        double s = 0.0;
+        double lateral = 0.0;
+        double forwards = 0.0;
+    };
+    // The flaps of those cars that have some
+    /// Race control's word at a detection point
+    bool mayOpenFlaps(std::size_t car) const;
+    bool racesOn(std::size_t car) const;
+    bool isInRace(std::size_t car) const;
+    const LapClock& clockOf(std::size_t car) const;
+    /// Whether they are kept shut, and what there is to say of it
+    void barFlaps(const Weather* weather);
+    void barFlaps(DrivenCar& car, std::size_t number) const;
+    int leaderLaps() const;
+    /// Everybody's, by their numbers: the player's after the drivers', then the guests'; none for one that
+    /// isn't on the road
+    std::vector<std::optional<Seen>> everybody() const;
+    std::size_t playerPlace() const { return drivers_.size(); }
+    bool playerThere() const { return player_ != nullptr && !(shared && shared->playerAway); }
     /// Nobody is beside the car, or comes up behind it
     bool clearBehind(const DrivenCar& car) const;
     /// Nobody comes up to where the pit lane rejoins the road
@@ -365,11 +469,17 @@ private:
     void raiseFlags(double seconds, const Watch& with);
     void touch(const CarTouch& touch);
     const OwnPace& paceOf(const CarData& car);
+    /// Of a car that this version doesn't have
+    const OwnPace& paceOfUnknown();
 
+    SplitTimer splits_;
+    WetLockout wetFlaps_;
+    bool raceOn_ = false;
     ComputerDriver::Circuit circuit_;
     std::vector<std::unique_ptr<ComputerDriver>> drivers_;
     CarsTogether together_;
     TrafficPlan plan_;
+    const RaceClass* class_ = &kGtClass;
     IncidentHeat heat_;
     /// The player's last; nullptr for one that isn't there
     std::vector<DrivenCar*> cars_;
@@ -378,6 +488,7 @@ private:
     std::map<std::string, OwnPace, std::less<>> pacesByModel_;
 
     DrivenCar* player_ = nullptr;
+    std::vector<Placed> guests_;
     LapClock playerClock_;
     /// Metres right of its line. None while the player drives
     std::optional<double> playerAside_;
@@ -389,6 +500,15 @@ private:
     YellowPasses passes_;
     BlueFlags blue_;
     std::vector<RaceCall> calls_;
+
+    /// What had become of everybody, whenever that changed, for `goBack`
+    struct Fates {
+        double at = 0.0;
+        std::vector<ComputerDriver::Fate> drivers;
+        CarDamage::Parts player;
+    };
+    void remember();
+    std::deque<Fates> fates_;
 
     double now_ = 0.0;
     int races_ = 0;

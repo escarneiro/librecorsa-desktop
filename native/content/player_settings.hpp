@@ -145,7 +145,7 @@ struct RacingLineSettings {
 /// `audio`: what this program plays so far
 struct AudioSettings {
     double volume = 1.0;
-    /// The kerbs' roar and rumble, 0 to 1.5 (kept; their sounds come later)
+    /// The kerbs' roar and rumble, 0 to 1.5
     double kerbs = 1.0;
     bool muted = false;
     /// The menus' sounds: off unless turned on, as in the web version
@@ -153,6 +153,22 @@ struct AudioSettings {
     /// "felt", "desk" or "marimba" (the web's fourth, "synth", is read as the default)
     std::string uiSoundSet = "felt";
     double uiSoundVolume = 0.6;
+    /// The voice that calls the cars alongside, its own volume and which of `kSpotterVoices`
+    bool spotter = false;
+    double spotterVolume = 1.0;
+    std::string spotterVoice = "jim";
+    /// As a team's radio sounds
+    bool spotterRadio = true;
+    /// The music's level in the menus, in a race and over its result and replays, 0 to 1
+    double menuMusic = 0.8;
+    double raceMusic = 0.2;
+    double replayMusic = 0.8;
+    /// Music while driving
+    bool raceMusicOn = false;
+    /// The pieces switched off: the web's ids, and those of the player's own ("menu/My song")
+    std::vector<std::string> musicOff;
+    /// The music alone is off
+    bool musicMuted = false;
 
     bool operator==(const AudioSettings&) const = default;
 };
@@ -308,6 +324,9 @@ struct TinyPedalSettings {
     bool operator==(const TinyPedalSettings&) const = default;
 };
 
+/// LibreCorsa's own room server
+inline constexpr const char* kRoomServer = "wss://librecorsa.org/api";
+
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
     /// reads as none), or none for the car's own
@@ -334,6 +353,8 @@ struct PlayerSettings {
     bool gamepadAssist = true;
     bool autoGearbox = true;
     bool autoClutch = true;
+    /// A 2026 car uses its overtake mode by itself where that helps most
+    bool autoOvertake = true;
     /// "smooth", "default" or "sharp": where the file has no `padTuning`, its stick rate and dead zone
     std::string padSensitivity = "default";
     /// The racing line on the road (`racingLine`)
@@ -397,6 +418,8 @@ struct PlayerSettings {
     std::string raceMessages = "all";
     /// A card for each of a race's events: a stop, a new leader, the fastest lap (`hud.raceEventCards`)
     bool raceCards = true;
+    /// The show before a career's round (`hud.preRaceShow`)
+    bool preRaceShow = true;
     /// The podium over the whole screen after a race (`hud.fullPodium`)
     bool fullPodium = true;
     /// A camera round the car while the grid waits for the lights (`hud.gtLike.startCamera`: the web has it
@@ -441,6 +464,20 @@ struct PlayerSettings {
     /// How many cars of a field are drawn, the nearest: "auto" (`usualMostCars`), "0" for all of them, "20",
     /// "12", "8" or "4" (`graphics.maxVisibleCars`, a number there)
     std::string mostCars = "auto";
+    /// What others see of the player (`profile.name`), whether the program made it up (`generated`), and
+    /// whether they were asked for one before a room (`desktop.nameAsked`)
+    std::string driverName = "Driver";
+    bool driverNameMadeUp = false;
+    bool driverNameAsked = false;
+    /// Where rooms are opened (`desktop.roomServer`): by default the web version's, with its owner's leave.
+    /// As typed (`net::socketBase`); "" for none
+    std::string roomServer = kRoomServer;
+    /// A relay of the player's own for networks that let nobody through (`desktop.relay`): "turn:..." or ""
+    std::string relay;
+    std::string relayUser;
+    std::string relayPassword;
+    /// A room's code isn't shown (`desktop.hideRoomCode`)
+    bool hideRoomCode = false;
     /// The driver in the race's tables (`profile`): three capitals, and "#RRGGBB"
     std::string driverCode = "DRV";
     std::string driverColour = "#E10600";
@@ -563,9 +600,12 @@ public:
     const std::filesystem::path& path() const { return path_; }
     /// What went wrong on the last load, if anything (to tell the player)
     const std::string& problem() const { return problem_; }
+    /// The player hasn't been given a name of their own yet, nor kept the usual one (`makeUpDriver`)
+    bool nameless() const { return nameless_; }
 
 private:
     std::filesystem::path path_;
+    bool nameless_ = false;
     std::string problem_;
 };
 

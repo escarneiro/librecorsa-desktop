@@ -1,20 +1,29 @@
 #pragma once
 
 #include "app/browser_model.hpp"
+#include "app/career_drive.hpp"
+#include "app/career_model.hpp"
+#include "app/clip_model.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
 #include "app/ghost_car.hpp"
+#include "app/heard_field.hpp"
 #include "app/hud_editor_model.hpp"
 #include "app/hud_model.hpp"
 #include "app/line_guide.hpp"
 #include "app/mfd_model.hpp"
 #include "app/mods_model.hpp"
+#include "app/online_session.hpp"
 #include "app/other_cars.hpp"
 #include "app/race_model.hpp"
 #include "app/race_show.hpp"
 #include "app/replay_model.hpp"
 #include "app/rerun.hpp"
+#include "app/room_model.hpp"
+#include "app/show_model.hpp"
+#include "app/soundtrack.hpp"
 #include "app/telemetry_model.hpp"
+#include "app/watch_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -55,6 +64,7 @@
 #include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 #include "sim/driving_view.hpp"
+#include "sim/free_camera.hpp"
 #include "sim/post_flags.hpp"
 #include "sim/title_camera.hpp"
 #include "sim/track.hpp"
@@ -67,6 +77,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QRectF>
+#include <QTimer>
 #include <QVariantMap>
 
 #include <chrono>
@@ -74,6 +85,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 
 class QEvent;
@@ -121,8 +133,11 @@ class SceneControls : public QObject {
     /// The pause menu's highlighted item (`kMenu`)
     Q_PROPERTY(bool seatPanel READ seatPanel NOTIFY seatPanelChanged)
     Q_PROPERTY(bool replaying READ replaying NOTIFY replayingChanged)
+    Q_PROPERTY(bool canFlashback READ canFlashback NOTIFY replayingChanged)
     /// Its bar (ReplayModel)
     Q_PROPERTY(QObject* replay READ replayModel CONSTANT)
+    /// A stretch of it as a video (ClipModel)
+    Q_PROPERTY(QObject* clip READ clipModel CONSTANT)
     /// A list over the replay's bar has the keys
     Q_PROPERTY(bool replayPicks MEMBER replayPicks_ NOTIFY replayingChanged)
     /// The row under the cursor, of the panel's six
@@ -143,7 +158,13 @@ class SceneControls : public QObject {
     /// Its items, as they are called now; the race's settings only in one
     Q_PROPERTY(QStringList menuItems READ menuItems NOTIFY menuItemsChanged)
     /// The race's settings aren't those that it was started with
+    Q_PROPERTY(bool canRestart READ canRestart NOTIFY menuItemsChanged)
     Q_PROPERTY(bool raceChanges READ raceChanges NOTIFY menuItemsChanged)
+    /// Driven for a career: CareerDrive::panel with {driven: true, restarts, left: mulligans, for a round};
+    /// empty otherwise
+    Q_PROPERTY(QVariantMap careerRound READ careerRound NOTIFY menuItemsChanged)
+    /// CareerDrive::calibration
+    Q_PROPERTY(QVariantMap calibration READ calibration NOTIFY calibrationChanged)
     Q_PROPERTY(int menuChoice READ menuChoice WRITE setMenuChoice NOTIFY menuChoiceChanged)
     /// The title screen is up: the standing car turns slowly behind it
     Q_PROPERTY(bool title READ title NOTIFY titleChanged)
@@ -198,11 +219,19 @@ class SceneControls : public QObject {
     Q_PROPERTY(QObject* race READ race CONSTANT)
     /// RaceShow
     Q_PROPERTY(QObject* raceShow READ raceShow CONSTANT)
+    /// ShowModel: before a career's round
+    Q_PROPERTY(QObject* preRaceShow READ preRaceShow CONSTANT)
     Q_PROPERTY(QVariantList raceGrid READ raceGrid NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList recentRaces READ recentRaces NOTIFY recordChanged)
     Q_PROPERTY(QVariantList driverTotals READ driverTotals NOTIFY recordChanged)
     Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
     Q_PROPERTY(QObject* mods READ modsPanel CONSTANT)
+    Q_PROPERTY(QObject* room READ roomObject CONSTANT)
+    /// The player sees a room's cars, without one of their own on the road
+    Q_PROPERTY(bool watching READ watching NOTIFY watchingChanged)
+    Q_PROPERTY(QObject* watch READ watchObject CONSTANT)
+    Q_PROPERTY(QObject* music READ musicObject CONSTANT)
+    Q_PROPERTY(QObject* careers READ careersObject CONSTANT)
     Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
     /// What the ghost drives (`raceGhost`)
     Q_PROPERTY(QString ghostChoice READ ghostChoice NOTIFY ghostChanged)
@@ -223,12 +252,14 @@ public:
         GridStart,
         Garage,
         Conditions,
+        Multiplayer,
         Settings,
         MainMenu,
         RaceSettings,
         EndQualifying,
         Telemetry,
         Replay,
+        LeaveRace,
     };
 
     /// @param track, car have to last as long as this
@@ -247,6 +278,7 @@ public:
         const Walls* walls;
         const StartLamps* startLamps;
         const FlagPanels* flagPanels;
+        const TracksideStations* stations;
         const CarRig* car;
         const CarDash* dash;
         const CarWheels* wheels;
@@ -306,10 +338,15 @@ public:
     /// What the marshals show
     const PostFlags& postFlags() const { return postFlags_; }
     /// Not while the player still qualifies for it
-    bool racing() const { return live_ != nullptr && race_.has_value() && !qualifying_; }
+    bool racing() const { return live_ != nullptr && ((race_.has_value() && !qualifying_) || roomRacing()); }
+    /// The same in a room's race
+    bool roomRacing() const { return online_ != nullptr && online_->desk().drives(); }
+    /// Its race can be started anew: in a room only by the host
+    bool canRestart() const;
     bool qualifying() const { return live_ != nullptr && qualifying_; }
     QObject* race() { return &raceModel_; }
     QObject* raceShow() { return &show_; }
+    ShowModel* preRaceShow() { return &preRace_; }
     QVariantList raceGrid() const { return RaceModel::grid(settings_); }
     QString loadProblem() const { return loadProblem_; }
     /// The window's loading: under way, or over, with why it failed if it did
@@ -348,6 +385,21 @@ public:
     void setLive(bool live);
     /// The computer's cars start anew from where the player is, as every run does by itself. Only while live
     void startOthers();
+    /// Loads what a career's round or test day needs, and then begins it
+    void askCareer(const std::string& id, CareerDrive::Mode mode);
+    void beginCareer();
+    /// It couldn't be driven after all
+    void dropCareer();
+    void leaveCareer();
+    /// The race on the screen, if one is driven
+    std::shared_ptr<const RaceState> raceNow() const;
+    void followCareer();
+    std::optional<career::Championship> championship();
+    // As a career's round asks for them, or the player's settings
+    RaceSetup raceWanted() const;
+    double qualifyingWanted() const;
+    RaceDrivers raceDrivers() const;
+    PlayerSettings daySettings() const;
     /// Qualifying is over: its race has lined up
     void raceBegins(const RaceState& race);
     /// How many of them are on their way
@@ -367,7 +419,9 @@ public:
     /// Every key, as it goes down and up, whoever gets it then: what is held as a menu closes drives at once
     void noteKey(const QKeyEvent& event);
     /// The player drives, so the keys go straight to the car, past the interface
-    bool takesKeys() const { return live() && !waiting() && !settingsOpen_ && !resultsOpen_; }
+    bool takesKeys() const {
+        return live() && (!waiting() || preRaceOn()) && !settingsOpen_ && !resultsOpen_;
+    }
     /// The wheel pulls as the car does while the player drives the live car with it. Kept in the settings.
     bool forceFeedback() const { return forceFeedback_; }
     void setForceFeedback(bool on);
@@ -410,11 +464,31 @@ public:
     bool canReplay() const;
     /// Whether enough is recorded for one
     Q_INVOKABLE bool hasReplay() const { return live_ && Rerun::canOpen(*live_); }
+    /// How much of it is recorded (s)
+    double replayLength() const { return live_ ? Rerun::recorded(*live_) : 0.0; }
     /// Back to the car, which drives on, or to the pause menu over it. The view is the driver's again
     Q_INVOKABLE void closeReplay();
+    /// Whether the player may drive on from the replay's moment: in practice, and in a race while it is on
+    bool canFlashback() const;
+    /// Does so, the player at the wheel and with the lap lost
+    Q_INVOKABLE void flashback();
     QObject* replayModel() { return &replayModel_; }
+    QObject* clipModel() { return &clip_; }
+    ClipModel& clip() { return clip_; }
+    /// A picture of the clip that is being written was drawn
+    void keepClipSound();
     /// Whether it was one of the replay's keys
     bool replayKey(const QKeyEvent& press);
+    /// The free camera is flown now, in the drive or its replay: the keys that fly it, the mouse and the
+    /// sticks are its own, and the car gets no steering and no pedals
+    bool fliesCamera() const;
+    /// Whether it was one of its keys
+    bool flyKey(const QKeyEvent& press);
+    const FreeCamera& freeCamera() const { return freeCamera_; }
+    /// To the free camera or the cameras beside the track, or from them back to the view before. Kept
+    /// nowhere: the next drive starts in the player's own view
+    Q_INVOKABLE void toggleFreeCamera() { toggleCamera(Seat::Free); }
+    Q_INVOKABLE void toggleTvCamera() { toggleCamera(Seat::Trackside); }
     /// Of the open one; nullptr without. After a jump in it `cutReplay`
     ReplayPlayer* replay() { return rerun_ ? &rerun_->player : nullptr; }
     /// The cameras and the sound start over, as after a cut
@@ -447,6 +521,8 @@ public:
     double carFieldOfView() const;
     QStringList menuItems() const;
     bool raceChanges() const;
+    QVariantMap careerRound() const;
+    QVariantMap calibration() const { return calibration_; }
     /// Its grid again, with the settings as they are now
     Q_INVOKABLE void restartRace();
     /// The item at this place of the pause menu
@@ -523,6 +599,11 @@ public:
     void waitForLap();
     /// The player's races and totals are kept in this folder. Without a call, or without a folder: nowhere
     void useRecord(std::optional<DriverRecord> record);
+    CareerModel& careers() { return careers_; }
+    QObject* careersObject() { return &careers_; }
+    /// Other cars and circuits in the places of the career's own, for trials (`career::Installed::standIn`)
+    /// @return what can't be used of it, "" for nothing
+    std::string standInCareers(std::string text);
     const std::optional<DriverRecord>& record() const { return record_; }
     /// Those shown by the result: [{date, circuit, place, out, field, gained, moved, best}], the newest first
     QVariantList recentRaces() const;
@@ -533,6 +614,24 @@ public:
     /// The Mods panel's
     ModsModel& mods() { return mods_; }
     QObject* modsPanel() { return &mods_; }
+    /// The Multiplayer page's
+    RoomModel& room() { return *room_; }
+    QObject* roomObject() { return room_.get(); }
+    bool watching() const { return watching_; }
+    QObject* watchObject() { return &watch_; }
+    /// Who is seen: a driver, none for the camera's own choice, or the next one ahead or behind
+    Q_INVOKABLE void watchDriver(const QString& peer);
+    Q_INVOKABLE void watchNext(int places);
+    /// The pause menu, and the room's page on it
+    Q_INVOKABLE void openRoomPage();
+    /// The watcher's keys, before the interface's
+    bool watchKey(const QKeyEvent& press);
+    /// A player without a name of their own gets one, which rooms ask about (the web's `randomDriverProfile`)
+    void makeUpName();
+    Soundtrack& music() { return music_; }
+    QObject* musicObject() { return &music_; }
+    /// Each frame, in the menus as well
+    void followMusic();
     Q_INVOKABLE void openTelemetry();
     /// The driven car's best lap here: {time, older}, empty without one
     QVariantMap personalBest() const;
@@ -546,6 +645,22 @@ public:
     /// As `raceGhost` was asked; "" for the best
     QString ghostChoice() const { return ghostChoice_; }
     void setGhostFolders(GarageModel::Folders folders) { ghostFolders_ = std::move(folders); }
+    /// Into a room, with the car and circuit that are shown, or out of it
+    /// @throws std::runtime_error when this program was built without that
+    void enterRoom(const OnlineSession::Wish& wish) { enterRoom(std::make_unique<OnlineSession>(wish)); }
+    void enterRoom(std::unique_ptr<OnlineSession> room);
+    void leaveRoom();
+    /// Out of the room's race, for a drive alone
+    void leaveRoomRace();
+    /// For trials: `OnlineSession::raceBetween`, with this start
+    void raceInRoom(std::size_t players, int laps, bool rolling, int qualifying, int computers = 0);
+    OnlineSession* online() const { return online_.get(); }
+    /// What the other players in it drive, by their places; none outside a room
+    std::vector<net::SharedRoad::Look> onlineLooks() const;
+    /// They are read: how each of them is drawn
+    /// @param theirs whether it is that very car
+    void setOnlineCars(std::vector<OtherCars::Kind> kinds, const std::vector<OtherCars::Worn>& cars,
+                       std::vector<bool> theirs);
     void setGhostBody(const GhostCar::Body& body) { ghost_.setBody(body); }
     const GhostCar& ghostCar() const { return ghost_; }
     /// What a lap would be kept as now; for its class, and the car that it would be kept for
@@ -564,6 +679,7 @@ public:
     /// B closing the screen does not resume the car too
     void setSettingsOpen(bool open);
     /// The driven car's newest state, if one is driven
+    const DriverProfile& driverOf(std::size_t other) const { return live_->driverOf(other); }
     std::optional<DriveState> liveState() { return live_ ? std::optional(live_->state()) : std::nullopt; }
     /// The player's settings changed: each takes effect at once, while driving too, and they are saved
     void changeSettings(const PlayerSettings& settings);
@@ -605,6 +721,13 @@ public:
     /// Whether it has played since the program started, and the gaps in it so far
     bool carSoundPlayed() const { return soundPlayed_; }
     int carSoundGaps() const { return soundGaps_ + (sound_ ? sound_->gaps() : 0); }
+    /// The other cars as they were last heard, and as which model the player's
+    const HeardCars& heardCars() const { return heardField_.heard(); }
+    std::size_t heardAs() const { return heardAs_; }
+    /// The spotter's last call
+    std::optional<SpotterCall> spotterSaid() const { return spotterSaid_; }
+    /// A made-up car so far to the player's left (m), for the spotter alone
+    void pretendBeside(std::optional<double> left) { beside_ = left; }
     /// How the simulation keeps time, while the car is driven
     std::optional<DriveStats> driveStats() const;
     /// Speed, gear and lap time of the driven car, or empty
@@ -636,7 +759,18 @@ public:
 
     /// The player's hands on the car, and its sound: each frame, one that isn't drawn too (the frame rate's
     /// cap)
+    bool latchedBoost();
     void steer();
+    /// `sounds_`, from the player's car and the others about it
+    void gatherSounds();
+    std::size_t soundOfOther(std::size_t other) const;
+    /// Anew, the player heard as one of them
+    void startSound(std::size_t as);
+    /// What the spotter calls in this frame (s, by any clock)
+    void followSpotter(double now);
+    /// Nothing of the drive is heard
+    bool hushed() const;
+    const HeardCars& hearField(const Camera& camera);
     /// The scene now, steered as well. Moves by the clock, whatever the frame rate.
     SceneState state();
     /// The car's screens to be painted anew since it was last asked
@@ -660,6 +794,7 @@ signals:
     void pausedChanged();
     void seatPanelChanged();
     void replayingChanged();
+    void watchingChanged();
     void viewsChanged();
     void hudShownChanged();
     void odometerShownChanged();
@@ -668,6 +803,7 @@ signals:
     void speedUnitChanged();
     void menuChoiceChanged();
     void menuItemsChanged();
+    void calibrationChanged();
     void telemetryAsked();
     /// The pause menu's Restart race, and its Race settings
     void restartAsked();
@@ -687,6 +823,8 @@ signals:
     void headlightsChanged();
     /// The pause menu's Main menu: the interface asks first, as this ends the drive (`toTitle`)
     void titleAsked();
+    /// Its Multiplayer: the room's page
+    void multiplayerAsked();
     /// The player asked to close the program
     void quitAsked();
     void programRestartAsked();
@@ -745,14 +883,31 @@ private:
     void resumeByKey();
     /// The car stands still for the pause menu or the seat's panel
     std::vector<MenuItem> menu() const;
-    bool waiting() const { return livePaused_ || seatPanel_ || rerun_; }
+    bool stopped() const { return livePaused_ || seatPanel_ || rerun_; }
+    /// Or for the show before a career's round
+    /// Or as the player only watches the others
+    bool waiting() const { return stopped() || preRace_.playing() || watching_; }
+    /// That show runs, and has the keys and buttons
+    bool preRaceOn() const { return preRace_.playing() && !stopped(); }
+    /// Tells it what there is of the career's round or test day
+    void armPreRace();
+    void followPreRace(double seconds);
+    /// What films it, where the cars stand
+    void aimPreRace(const CarPose& car, const CarShape& shape, SceneState& state);
+    /// A key or a button of it, or its end
+    void leavePreRace();
     /// The live car, or in a replay the player's own then
     const DriveState& shownCar();
     /// The one that the picture and the sound follow: in a replay perhaps another
-    const DriveState& watchedCar() { return rerun_ ? rerun_->followedCar() : live_->state(); }
-    std::optional<std::size_t> followedOther() const {
-        return rerun_ ? rerun_->followedOther() : std::nullopt;
-    }
+    const DriveState& watchedCar();
+    std::optional<std::size_t> followedOther() const;
+    /// The picture stands still; in a room that is only watched its cars go on
+    bool stands() const { return watching_ ? stopped() : waiting(); }
+    /// A room's race or its free driving, seen without a car of one's own
+    void followWatching();
+    /// The start's red ones, while it stands under them
+    std::optional<int> lightsOut() const;
+    void endWatching();
     const CarRig& watchedRig() const;
     /// Whether one of the others is the same model as the player's car
     bool sameModel(std::size_t other) const;
@@ -811,15 +966,20 @@ private:
     Seat keptSeat(const std::string& view) const;
     /// The view that the picture is from: from outside while the show films
     Seat shownSeat() const {
-        return show_.films() || (followedOther() && !hasView(seat_)) ? Seat::Chase : seat_;
+        return show_.films() || preRace_.playing() || (watching_ && !followedOther()) ||
+                       (followedOther() && !hasView(seat_))
+                   ? Seat::Chase
+                   : seat_;
     }
     /// The same for the player's own car: from outside while another is followed
-    Seat ownSeat() const { return followedOther() ? Seat::Around : shownSeat(); }
+    Seat ownSeat() const { return followedOther() || watching_ ? Seat::Around : shownSeat(); }
     /// Whether the car that is watched has it
     bool hasView(Seat seat) const { return !traitsOf(seat).onCar || watchedRig().eye(seat) != nullptr; }
     /// The hour a drive starts at
     double startHour() const;
     Weather startWeather() const;
+    /// The picture's own part of a new one
+    void newSky();
     std::optional<std::string> circuitsOwnTime() const;
     /// The hour a drive starts at on the live car, if there is one: the day begins again
     void startDay();
@@ -850,6 +1010,24 @@ private:
                  SceneState& state);
     /// The smoke, the dust and the rest that the tyres leave
     void moveOthers(double seconds, const CarPose& car);
+    /// The other cars about the player's where they are now: another player's, the computer's or a replay's.
+    /// They point to what is gone when the drive is next asked for anything
+    std::vector<std::optional<DriveThread::Other>> othersNow();
+    /// The room goes on, once a picture, or often enough without one
+    void followRoom(double seconds);
+    /// What the room's race asks of this car, once it can be done
+    void takeRoomOrders();
+    /// The room begins on another circuit than this one, which is here
+    void goToRoomsTrack();
+    /// The host's weather and hour: told, or followed
+    void shareWeather(Clock::time_point now);
+    /// The player's own, with the room's rule over the racing line (the web's room-racing-line.ts)
+    PlayerSettings lineSettings() const;
+    void startRoomRace(const net::RaceDesk::Begins& begins);
+    /// What every run begins with: nothing held, no page open
+    void newRun();
+    /// The road that is shared with the others in the room is this circuit, for this car
+    void joinRoad();
     /// What the marshals show at their posts
     void judgePosts(double seconds, const CarPose& car);
     void throwUp(double seconds, const CarPose& car, SceneState& state);
@@ -863,10 +1041,17 @@ private:
     /// Its wheels as they are drawn: how far round, how blurred, and on the road
     SceneState drawn();
     void drawWheels(CarPose& car, const CarShape& shape, double seconds, SceneState& state);
+    void toggleCamera(Seat seat);
+    /// Back from one of those two
+    void leaveCamera();
+    FreeCamera::Stick flightStick() const;
+    /// How the free camera is left, as its notice says it: {control}, or {button} for one of a gamepad's
+    QVariantMap freeCameraKey() const;
     /// The view the settings ask for, as far as this car has it
     void seatAsKept();
     /// The browsers' lists after a change of the content, the library, the loading or the units
     void refreshBrowsers();
+    std::string refreshCareers();
     /// The livery the car wears, into what the title and the Garage show
     void showWornLivery();
     /// Stars or unstars, and keeps it
@@ -934,12 +1119,33 @@ private:
         std::optional<Qualified> qualified{};
     };
     std::optional<RunningRace> race_;
+    /// A career's round or test day that is loaded for, by the game's own names
+    struct CareerAsked {
+        std::string career;
+        CareerDrive::Mode mode{};
+        std::string car;
+        std::string circuit;
+    };
+    std::optional<CareerAsked> careerAsked_;
+    /// What is driven for a career
+    std::unique_ptr<CareerDrive> careerDrive_;
+    /// Loaded for a career, not chosen by the player: the settings keep the player's own
+    std::string lentCar_;
+    std::string lentTrack_;
+    /// The player's own car, to come back after it
+    std::string ownCar_;
+    /// The screen of careers comes back with the title
+    bool careerBack_ = false;
+    QVariantMap calibration_;
     /// The player still qualifies for it
     bool qualifying_ = false;
     /// To start anew with other settings: without another qualifying, on the last one's grid
     std::optional<RunningRace> again_;
     RaceModel raceModel_;
     RaceShow show_;
+    ShowModel preRace_;
+    /// The test day's, as the show was told
+    std::optional<double> shownAim_;
     std::shared_ptr<const RaceState> pretended_;
     std::optional<ForceReading> pretendedForce_;
     /// The race's result is on the screen, under a menu too
@@ -994,6 +1200,8 @@ private:
     /// Of this car on this circuit since they were loaded, the newest first
     std::vector<SessionLap> sessionLaps_;
     TelemetryModel telemetry_;
+    CareerModel careers_;
+    std::string careerStandIns_;
     ModsModel mods_;
     /// Takes in what has been written, if it has
     void followLaps();
@@ -1030,6 +1238,9 @@ private:
     /// The pad's Restart went down while a tow was offered: held it tows, let go it restarts
     bool restartHeld_ = false;
     AeroPackage aeroPackage_ = AeroPackage::Balanced;
+    bool boostLatched_ = false;
+    /// All of the throttle was given since
+    bool latchSawFull_ = false;
     GarageTuner dials_{};
     PlayerSettings settings_;
     bool settingsOpen_ = false;
@@ -1043,6 +1254,16 @@ private:
     MenuButtons menuBefore_{};
     std::shared_ptr<const CarSoundFiles> soundFiles_;
     CarSoundSource soundSource_;
+    /// Of the models that drive, the player's first; none before the drive
+    std::vector<ModelSound> sounds_;
+    /// Which of them the player's car is heard as: the followed one's in a replay
+    std::size_t heardAs_ = 0;
+    HeardField heardField_;
+    Spotter spotter_;
+    bool spotterTalks_ = false;
+    std::optional<SpotterCall> spotterSaid_;
+    std::vector<Vector3> spotterCars_;
+    std::optional<double> beside_;
     std::unique_ptr<CarSoundPlayer> sound_;
     bool soundPlayed_ = false;
     /// Of the players gone
@@ -1053,6 +1274,8 @@ private:
     /// The open replay of its drive
     std::unique_ptr<Rerun> rerun_;
     ReplayModel replayModel_;
+    ClipModel clip_;
+    Soundtrack music_;
     /// The pause menu has it
     bool menuReplays_ = false;
     bool replayPicks_ = false;
@@ -1096,12 +1319,46 @@ private:
     double driven_ = 0.0;
     bool paused_ = false;
     Seat seat_ = Seat::Chase;
+    /// The view to go back to from the free camera or the trackside ones, when a key brought them
+    std::optional<Seat> backTo_;
+    FreeCamera freeCamera_;
     DrivingCamera camera_;
     /// What the car has gathered since it left the grid
     CarGrime grime_;
     CarParticles particles_{chance()};
     TyreSpray spray_{chance()};
     OtherCars others_;
+    std::unique_ptr<OnlineSession> online_;
+    std::vector<bool> onlineTheirs_;
+    std::unique_ptr<RoomModel> room_;
+    WatchModel watch_;
+    bool watching_ = false;
+    /// The one that was watched in the last picture, by their place on the road
+    std::optional<std::size_t> watchedBefore_;
+    /// The race that was gone to for that
+    std::string watchedRace_;
+    QTimer roomTimer_;
+    /// It waits until this player drives
+    std::optional<net::RaceDesk::Begins> roomStart_;
+    /// The host's: its drive's weather, as the drive's own thread tells it
+    struct ToldWeather {
+        std::mutex guard;
+        std::optional<Weather::Told> last;
+    };
+    std::shared_ptr<ToldWeather> toldWeather_ = std::make_shared<ToldWeather>();
+    Clock::time_point weatherTold_{};
+    /// A guest's: what the host's began as, and the last that was heard of it
+    std::optional<Weather::Told> roomWeather_;
+    /// The host's drive has the room's weather, not the player's own
+    bool hostedWeather_ = false;
+    /// The room's circuit was asked for
+    std::string trackAsked_;
+    /// The room's qualifying is on the screen
+    bool usualLapAsked_ = false;
+    bool roomQualifies_ = false;
+    /// For trials: the autopilot drives the room's races too
+    bool roomPilot_ = false;
+    DriveThread::Clock::time_point roomSeen_{};
     GhostCar ghost_;
     /// The lap it drives was chosen, and stays when a better one is driven; else it is the best (the web's
     /// `ghostSourceRef`)
@@ -1117,6 +1374,7 @@ private:
     void showGhost(double seconds, Clock::time_point now, const CarPose& car, SceneState& state);
     /// Where the camera was in the last frame
     Vector3 lastEye_;
+    Camera listener_{};
     LineGuide lineGuide_;
     /// What it paints in the pits, the start's lamps and the marshals' panels
     std::vector<LinePiece> marks_;

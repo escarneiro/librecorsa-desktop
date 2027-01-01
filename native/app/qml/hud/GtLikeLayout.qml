@@ -245,6 +245,32 @@ HudLayout {
                                         tracking: 0.04
                                         color: line.ink
                                     }
+                                    // Another player's connection, in five steps
+                                    Row {
+                                        id: net
+
+                                        readonly property int steps: line.here.net ?? -1
+
+                                        objectName: "gtNet"
+                                        visible: steps >= 0 && !line.mine
+                                        x: 84
+                                        y: 6
+                                        height: 12
+                                        spacing: 1
+
+                                        Repeater {
+                                            model: 5
+
+                                            Rectangle {
+                                                required property int index
+
+                                                anchors.bottom: parent.bottom
+                                                width: 3
+                                                height: 4 + 2 * index
+                                                color: index >= net.steps ? hud.hair : net.steps >= 4 ? Ui.Theme.gain : net.steps === 3 ? Ui.Theme.caution : Ui.Theme.loss
+                                            }
+                                        }
+                                    }
                                     Word { visible: line.car.out === true; x: parent.width - 10 - width; anchors.verticalCenter: parent.verticalCenter; text: "Out" }
                                     Ui.Icon { visible: line.car.finished === true && !line.car.out; x: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; name: "chequered"; size: 14; colour: line.ink }
                                     // The player's own: how far to the leader

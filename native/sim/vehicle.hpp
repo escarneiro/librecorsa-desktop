@@ -8,6 +8,9 @@
 #include "sim/brake_pressure.hpp"
 #include "sim/car_control.hpp"
 #include "sim/car_data.hpp"
+#include "sim/energy_circuit.hpp"
+#include "sim/energy_control.hpp"
+#include "sim/flaps.hpp"
 #include "sim/ground.hpp"
 #include "sim/kerb_hits.hpp"
 #include "sim/road_texture.hpp"
@@ -22,6 +25,7 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -52,6 +56,8 @@ struct DriverInput {
     bool neutral = false;
     /// First gear (1) or reverse (-1) from any other; 0 for none
     int select = 0;
+    /// Opens the wings' flaps, or shuts them
+    bool flaps = false;
 };
 
 /// Heat in one tyre (°C). The strips go from the inner one to the outer.
@@ -229,6 +235,40 @@ struct Drivetrain {
     /// W, as means over the step
     double enginePower = 0.0;
     double shaftPower = 0.0;
+    /// How much faster the engine got over the last part of a step (rad/s), on a car with a power cap
+    double gained = 0.0;
+    // Of a hybrid. The battery (J) keeps what it has when the car is put elsewhere
+    double battery = 0.0;
+    /// Nm at the crankshaft: below 0 it brakes, and charges the battery
+    double motorTorque = 0.0;
+    /// The motor drives alone, the engine off
+    bool electric = false;
+    /// The engine has started on this way through the pits
+    bool startedInPits = false;
+    /// How long it has gone steadily, and how fast it went (s, km/h)
+    double steady = 0.0;
+    double paceBefore = 0.0;
+    /// What the engine and the motor gave before the traction control took its part (Nm)
+    double engineUncut = 0.0;
+    double motorUncut = 0.0;
+    /// Of what is asked of the motor, what traction control leaves, without its chatter
+    double motorShare = 1.0;
+    // With `FormulaEnergy`. The first motor's in this lap, out of the battery and into it (J), which a
+    // placement keeps
+    double lapDriven = 0.0;
+    double lapCharged = 0.0;
+    /// What the motor on the turbo makes of the exhaust, or below 0 takes from the battery to spin it (W)
+    double turboMotor = 0.0;
+    /// It started from a standstill, and isn't fast enough yet for the motor to help
+    bool startsOff = false;
+    /// Under the rules of 2026
+    EnergyControl control;
+    /// The throttle with what the engine burns more, for the motor to charge the battery
+    double chargingPlate = 0.0;
+    /// The battery is full at the line, as after a whole lap
+    bool fillsAtLine = false;
+    /// °C, on a car whose radiator the garage opens. It stays when the car is put elsewhere on its tyres
+    double coolant = 90.0;
 
     // Seconds left
     double shifting = 0.0;
@@ -261,6 +301,8 @@ struct AirForces {
     double frontBody = 0.0;
     double rearBody = 0.0;
     double lateDrag = 0.0;
+    /// Times the height it acts at, on a car whose wings have their own
+    double lateDragMoment = 0.0;
 };
 
 /// What the front wheels do to the driver's hands, as shares of `ChassisData::fullTorque`, -1 to 1
@@ -301,8 +343,13 @@ struct VehicleState {
     double bodyTwist = 0.0;
     double bodyTwistSpeed = 0.0;
     std::array<VehicleWheel, 4> wheels;
+    /// What has worn off the skid blocks at the plank's corners (mm), in the wheels' order
+    std::array<double, 4> skidWear{};
     Drivetrain drive;
     AirForces air;
+    Flaps flaps;
+    /// Along the lap, as a share of it, if somebody looks (`Vehicle::findsLap`)
+    double lapPlace = std::numeric_limits<double>::quiet_NaN();
     SteeringPull steering;
     WallContact walls;
     // Felt by the driver, in g: forwards and to the left
@@ -329,14 +376,24 @@ struct VehicleSetup {
     // 1 as usual
     double frontDucts = 1.0;
     double rearDucts = 1.0;
+    // The garage's steps of the openings, for `AeroData::Cooling`
+    double frontDuctSteps = 0.0;
+    double rearDuctSteps = 0.0;
+    double radiatorSteps = 0.0;
     double engineBraking = 1.0;
     /// The most boost that the wastegate lets the turbos make, as a share of theirs: 0.4 at the least
     double wastegate = 1.0;
     /// From 1 to 5, where the throttle gets softer and the engine weaker
     int engineMap = 1;
-    /// The differential's dials, from 1 to 12: without throttle, and with
-    double coastLock = 4.0;
-    double powerLock = 6.0;
+    /// A hybrid's dials (kW). Missing: where the car has them
+    std::optional<double> motorDrive = std::nullopt;
+    std::optional<double> motorCharge = std::nullopt;
+    EnergyMode energyMode = EnergyMode::Race;
+    /// The differential's dials, from 1 to 12: without throttle, or into a corner; in its middle; and with
+    /// throttle, or out of it. Missing: as the car has them
+    std::optional<double> coastLock = std::nullopt;
+    std::optional<double> midLock = std::nullopt;
+    std::optional<double> powerLock = std::nullopt;
     bool automaticClutch = true;
     bool automaticGearbox = true;
     /// Warm before the start. Missing: as the tyres' kind has it
@@ -345,6 +402,24 @@ struct VehicleSetup {
     bool coldStart = false;
     /// The front wheels' angle at full lock (rad), after the garage's steering ratio. Missing: the car's.
     std::optional<double> lock = std::nullopt;
+};
+
+/// Of a car under the energy rules of 2026
+struct EnergyOrders {
+    // Missing: on a road that nobody knows
+    std::shared_ptr<const EnergyCircuit> circuit;
+    std::shared_ptr<const BrakingAhead> braking;
+    EnergySession session = EnergySession::Practice;
+    bool boosts = false;
+    bool overtakes = false;
+    /// Of what overtaking adds
+    double overtakeShare = 1.0;
+    /// Race control's word on the road's grip
+    bool lowGrip = false;
+    /// What the battery may take more in this lap (J)
+    double moreCharge = 0.0;
+    /// The run-up to a lap against time began here (m): it starts that lap with a full battery
+    std::optional<double> runUpFrom = std::nullopt;
 };
 
 /// How much of the physics counts. All of it is the usual.
@@ -392,8 +467,7 @@ struct Surroundings {
     double spray = 0.0;
 };
 
-/// Not ported yet: cars with a hybrid or electric drive or moving wings (`car_file` refuses them), and driving along
-/// a pit lane without physics.
+/// Not ported yet: cars with only an electric drive (`car_file` refuses them)
 class Vehicle {
 public:
     /// @param ground has to live as long as the vehicle, or until `setGround`
@@ -424,6 +498,8 @@ public:
     double fuel() const { return fuel_; }
     /// kg. Takes effect on the car's height when it is next placed.
     void setFuel(double mass);
+    /// Fills a hybrid's battery
+    void chargeBattery();
     /// New tyres
     void fitTyres(std::size_t compound);
     /// psi
@@ -468,6 +544,22 @@ public:
     /// The gearbox goes down a gear out of a corner where that gives clearly more power, for a computer driver (the
     /// web's `aiKickdown`)
     bool kickdown = false;
+    /// Where the flaps may open
+    FlapRules flapRules;
+    /// Finds its place along the lap, as a share of it. Without, the flaps open everywhere and a lap's energy
+    /// never starts anew
+    std::function<double(GroundPoint)> findsLap;
+    /// A car's of 2026: its orders, and what it may do where it is
+    EnergyOrders energy;
+    /// The energy a lap may use starts anew
+    /// @param atLine by driving over it
+    void startLapEnergy(bool atLine = false);
+    /// The motor won't help before the car is faster, in 2026
+    void startFromRest();
+    /// What this lap may put into the battery (J)
+    double lapCharge() const;
+    /// With a battery that isn't empty, and under the rules of 2026 once it is fast enough after a start
+    bool canBoost() const;
     /// Called from `step` at the start of each hit, and when one gets a lot harder
     std::function<void(const WallImpact&)> onWallImpact;
     void refit();
@@ -488,6 +580,8 @@ public:
     /// Of the engine's power, what it takes to go on like that. After `rideOnRails`
     /// @param gaining, sideways m/s²
     double shareOnRails(double speed, double gaining, double sideways, double slope) const;
+    /// The engine's on rails at a throttle, by the speed it turns at (W)
+    double powerOnRails(double throttle) const;
 
 private:
     double limiterOnRails() const;
@@ -530,6 +624,8 @@ private:
     };
     struct Engine {
         double torque = 0.0;
+        /// Of it, what isn't a hybrid's motor's
+        double ownTorque = 0.0;
         /// Of the crankshaft when its torque was worked out, 50 rad/s at least
         double speed = 0.0;
     };
@@ -574,7 +670,8 @@ private:
     const AxleData& axle(const VehicleWheel& wheel) const { return wheel.front ? car_.front : car_.rear; }
     const Tyre& tyre(const VehicleWheel& wheel) const { return tyres_[wheel.front ? 0 : 1]; }
     WheelGround groundUnderWheel(const VehicleWheel& wheel) const;
-    void touchFloor(bool first);
+    void touchFloor(double time, bool first);
+    void touchSkidBlocks(double time, bool first, const AeroData::Plank& plank);
     void finishStep(const Vector3& before);
 
     // vehicle_tyres.cpp
@@ -589,6 +686,9 @@ private:
     double steeringTorque(VehicleWheel& wheel, const Footing& on) const;
     double waterUnder(std::size_t wheel) const;
     double wetnessUnder(std::size_t wheel) const;
+
+    /// Its place in the lap, and the flaps
+    void followLap(const DriverInput& input);
 
     // vehicle_gears.cpp
     void readShifts(const DriverInput& input);
@@ -615,9 +715,77 @@ private:
     /// `VehicleSetup::wastegate` within its limits
     double wastegate() const;
     /// The share of its torque that an engine has while its turbos are behind
-    double torqueForBoost(double rpm, double plate) const;
+    struct Boosted {
+        double share = 1.0;
+        /// What it loses by that
+        double missing = 0.0;
+    };
+    Boosted torqueForBoost(double rpm, double plate) const;
     void spool(double time);
     double limiterShare(double rpm) const;
+    /// The torque that the rules' cap on the driven shafts' power leaves (Nm)
+    double mostTorque(double rpm, double speed) const;
+    /// Puts out the engine for the pit lane, or starts it again
+    void runElectric(double time);
+    /// What traction control leaves of the engine's and of the motor's torque
+    struct Shares {
+        double engine = 1.0;
+        double motor = 1.0;
+    };
+    Shares shareCut(double time, const DriverInput& input, double cut, bool shifting);
+    /// Of the motor, before the rev limiter and the cap. `missing`: of the engine's torque, by its turbos
+    double motorTorque(const DriverInput& input, double rpm, const Engine& engine, double clutch,
+                       double share, double missing) const;
+    void useBattery(double time);
+    /// What the web's Formula 1 cars do in place of the dials: see vehicle_energy.cpp
+    struct Asked {
+        /// At the crankshaft, below 0 to charge (W)
+        double power = 0.0;
+        /// It may help: then it also fills in for the turbo
+        bool helps = false;
+        /// Of `power`, by lifting off alone
+        double lifting = 0.0;
+    };
+    const FormulaEnergy::Mode* formulaMode() const;
+    bool isOf2026() const { return car_.hybrid && car_.hybrid->formula && car_.hybrid->formula->of2026; }
+    /// The engine as `formulaTorque` finds it
+    struct Burning {
+        double time = 0.0;
+        double rpm = 0.0;
+        /// rad/s, and never none
+        double speed = 0.0;
+        double clutch = 1.0;
+        double plate = 0.0;
+        /// Its torque with all the throttle
+        double most = 0.0;
+        // What traction control leaves of its torque and of the motor's
+        double engineShare = 1.0;
+        double motorShare = 1.0;
+        /// Of its torque, by its turbos
+        double missing = 0.0;
+        bool upCut = false;
+        // Nm now, and without traction control
+        double torque = 0.0;
+        double uncut = 0.0;
+    };
+    Asked askOfMotor(const DriverInput& input, const Burning& engine);
+    /// Of the rules of 2026 (W)
+    double askOfControl(const DriverInput& input, const Burning& engine);
+    double formulaTorque(const DriverInput& input, Burning& engine);
+    /// The engine burns more than the driver asks for, and the motor turns that into charge
+    /// @return the motor's torque, less than before by what the engine's is more
+    double chargeByEngine(const DriverInput& input, Burning& engine, double torque, double asked);
+    double chargeRoom() const;
+    double wetShare() const;
+    void burnExhaust(double rpm, double plate, double clutch, bool upCut);
+    void spinTurbo(double time);
+    void useFormulaBattery(double time);
+    /// The differential's plates now: with power, and without
+    std::array<double, 2> platesOf(const DriverInput& input) const;
+    double frontShareOfBrakes(const DriverInput& input) const;
+    void warmCoolant(double time);
+    /// Of its torque, that the engine keeps when its coolant is hot
+    double coolantShare() const;
     bool shiftingDown() const;
     Engine runEngine(double time, const DriverInput& input, double rpm, double speed, double& clutch);
     void brake(double time, const DriverInput& input, double engineBraking);
@@ -638,11 +806,18 @@ private:
     /// The car's place in the air
     struct Air;
     double towShare() const;
+    /// What the garage's openings add, as `AeroData`'s own
+    struct Opened {
+        double drag = 0.0;
+        double front = 0.0;
+        double rear = 0.0;
+    };
+    Opened opened() const;
     Air airNow(double frontPoint, double rearPoint);
     void pushByWings(double time, const Air& air);
     void pushByMap(double time, const Air& air, const AeroMap& map);
     Vector3 onFloor(double forwards) const;
-    void dragAlong(const Vector3& air, double speed, double force);
+    void dragAlong(const Vector3& air, double speed, double force, double height);
     void pushFromSide(const Vector3& air);
 
     // vehicle_walls.cpp
@@ -678,6 +853,37 @@ private:
     Curve overrun_;
     Curve throttle_;
     std::optional<Curve> torqueForGear_;
+    std::optional<Curve> powerCap_;
+    std::optional<Curve> powerCapForSpeed_;
+    struct Motor {
+        Curve drive;
+        Curve charge;
+        Curve forGear;
+        // With `FormulaEnergy`: by speed in each mode, and the exhaust's by rpm
+        std::vector<Curve> forSpeed;
+        std::optional<Curve> exhaust;
+        /// As `FormulaEnergy::Mode::managed`
+        struct Managed {
+            Curve driveAbove;
+            Curve chargeBelow;
+        };
+        std::vector<std::optional<Managed>> managed;
+    };
+    std::optional<Motor> motor_;
+    /// The motor brakes the car as it rolls, in the part of a step under way
+    bool lifts_ = false;
+    // Of 2026. How much faster the engine got over the last part of a step (rad/s)
+    double gained_ = 0.0;
+    /// What the brake pedal asks of the motor (W)
+    double brakingPower_ = 0.0;
+    /// What braking could have charged on each part of the lap (J), in this one and in the last whole one
+    static constexpr std::size_t kLapParts = 64;
+    std::array<double, kLapParts> lapBraking_{};
+    std::array<double, kLapParts> lastBraking_{};
+    bool knowsBraking_ = false;
+    bool fromLine_ = false;
+    /// W
+    double peakPower_ = 1.0;
     /// `FourWheelDrive::mostByGear`
     std::optional<Curve> couplingByGear_;
     struct Controls {
@@ -753,6 +959,7 @@ private:
         bool down = false;
         bool neutral = false;
         int select = 0;
+        bool flaps = false;
     };
     Shifts shiftsBefore_;
     // About the car's length, on each end of the body
@@ -778,8 +985,8 @@ private:
     };
     /// Under each wheel
     std::array<Plane, 4> planes_;
-    /// Under the floor's ends
-    std::array<Plane, 2> floorPlanes_;
+    /// Under the floor's ends, or its skid blocks
+    std::array<Plane, 4> floorPlanes_;
     /// The rear links as they were last worked out, and for which travels and loaded radii
     std::array<WheelStance, 2> rearStances_;
     std::array<double, 4> rearStancesFor_{std::numeric_limits<double>::quiet_NaN(),

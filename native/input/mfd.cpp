@@ -20,6 +20,8 @@ constexpr double kRepeatDelayMs = 320.0;
 constexpr double kRepeatMs = 95.0;
 constexpr double kHoldMs = 450.0;
 
+/// From charging to attacking
+constexpr std::array kEnergyWords{"CHARGE", "LOW SPEED", "BALANCED", "RACE", "ATTACK"};
 constexpr std::array kMaps{"QUALI", "RACE", "SMOOTH", "LEAN", "WET"};
 
 struct Dial {
@@ -39,9 +41,12 @@ constexpr std::array kDials{
          kLeastBias, 14},
     Dial{CarDial::Traction, "tc", TunerDial::TractionLevel, false, 0.0, 12.0, 1.0, 0.0, 12},
     Dial{CarDial::Abs, "abs", TunerDial::AbsLevel, false, 0.0, 12.0, 1.0, 0.0, 12},
+    Dial{CarDial::Energy, "ers", TunerDial::EnergyMode, false, 0.0, 4.0, 1.0, -1.0, 5},
+    Dial{CarDial::MotorDrive, "deploy", TunerDial::MotorDeployKw, false, -1.0, 0.0, 0.0, 0.0, 0},
     Dial{CarDial::EngineMap, "map", TunerDial::EngineMap, false, 1.0, 5.0, 1.0, 0.0, 5},
     Dial{CarDial::TractionCut, "tcCut", TunerDial::TractionCutLevel, true, 1.0, 12.0, 1.0, 0.0, 12},
     Dial{CarDial::TractionSlip, "tcSlip", TunerDial::TractionSlipAngleLevel, true, 0.0, 12.0, 1.0, 0.0, 12},
+    Dial{CarDial::MotorCharge, "regen", TunerDial::RegenKw, true, -1.0, 0.0, 0.0, 0.0, 0},
     Dial{CarDial::DiffEntry, "diffEntry", TunerDial::DiffEntry, true, 1.0, 12.0, 1.0, 0.0, 12},
     Dial{CarDial::DiffMid, "diffMid", TunerDial::DiffMid, true, 1.0, 12.0, 1.0, 0.0, 12},
     Dial{CarDial::DiffExit, "diffExit", TunerDial::DiffExit, true, 1.0, 12.0, 1.0, 0.0, 12}};
@@ -53,6 +58,21 @@ const Dial* find(CarDial dial) {
 
 std::optional<double> valueOf(const GarageTuner& tuner, const Dial& dial) {
     return tuner[static_cast<std::size_t>(dial.field)];
+}
+
+/// The steps of a motor's dial; none for the others, which have a range
+const std::vector<double>* stepsOf(CarDial dial, const MotorSteps& motor) {
+    return dial == CarDial::MotorDrive    ? &motor.drive
+           : dial == CarDial::MotorCharge ? &motor.charge
+                                          : nullptr;
+}
+
+std::size_t nearestIn(const std::vector<double>& steps, double value) {
+    std::size_t at = 0;
+    for (std::size_t i = 1; i < steps.size(); i++)
+        if (std::abs(steps[i] - value) < std::abs(steps[at] - value))
+            at = i;
+    return at;
 }
 
 struct Way {
@@ -79,33 +99,56 @@ const char* idOf(CarDial dial) {
     return found == nullptr ? "mps" : found->id;
 }
 
-std::vector<CarDial> carDials(const GarageTuner& tuner, bool presets) {
+MotorSteps motorStepsOf(const CarData& car) {
+    return car.hybrid && !car.hybrid->formula
+               ? MotorSteps{car.hybrid->driveDial.steps, car.hybrid->chargeDial.steps}
+               : MotorSteps{};
+}
+
+std::vector<CarDial> carDials(const GarageTuner& tuner, bool presets, const MotorSteps& motor) {
     std::vector<CarDial> out;
-    for (const Dial& dial : kDials)
-        if (valueOf(tuner, dial))
+    for (const Dial& dial : kDials) {
+        const std::vector<double>* steps = stepsOf(dial.dial, motor);
+        if (valueOf(tuner, dial) && (steps == nullptr || steps->size() > 1))
             out.push_back(dial.dial);
+    }
     if (presets)
         out.push_back(CarDial::Preset);
     return out;
 }
 
-std::optional<GarageTuner> dialStep(const GarageTuner& tuner, CarDial dial, int way) {
+std::optional<GarageTuner> dialStep(const GarageTuner& tuner, CarDial dial, int way,
+                                    const MotorSteps& motor) {
     const Dial* found = find(dial);
     if (found == nullptr || !valueOf(tuner, *found))
         return std::nullopt;
     const double now = *valueOf(tuner, *found);
-    const double next = js::fixed(clamp(now + way * found->step, found->least, found->most), 1);
-    if (next == now)
+    const std::vector<double>* steps = stepsOf(dial, motor);
+    if (steps != nullptr && steps->empty())
+        return std::nullopt;
+    const std::size_t at = steps == nullptr ? 0 : nearestIn(*steps, now);
+    const double next = steps == nullptr
+                            ? js::fixed(clamp(now + way * found->step, found->least, found->most), 1)
+                        : way < 0 ? (*steps)[at == 0 ? 0 : at - 1]
+                                  : (*steps)[std::min(at + 1, steps->size() - 1)];
+    if (next == (steps == nullptr ? now : (*steps)[at]))
         return std::nullopt;
     GarageTuner out;
     out[static_cast<std::size_t>(found->field)] = next;
     return out;
 }
 
-DialFill dialFill(const GarageTuner& tuner, CarDial dial) {
+DialFill dialFill(const GarageTuner& tuner, CarDial dial, const MotorSteps& motor) {
     const Dial* found = find(dial);
     if (found == nullptr)
         return {};
+    if (const std::vector<double>* steps = stepsOf(dial, motor)) {
+        const std::optional<double> value = valueOf(tuner, *found);
+        if (steps->size() < 2 || !value)
+            return {0.0, 1};
+        return {static_cast<double>(nearestIn(*steps, *value) + 1) / static_cast<double>(steps->size()),
+                static_cast<int>(steps->size())};
+    }
     return {
         clamp((valueOf(tuner, *found).value_or(found->empty) - found->empty) / (found->most - found->empty),
               0.0, 1.0),
@@ -114,7 +157,8 @@ DialFill dialFill(const GarageTuner& tuner, CarDial dial) {
 
 bool isOff(const GarageTuner& tuner, CarDial dial) {
     const Dial* found = find(dial);
-    return found != nullptr && found->least == 0.0 && valueOf(tuner, *found).value_or(0.0) <= 0.0;
+    return found != nullptr && dial != CarDial::Energy && found->least == 0.0 &&
+           valueOf(tuner, *found).value_or(0.0) <= 0.0;
 }
 
 std::string dialText(const GarageTuner& tuner, CarDial dial) {
@@ -126,23 +170,30 @@ std::string dialText(const GarageTuner& tuner, CarDial dial) {
         return js::toFixed(value, 1);
     if (isOff(tuner, dial))
         return "OFF";
+    if (dial == CarDial::Energy)
+        return kEnergyWords[static_cast<std::size_t>(clamp(value, 0.0, kEnergyWords.size() - 1.0))];
     if (dial == CarDial::EngineMap) {
         const double at = value - 1.0;
         const bool named = at >= 0.0 && at < static_cast<double>(kMaps.size());
         return "M" + js::text(value) + " \u00b7 " + (named ? kMaps[static_cast<std::size_t>(at)] : "");
     }
+    if (dial == CarDial::MotorDrive || dial == CarDial::MotorCharge)
+        return js::text(js::round(value)) + " kW";
     return js::text(value);
 }
 
 const DialWords& wordsOf(CarDial dial) {
     // In the dials' order
-    static constexpr std::array<DialWords, 10> kWords{
+    static constexpr std::array<DialWords, 13> kWords{
         {{"Brake bias", "BB", "Rearward", "Forward"},
          {"Traction control", "TC", "More slip", "Safer"},
          {"ABS", "ABS", "Later", "Earlier"},
+         {"ERS deploy", "ERS", "Harvest", "Attack"},
+         {"Motor deploy", "DEPLOY", "Save", "Push"},
          {"Engine map", "MAP", "Sharper", "Smoother"},
          {"TC cut", "TC CUT", "Smoother cut", "Harder cut"},
          {"TC slip angle", "TC SLIP", "More sideways", "Less sideways"},
+         {"Brake regen", "REGEN", "Less", "More"},
          {"Diff entry", "ENTRY", "Agile", "Stable"},
          {"Diff mid", "MID", "Rotates", "Locked"},
          {"Diff exit", "EXIT", "Less snap", "More drive"},
@@ -169,12 +220,16 @@ std::vector<std::string> dialsSummary(const GarageTuner& tuner) {
     return out;
 }
 
-MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int, 2> scrolls, int sheets) {
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int, 2> scrolls,
+                 std::span<const MfdSheet> sheets) {
     const auto within = [&scrolls](int scroll) { return std::clamp(scroll, scrolls[0], scrolls[1]); };
     nav.scroll = within(nav.scroll);
     if (nav.tab == MfdTab::Pit && !pit)
         nav.tab = MfdTab::Info;
     nav.row = std::clamp(nav.row, 0, std::max(0, rows - 1));
+    const auto sheet = std::ranges::find(sheets, nav.sheet);
+    if (sheet == sheets.end() && !sheets.empty())
+        nav.sheet = sheets.front();
     if (press == MfdPress::Toggle) {
         nav.folded = !nav.folded;
         return {nav};
@@ -193,7 +248,11 @@ MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int,
     const int way = press == MfdPress::Down || press == MfdPress::Right ? 1 : -1;
     if (nav.tab == MfdTab::Info) {
         if (!upright) {
-            nav.sheet = static_cast<MfdSheet>((static_cast<int>(nav.sheet) + way + sheets) % sheets);
+            const std::size_t many = std::max<std::size_t>(1, sheets.size());
+            const std::size_t at =
+                sheet == sheets.end() ? 0 : static_cast<std::size_t>(sheet - sheets.begin());
+            if (!sheets.empty())
+                nav.sheet = sheets[(at + (way > 0 ? 1 : many - 1)) % many];
             nav.scroll = 0;
         } else if (nav.sheet == MfdSheet::Standings) {
             nav.scroll = within(nav.scroll + way);

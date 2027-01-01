@@ -37,6 +37,9 @@ Item {
     /// Nothing of the drive over the podium
     readonly property bool podiumShown: visible && (show.podium === "cars" || show.podium === "board")
 
+    /// SceneControls::careerRound
+    property var career: ({})
+    property bool canRestart: true
     signal restartAsked
     /// The race can be watched again
     property bool replays: false
@@ -137,6 +140,8 @@ Item {
         race: board.race
         circuit: board.circuit
         history: board.history
+        career: board.career
+        canRestart: board.canRestart
         visible: board.resultsShown
         onRestartAsked: board.restartAsked()
         onReplayAsked: board.replayAsked()

@@ -1,5 +1,6 @@
 #include "audio/car_sound.hpp"
 
+#include "audio/bundled_loops.hpp"
 #include "core/jsmath.hpp"
 
 #include <algorithm>
@@ -8,8 +9,9 @@
 #include <span>
 
 // Ported from the web version's src/lib/sim/CarAudio.ts (CarAudioEngine: buildGraph, loadEngineSounds,
-// loadRealSamples, setEngineVoice, setPaused, setMuted, update, tyreSqueal, bodyworkLevel), in the same order of
-// operations: each parameter gets the same events, and the chance is drawn on in the same order
+// loadRealSamples, setEngineVoice, setPaused, setMuted, update, kerbSides,
+// tyreSqueal, bodyworkLevel), in the same order of operations: each parameter gets the same events, and the
+// chance is drawn on in the same order. The kerbs' sound (kerbRumble, updateKerbs) is the port's own
 
 namespace lcd {
 
@@ -17,20 +19,78 @@ namespace {
 
 constexpr double kPi = std::numbers::pi;
 
-/// The bundled engine loops' revs: recorded at, loudest at, and how far either side they are heard
-struct LayerDef {
-    double baseRpm;
-    double centerRpm;
-    double widthRpm;
-    bool overrun;
-};
-constexpr std::array<LayerDef, 5> kLayers{{
-    {7080.0, 5600.0, 3400.0, false},
-    {9000.0, 8600.0, 3200.0, false},
-    {10920.0, 11000.0, 2800.0, false},
-    {12600.0, 13200.0, 3000.0, false},
-    {8760.0, 9500.0, 5500.0, true},
-}};
+/// A wheel that carries less is in the air (N)
+constexpr double kKerbLeastLoad = 150.0;
+/// A side of the car on a kerb, both its wheels, at full speed: some 10 dB under an engine at full throttle
+constexpr double kKerbLevel = 0.095;
+/// Its recording's length (s), and the speed at which it is played as it is (km/h)
+constexpr double kKerbSeconds = 3.0;
+
+/// How fast the kerbs' rumble is played at a speed: its pitch goes up slowly, by a half from 40 to 120 km/h
+double kerbRate(double speedKmh) {
+    return clamp(0.5 + speedKmh / 240.0, 0.5, 1.65);
+}
+
+/// Its loudness at a speed (km/h): gone at a walking pace, nearly whole from 40 km/h
+const SoundTable kKerbLoudness = {{5.0, 0.0}, {20.0, 0.25}, {40.0, 0.75}, {80.0, 0.94}, {120.0, 1.0}};
+
+/// Tyres over a kerb, a loop made up here and not the web's (its noise swelling evenly with each ridge is
+/// heard as a buzz): blows that come unevenly, no two alike, each ringing through the tyre and the body and
+/// dying away. Its bands are set after Assetto Corsa's kerbs, measured: most of it from 120 to 500 Hz, next
+/// to nothing under 60
+std::shared_ptr<const SoundBuffer> kerbRumble(double sampleRate) {
+    struct Mode {
+        double hz;
+        double level;
+        double decay;
+    };
+    // The last three are the tread's slap
+    constexpr std::array<Mode, 12> kModes{{{95.0, 0.45, 0.028},
+                                           {135.0, 0.8, 0.028},
+                                           {175.0, 0.75, 0.028},
+                                           {230.0, 0.7, 0.028},
+                                           {290.0, 0.75, 0.028},
+                                           {355.0, 1.0, 0.028},
+                                           {450.0, 0.65, 0.028},
+                                           {580.0, 0.5, 0.024},
+                                           {820.0, 0.35, 0.018},
+                                           {1250.0, 0.3, 0.01},
+                                           {1800.0, 0.22, 0.008},
+                                           {2600.0, 0.12, 0.006}}};
+    constexpr double kBlowsPerSecond = 48.0;
+    constexpr double kRise = 0.003;
+    auto buffer = std::make_shared<SoundBuffer>();
+    buffer->sampleRate = sampleRate;
+    const auto length = static_cast<std::size_t>(std::floor(sampleRate * kKerbSeconds));
+    std::vector<double> sum(length);
+    // (Numbers of its own, so that the car's other sounds keep theirs)
+    SoundRandom random(0x6b657262);
+    for (double at = 0.0; at < kKerbSeconds; at += (0.4 + 1.2 * random.next()) / kBlowsPerSecond) {
+        const double blow = 0.7 + 0.6 * random.next();
+        const auto first = static_cast<std::size_t>(at * sampleRate);
+        for (const Mode& mode : kModes) {
+            const double level = blow * mode.level * (0.5 + random.next());
+            const double hz = mode.hz * (0.92 + 0.16 * random.next());
+            const double phase = 2.0 * kPi * random.next();
+            const auto rings = static_cast<std::size_t>(sampleRate * mode.decay * 7.0);
+            for (std::size_t i = 0; i < rings; i++) {
+                const double t = static_cast<double>(i) / sampleRate;
+                // (What rings past the end goes on at the beginning: no seam)
+                sum[(first + i) % length] += level * (1.0 - js::exp(-t / kRise)) * js::exp(-t / mode.decay) *
+                                             js::sin(2.0 * kPi * hz * t + phase);
+            }
+        }
+    }
+    double power = 0.0;
+    for (const double v : sum)
+        power += v * v;
+    // To an rms of 1: the level is the player's side
+    const double scale = 1.0 / std::sqrt(power / static_cast<double>(length));
+    auto& data = buffer->channels.emplace_back(length);
+    for (std::size_t i = 0; i < length; i++)
+        data[i] = static_cast<float>(sum[i] * scale);
+    return buffer;
+}
 
 /// The mix's level at full volume (the web's `gateLevel`), 0 while paused
 float gateLevel(bool paused) {
@@ -243,7 +303,19 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     scrubGain_->connect(*compressor_);
     scrub.startAt(0.0);
 
-    // (The kerbs' rumble and roar come here in the web's graph: not yet)
+    // The kerbs' rumble, one loop for each side, begun apart
+    const auto rumble = kerbRumble(graph.sampleRate());
+    for (std::size_t i = 0; i < kerbSides_.size(); i++) {
+        KerbSide& side = kerbSides_[i];
+        side.rumble = &loop(graph, rumble);
+        side.level = &gain(graph, 0.0f);
+        side.rumble->connect(*side.level);
+        auto& panner = graph.add<StereoPannerNode>();
+        panner.pan.set(i == 0 ? -0.7f : 0.7f);
+        side.level->connect(panner);
+        panner.connect(*compressor_);
+        side.rumble->startAt(0.0, i == 0 ? 0.0 : 0.43 * kKerbSeconds);
+    }
 
     // Grass and gravel off the road (`SURF_GRASS`, `SURF_SAND`)
     auto& gravel = loop(graph, noise_);
@@ -263,6 +335,8 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
     windGain_->connect(*compressor_);
     wind.startAt(0.0);
 
+    rig_ = std::make_unique<ContactRig>(graph, *compressor_, noise_);
+
     // loadEngineSounds: the bank if there is one, else the bundled loops, else the synthesised voices alone
     setVoice(Voice::Loading);
     if (files.bank) {
@@ -271,7 +345,7 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
         return;
     }
     setVoice(Voice::Synth);
-    for (std::size_t i = 0; i < kLayers.size(); i++) {
+    for (std::size_t i = 0; i < kBundledLoops.size(); i++) {
         if (!files.loops[i])
             continue;
         auto& node = graph.add<BufferSourceNode>(files.loops[i]);
@@ -280,8 +354,7 @@ CarSound::CarSound(SoundGraph& graph, SoundNode& destination, const CarSoundFile
         node.connect(level);
         level.connect(*sampleBus_);
         node.startAt(0.0, 0.0);
-        samples_.push_back({kLayers[i].baseRpm, kLayers[i].centerRpm, kLayers[i].widthRpm, kLayers[i].overrun, &node,
-                            &level});
+        samples_.push_back({kBundledLoops[i], &node, &level});
     }
     if (!samples_.empty())
         setVoice(Voice::Samples);
@@ -342,6 +415,43 @@ void CarSound::resync() noexcept {
     shiftCutTimer_ = 0.0;
     if (bank_)
         bank_->resync();
+    rig_->reset();
+    silenceKerbs();
+}
+
+std::array<double, 2> CarSound::kerbSides(const CarSoundInputs& in) {
+    const auto on = [&in](std::size_t i) {
+        return in.wheelSurfaces[i] == CarSoundInputs::Surface::Kerb && !(in.loadsN[i] < kKerbLeastLoad);
+    };
+    const auto side = [&on](std::size_t front, std::size_t rear) {
+        const bool f = on(front);
+        const bool r = on(rear);
+        return f && r ? 1.0 : f || r ? 0.8 : 0.0;
+    };
+    return {side(0, 2), side(1, 3)};
+}
+
+void CarSound::updateKerbs(const CarSoundInputs& in) {
+    const double now = graph_.now();
+    const std::array<double, 2> sides = kerbSides(in);
+    const double speedKmh = std::abs(in.speedKmh);
+    const double level =
+        kKerbLevel * in.kerbVolume * lerpTable(kKerbLoudness, speedKmh) * (in.inside ? 1.0 : 0.8);
+    for (std::size_t i = 0; i < kerbSides_.size(); i++) {
+        KerbSide& side = kerbSides_[i];
+        // A little apart, so that two sides on kerbs don't move as one
+        side.rumble->playbackRate.setTarget(static_cast<float>(kerbRate(speedKmh) * (i == 1 ? 1.03 : 1.0)),
+                                            now, 0.03);
+        side.level->gain.setTarget(static_cast<float>(sides[i] * level), now, sides[i] > 0.0 ? 0.012 : 0.045);
+    }
+}
+
+void CarSound::silenceKerbs() {
+    const double now = graph_.now();
+    for (KerbSide& side : kerbSides_) {
+        side.level->gain.cancelFrom(now);
+        side.level->gain.setAt(0.0f, now);
+    }
 }
 
 double CarSound::bodyworkLevel(const CarSoundInputs& in, double dt) {
@@ -387,6 +497,7 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         shiftCutTimer_ = 0.0;
         if (bank_)
             bank_->resync();
+        silenceKerbs();
     }
 
     const double now = graph_.now();
@@ -420,12 +531,14 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         b.stalled = in.stalled;
         b.shaftSpeed = in.shaftSpeed;
         b.shaftTorque = in.shaftTorque;
+        b.motorPower = in.motorPower;
+        b.motorRpm = in.motorRpm;
         bank->update(b, dt);
     }
 
     // The smoothing constants were tuned per 60 Hz frame: scaled to the frame's time
     const auto per60 = [dt](double k) { return 1.0 - js::pow(1.0 - k, dt * 60.0); };
-    const double rawRpm = clamp(in.rpm, 4000.0, 15000.0);
+    const double rawRpm = clamp(in.rpm, kBundledLowest, kBundledHighest);
     smoothedRpm_ += (rawRpm - smoothedRpm_) * per60(0.28);
     const double rpm = smoothedRpm_;
     const double redlineRpm = 13200.0;
@@ -456,16 +569,13 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
     // The bundled loops crossfaded by the revs
     if (voice_ == Voice::Samples) {
         const double onThrottleWeight = (0.35 + 0.65 * smoothAccel_) * engineAlive;
-        const double overrunWeight =
-            (1.0 - smoothAccel_) * clamp((rpm - 5000.0) / 7000.0, 0.15, 1.0) * engineAlive;
+        const double overrunWeight = (1.0 - smoothAccel_) * overrunShare(rpm) * engineAlive;
         for (auto& layer : samples_) {
-            const double rate = clamp(rpm / layer.baseRpm, 0.30, 2.50);
+            const double rate = clamp(rpm / layer.loop.baseRpm, 0.30, 2.50);
             layer.source->playbackRate.setTarget(static_cast<float>(rate), now, 0.018);
-            const double normDist = std::abs(rpm - layer.centerRpm) / layer.widthRpm;
-            // A raised-cosine window, equal power
-            const double window = normDist < 1.0 ? js::pow(js::cos(normDist * kPi * 0.5), 1.35) : 0.0;
-            const double target = layer.overrun ? window * overrunWeight * 0.34
-                                                : window * onThrottleWeight * 0.42 * shiftDip;
+            const double window = bundledShare(layer.loop, rpm);
+            const double target = layer.loop.overrun ? window * overrunWeight * kOverrunLevel
+                                                     : window * onThrottleWeight * kBundledLevel * shiftDip;
             layer.gain->gain.setTarget(static_cast<float>(target), now, tau);
         }
     }
@@ -495,8 +605,7 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
     const double speedMs = js::max(0.0, in.speedKmh / 3.6);
     const double u2 = speedMs * speedMs;
     if (synthVoices) {
-        // (The web adds the electric machine's power here, times 1.1: none on these cars)
-        const double axleFreq = 320.0 + speedMs * 16.5;
+        const double axleFreq = 320.0 + speedMs * 16.5 + std::abs(in.motorPower) * 1.1;
         const double axleAmp = clamp(
             0.022 * std::sqrt(speedMs * 0.05) * (0.45 + 0.55 * std::abs(in.throttle - in.brake)), 0.0, 0.028);
         axleOsc_->frequency.setTarget(static_cast<float>(axleFreq), now, tau);
@@ -518,12 +627,17 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
     scrubFilter_->frequency.setTarget(static_cast<float>(720.0 + maxSquealA * 480.0), now, tau);
     scrubGain_->gain.setTarget(static_cast<float>(maxSquealA * 0.065), now, tau);
 
+    updateKerbs(in);
+
     // Grass and gravel
     const bool offTrack =
         (in.surface == CarSoundInputs::Surface::Grass || in.surface == CarSoundInputs::Surface::Runoff) &&
         speedMs > 3.0;
     const double gravelAmp = offTrack ? clamp((0.05 * speedMs + maxSquealA) * 0.028, 0.0, 0.075) : 0.0;
     gravelGain_->gain.setTarget(static_cast<float>(gravelAmp), now, 0.025);
+
+    // Under a bank's own rolling tyres the road's roar is half as loud
+    rig_->update(in, source_.closed, bank && bank->hasTyreRolling() ? 0.5 : 1.0, dt);
 }
 
 } // namespace lcd

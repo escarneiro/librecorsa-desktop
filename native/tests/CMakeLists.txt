@@ -1,4 +1,5 @@
 add_executable(lcd_tests
+    exact_math_test.cpp
     frame_pacer_test.cpp
     jsmath_test.cpp
     main.cpp
@@ -7,7 +8,9 @@ add_executable(lcd_tests
     vector_test.cpp)
 # SYSTEM: our warnings are not for other people's code
 target_include_directories(lcd_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-target_link_libraries(lcd_tests PRIVATE lcd_core)
+find_package(nlohmann_json REQUIRED CONFIG)
+target_link_libraries(lcd_tests PRIVATE lcd_core nlohmann_json::nlohmann_json)
+target_compile_definitions(lcd_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 
 add_test(NAME unit COMMAND lcd_tests)
 
@@ -26,11 +29,17 @@ if(LCD_BUILD_APP)
         audio_test.cpp
         main.cpp
         car_sound_test.cpp
+        made_up_sound.hpp
+        other_cars_sound_test.cpp
+        clip_plan_test.cpp
         sound_graph_test.cpp
+        music_test.cpp
+    spotter_test.cpp
         ui_sound_test.cpp)
     target_include_directories(lcd_audio_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
     target_link_libraries(lcd_audio_tests PRIVATE lcd_audio SDL3::SDL3 nlohmann_json::nlohmann_json)
-    target_compile_definitions(lcd_audio_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+    target_compile_definitions(lcd_audio_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/.."
+        LCD_CLIP_REFERENCE="${CMAKE_CURRENT_SOURCE_DIR}/clip_reference.json")
     add_test(NAME audio COMMAND lcd_audio_tests)
 
     add_executable(lcd_input_tests
@@ -77,6 +86,7 @@ if(LCD_BUILD_APP)
         road_marks_test.cpp
         spray_look_test.cpp
         tyre_spray_test.cpp
+        road_beams_test.cpp
         wet_road_test.cpp
         windscreen_look_test.cpp
         sun_cascades_test.cpp)
@@ -128,6 +138,9 @@ add_executable(lcd_content_tests
     car_finish_test.cpp
     car_fumes_test.cpp
     car_lamps_test.cpp
+    car_look_test.cpp
+    formula_car_test.cpp
+    gt3_dash_test.cpp
     headlamps_test.cpp
     car_livery_test.cpp
     car_mirrors_test.cpp
@@ -136,6 +149,8 @@ add_executable(lcd_content_tests
     circuit_ground_test.cpp
     computer_drivers_test.cpp
     race_test.cpp
+    energy_test.cpp
+    flap_race_test.cpp
     player_limits_test.cpp
     traffic_test.cpp
     visual_road_test.cpp
@@ -145,11 +160,13 @@ add_executable(lcd_content_tests
     pit_road_test.cpp
     pit_run_test.cpp
     podium_test.cpp
+    pre_race_show_test.cpp
     qualifying_test.cpp
     pit_stop_test.cpp
     flying_start_test.cpp
     pit_visit_test.cpp
     cars_together_test.cpp
+    online_contact_test.cpp
     probe_slope_test.cpp
     drive_probe_test.cpp
     survey_probe_test.cpp
@@ -163,6 +180,7 @@ add_executable(lcd_content_tests
     driving_camera_test.cpp
     hood_view_test.cpp
     drive_thread_test.cpp
+    own_race_test.cpp
     driven_car_test.cpp
     ground_test.cpp
     live_guide_test.cpp
@@ -174,14 +192,18 @@ add_executable(lcd_content_tests
     lap_recording_test.cpp
     main.cpp
     model_test.cpp
+    city_streets_test.cpp
+    scenery_test.cpp
     mod_manifest_test.cpp
     converter_test.cpp
     mod_store_test.cpp
+    packed_archive_test.cpp
     hud_parts_test.cpp
     settings_test.cpp
     setup_test.cpp
     share_test.cpp
     track_scenery_test.cpp
+    trackside_camera_test.cpp
     tuner_presets_test.cpp
     track_test.cpp
     stand_in_driver_test.cpp
@@ -196,6 +218,68 @@ add_executable(lcd_content_tests
 target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(ZLIB REQUIRED)
-target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB)
+find_package(LibArchive 3.8 REQUIRED)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB LibArchive::LibArchive)
 target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME content COMMAND lcd_content_tests)
+
+add_executable(lcd_career_tests
+    career_test.cpp
+    career_file_test.cpp
+    career_view_test.cpp
+    show_context_test.cpp
+    driven_round_test.cpp
+    main.cpp
+    round_tally_test.cpp)
+target_include_directories(lcd_career_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_career_tests PRIVATE lcd_career nlohmann_json::nlohmann_json)
+target_compile_definitions(lcd_career_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+add_test(NAME career COMMAND lcd_career_tests)
+
+add_executable(lcd_net_tests
+    car_packet_test.cpp
+    main.cpp
+    made_up_wire.hpp
+    race_desk_test.cpp
+    remote_cars_test.cpp
+    room_connection_test.cpp
+    room_messages_test.cpp
+    room_race_test.cpp
+    room_test.cpp
+    lobby_view_test.cpp
+    room_drivers_test.cpp
+    room_weather_test.cpp
+    shared_road_test.cpp
+    watch_focus_test.cpp
+    steward_test.cpp)
+target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_net_tests PRIVATE lcd_net nlohmann_json::nlohmann_json)
+# The app's, which are Qt's too; without the app there is nothing of Qt
+find_package(Qt6 QUIET COMPONENTS Core)
+if(TARGET Qt6::Core)
+    target_sources(lcd_net_tests PRIVATE entry_list_test.cpp ../app/entry_list.cpp)
+    target_link_libraries(lcd_net_tests PRIVATE Qt6::Core)
+endif()
+target_compile_definitions(lcd_net_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+add_test(NAME net COMMAND lcd_net_tests)
+
+if(TARGET lcd_online)
+    add_executable(lcd_online_tests
+        main.cpp
+        room_crowd_test.cpp
+        room_server.hpp
+        rtc_wire_test.cpp)
+    target_include_directories(lcd_online_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+    target_link_libraries(lcd_online_tests PRIVATE lcd_online LibDataChannel::LibDataChannel)
+    target_compile_definitions(lcd_online_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+    add_test(NAME online COMMAND lcd_online_tests)
+endif()
+
+# Physics V4 against upstream's Rust (milestone 14)
+add_executable(lcd_v4_tests
+    main.cpp
+    v4_track_test.cpp)
+target_include_directories(lcd_v4_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+target_link_libraries(lcd_v4_tests PRIVATE lcd_v4 lcd_content nlohmann_json::nlohmann_json)
+target_compile_definitions(lcd_v4_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+add_test(NAME v4 COMMAND lcd_v4_tests)

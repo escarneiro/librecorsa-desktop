@@ -318,6 +318,26 @@ def _pos_to_glb(pos: list[float] | tuple[float, float, float], shift: np.ndarray
     return _r3([pos[0] + float(shift[0]), pos[1] + float(shift[1]), pos[2] + float(shift[2])])
 
 
+def extension_shift(cfg: ExtConfig, data_lower: dict[str, str], shift: np.ndarray) -> np.ndarray:
+    """From an extension config's places to the GLB's. They are written in the model's own frame (of 201 cars, all but
+    one, as flames.ini's are), where `shift` does it. A few authors count from the car's centre of gravity, as Assetto
+    Corsa's physics does, which stands `GRAPHICS_OFFSET` from the model's origin. Only a place under the road tells: in
+    a file with one, all of which are over it once the offset is taken away, it is"""
+    places = [_vec3(v) for sec in cfg.sections
+              if sec.upper.startswith(('LIGHT_', 'EXHAUST_FLAMES', 'PARTICLES_FX_'))
+              for k, v in sec.kv.items() if re.fullmatch(r'POSITION(_\d+)?', k)]
+    raw = next((kv.get('GRAPHICS_OFFSET') for name, kv in _read_ini_sections(data_lower.get('car.ini', ''))
+                if name.upper() == 'BASIC'), None)
+    if not places or not raw:
+        return shift
+    moved = shift - np.array(_vec3(raw), dtype=np.float64)
+    lowest = min(p[1] for p in places)
+    if lowest + shift[1] < 0.0 <= lowest + moved[1]:
+        print(f'  the extension\'s places are counted from the centre of gravity: moved by {np.round(moved - shift, 3).tolist()}')
+        return moved
+    return shift
+
+
 def _norm_dir(vec: list[float], fallback: tuple[float, float, float] = (0.0, 0.0, 1.0)) -> list[float]:
     n = math.sqrt(vec[0] ** 2 + vec[1] ** 2 + vec[2] ** 2)
     if n < 1e-6:
@@ -2119,6 +2139,7 @@ def build_ext_fx(
     """
     data_lower = {k.lower(): v for k, v in (data or {}).items()}
     clip_paths: dict[str, str] = {}
+    place = extension_shift(cfg, data_lower, shift)
 
     emissives: list[dict[str, Any]] = []
     lights: list[dict[str, Any]] = []
@@ -2146,7 +2167,7 @@ def build_ext_fx(
         e2 = dict(entry)
         if 'heating' in e2:
             h = dict(e2['heating'])
-            h['position'] = _pos_to_glb(h['position'], shift)
+            h['position'] = _pos_to_glb(h['position'], place)
             e2['heating'] = h
         mat_fx_out.append(e2)
 
@@ -2181,7 +2202,7 @@ def build_ext_fx(
 
         # ---- Dynamic Lights: [LIGHT_*] ----
         if up.startswith('LIGHT_'):
-            _collect_light_section(sec, sec_i, shift, lights)
+            _collect_light_section(sec, sec_i, shift, place, lights)
             continue
 
         # ---- Refracting Headlights: [REFRACTING_HEADLIGHT_*] ----
@@ -2199,7 +2220,7 @@ def build_ext_fx(
             }
             if sec.get('ABSORPTION_POS') or sec.get('POSITION'):
                 pos = _vec3(sec.get('POSITION') or sec.get('ABSORPTION_POS'))
-                entry['position'] = _pos_to_glb(pos, shift)
+                entry['position'] = _pos_to_glb(pos, place)
             if sec.get('DIRECTION'):
                 entry['direction'] = _norm_dir(_vec3(sec.get('DIRECTION'), (0.0, 0.0, 1.0)))
             if sec.get('MIRROR') or sec.get('SYMMETRY'):
@@ -2225,7 +2246,7 @@ def build_ext_fx(
                 'intensity': round(_float(sec.get('INTENSITY'), 0.6), 3),
             }
             if sec.get('POSITION'):
-                sl['position'] = _pos_to_glb(_vec3(sec.get('POSITION')), shift)
+                sl['position'] = _pos_to_glb(_vec3(sec.get('POSITION')), place)
             if sec.get('RANGE'):
                 sl['rangeM'] = round(_float(sec.get('RANGE'), 1.5), 3)
             self_lighting = sl
@@ -2255,15 +2276,15 @@ def build_ext_fx(
 
         # ---- Exhaust Flames & Particles ----
         if up.startswith(('EXHAUST_FLAMES', 'PARTICLES_FX_EXHAUST_FLAMES')):
-            _collect_exhaust_flame_section(sec, shift, exhaust_flames)
+            _collect_exhaust_flame_section(sec, place, exhaust_flames)
             continue
         if up.startswith(('PARTICLES_FX_EXHAUST', 'PARTICLES_FX_BRAKES', 'PARTICLES_FX_ENGINE')):
-            _collect_particle_section(sec, shift, particles)
+            _collect_particle_section(sec, place, particles)
             continue
 
         # ---- Odometers ----
         if up in ('ODOMETER_MAIN', 'ODOMETER_TRIP'):
-            _collect_odometer_section(sec, nodes, materials, shift, to_steer, odometers)
+            _collect_odometer_section(sec, nodes, materials, place, to_steer, odometers)
             continue
 
         # ---- Dashboard Indicators & Car Instruments ----
@@ -2533,7 +2554,7 @@ def _collect_emissive_section(sec: ExtSection, sec_i: int, nodes: list[dict[str,
     out.append(entry)
 
 
-def _collect_light_section(sec: ExtSection, sec_i: int, shift: np.ndarray, out: list[dict[str, Any]]) -> None:
+def _collect_light_section(sec: ExtSection, sec_i: int, shift: np.ndarray, place: np.ndarray, out: list[dict[str, Any]]) -> None:
     up = sec.upper
     if up.startswith('LIGHT_POLLUTION'):
         return
@@ -2600,7 +2621,8 @@ def _collect_light_section(sec: ExtSection, sec_i: int, shift: np.ndarray, out: 
         'id': f'{sec.name.lower()}_{sec_i}',
         'kind': kind,
         'source': src,
-        'position': _pos_to_glb(pos_raw, shift),
+        # A light without a place gets ours, over the road under the model
+        'position': _pos_to_glb(pos_raw, place if sec.get('POSITION') else shift),
         'color': color,
         'intensity': round(intensity, 3),
         'rangeM': round(max(0.2, range_m), 3),
@@ -3392,6 +3414,14 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
         by_name.setdefault(nd['name'], []).append(i)
         if PHYSICS_NODES.match(nd['name']) or nd.get('parent') in placed:
             placed.add(i)
+    # What the wheels hang from is the whole car: a clip that lists it a little off and leaves it there (the Mazda MX-5
+    # NE GT4's rear wing, 2 cm) doesn't move it
+    whole: set[int] = set()
+    for i in placed:
+        cur = nodes[i].get('parent')
+        while cur is not None:
+            whole.add(cur)
+            cur = nodes[cur].get('parent')
 
     for cname, path in clip_paths.items():
         try:
@@ -3414,6 +3444,8 @@ def plan_ksanim_clips(clip_paths: dict[str, str], nodes: list[dict[str, Any]]) -
             rest = mats[0] if local is None else local
             if all(float(np.abs(np.asarray(m) - rest).max()) <= 1e-4 for m in mats):
                 still[tname] = mats
+                continue
+            if chosen in whole and all(float(np.abs(np.asarray(m) - np.asarray(mats[0])).max()) <= 1e-4 for m in mats):
                 continue
             animated_node_indices.add(chosen)
             matched_tracks[tname] = mats

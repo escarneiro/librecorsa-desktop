@@ -39,10 +39,12 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 roadRain;
     // Where `carSurroundings` were seen from, and 1 if there are any
     vec4 roadAround;
-    // The lamps that the wet road mirrors, and the beams that light it: how many there are of each in roadLamps.xy
+    // The lamps that the wet road mirrors, and the beams that light it: how many there are of each in roadLamps.xy. How
+    // many of the other cars' beams there are in z, and in w 1 if they have a dipped beam's shape
     vec4 roadLamps;
     WetLamp wetLamps[8];
     WetBeam wetBeams[4];
+    WetBeam othersBeams[8];
     // x: how dirty the car is, y: how wet, and z: how fast (SHEET_SPEED), each 0 to 1; w: 1 if a car's surfaces have their
     // detail (CarFinish)
     vec4 carGrime;
@@ -85,18 +87,21 @@ struct Material {
     // The average colour of a ground's closer picture, which lies in the emissive one's place, and how wide it is; 0 for
     // none
     vec4 closer;
-    // A car's (CarFinish): nothing, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
+    // A car's (CarFinish), and 1 for leaves on cards that thin out edge-on: that, its lacquer's bumps, 1 if it is brushed, and 1 for a body, 2 for one that gets
     // dirty, 3 for glass
     vec4 finish;
     // The nap's colour, and 1 if it has one
     vec4 nap;
-    // How much of what is around it reflects; whether the picture says how rough and how metallic it is, 0 or 1
+    // How much of what is around it reflects; whether the picture says how rough and how metallic it is, 0 or 1; and what
+    // each halving of its picture adds to a leaf's alpha, in a circuit's scenery
     vec4 shows;
     // Where three of its pictures lie: rows of (across, up) for each, then what is added: `plus` for the first two
     vec4 metalRoughAt;
     vec4 specularAt;
     vec4 coatAt;
     vec4 plus;
+    // Its bumps' rows, whose place is moved by coatPlus.zw
+    vec4 bumpAt;
     vec4 coatPlus;
     // Beside the road (WetKind): its colour once soaked against dry, 0 for what stays dry; its roughness then; and 2 for
     // grass and soil, 1 for what may be, by its colour
@@ -108,7 +113,43 @@ layout(set = 0, binding = 1, std430) readonly buffer Materials {
 
 const uint kNoBones = 0xFFFFFFFFu;
 const uint kNoTyre = 0xFFFFFFFFu;
-#ifndef FIELD
+#ifdef COPIES
+// For a circuit's scenery (scenery_view.cpp), whose copies stand still. The shader says before this which of `seen` it is
+// at, THIS_COPY.
+layout(push_constant) uniform Part {
+    // Where the scene is seen from, and what a distance from there is multiplied by to compare it with a range
+    vec4 view;
+    uint material;
+    uint cascade;
+    int toColours;
+};
+struct Copy {
+    // From the mesh to the world, row by row
+    vec4 rows[3];
+    vec4 colour;
+};
+layout(set = 2, binding = 0, std430) readonly buffer CopiesOfAll { Copy copies[]; };
+// From where to where a copy comes in, and goes (m)
+layout(set = 2, binding = 1, std430) readonly buffer Ranges { vec4 ranges[]; };
+// The copies in a picture, by instance, and which range each has
+layout(set = 2, binding = 2, std430) readonly buffer SeenCopies { uvec2 seen[]; };
+
+mat4 placeOfPart() {
+    Copy c = copies[seen[THIS_COPY].x];
+    return transpose(mat4(c.rows[0], c.rows[1], c.rows[2], vec4(0.0, 0.0, 0.0, 1.0)));
+}
+uint tyreOfPart() { return kNoTyre; }
+TyreShape shapeOfTyre() { return tyres[0]; }
+vec4 lookOfTyre() { return vec4(0.0); }
+vec4 fitOfTyre() { return vec4(0.0); }
+float shareOfPart() { return 1.0; }
+uint glowsOfPart() { return 0; }
+vec3 glowOfPart() { return vec3(0.0); }
+vec4 grimeOfCar() { return vec4(0.0); }
+vec4 groundUnderCar() { return vec4(0.0); }
+float ghostOfCar() { return 0.0; }
+bool keptDry(vec3 place) { return false; }
+#elif !defined(FIELD)
 layout(push_constant) uniform Part {
     mat4 world;
     uint material;
@@ -126,6 +167,10 @@ layout(push_constant) uniform Part {
     float share;
     // Which of `tyres` it is, or kNoTyre
     uint tyre;
+#ifdef COLOURS
+    // From a vertex's number to its place in `colours`, or NO_COLOURS
+    int toColours;
+#endif
 };
 
 mat4 placeOfPart() { return world; }
@@ -154,6 +199,9 @@ layout(push_constant) uniform Part {
     uint firstBone;
     int toSkinned;
     uint cascade;
+#ifdef COLOURS
+    int toColours;
+#endif
 };
 struct OtherCar {
     // As carGrime and carGround

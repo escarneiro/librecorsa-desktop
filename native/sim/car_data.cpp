@@ -55,4 +55,15 @@ AeroMap::Reading AeroMap::at(double frontHeight, double rearHeight) const {
     return {.lift = read(liftFactor), .drag = read(dragFactor), .balance = read(balance)};
 }
 
+double HybridData::Dial::nearest(double value) const {
+    double best = value;
+    double away = std::numeric_limits<double>::infinity();
+    for (const double step : steps)
+        if (std::abs(step - value) < away) {
+            away = std::abs(step - value);
+            best = step;
+        }
+    return best;
+}
+
 } // namespace lcd

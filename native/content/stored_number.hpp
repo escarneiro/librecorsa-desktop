@@ -2,6 +2,7 @@
 
 #include "core/jsmath.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -17,6 +18,11 @@ inline double storedValue(float value, std::uint32_t type, bool normalized) {
     const double scale = type == 5120 ? 127.0 : type == 5121 ? 255.0 : type == 5122 ? 32767.0 : 65535.0;
     const double whole = std::round(static_cast<double>(value) * scale) + 0.0; // as stored: no -0
     return signedType ? js::max(whole / scale, -1.0) : whole / scale;
+}
+
+/// A share of 1 in 16 bits (VertexColour); what lies outside is brought in
+inline std::uint16_t storedShare(double value) {
+    return static_cast<std::uint16_t>(std::lround(std::clamp(value, 0.0, 1.0) * 65535.0));
 }
 
 /// A number written into stored values as Three.js writes it (`setXYZ`): rounded to a whole number when the file keeps

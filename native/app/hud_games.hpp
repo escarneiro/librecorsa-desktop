@@ -92,6 +92,8 @@ public:
     /// What the pit limiter's key is called, or empty
     void setLimiterKey(const std::string& name) { limiterKey_ = name; }
     /// The lap's guide for braking where the car is, from the last frame
+    /// Each car's connection in steps by its number, 0 while it is measured, -1 where there is none
+    void setConnections(std::vector<int> steps) { connections_ = std::move(steps); }
     void setCorner(const hud::CornerCall& corner) { corner_ = corner; }
     /// One of them needs it
     bool wantsCorner() const { return layout_ == Layout::Gt || layout_ == Layout::Formula; }
@@ -217,6 +219,7 @@ private:
 
     QVariantMap blind_;
     QVariantList order_;
+    std::vector<int> connections_;
     QVariantMap timing_;
     QVariantMap overtake_;
     QVariantMap countdown_;

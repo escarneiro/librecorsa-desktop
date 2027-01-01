@@ -198,6 +198,9 @@ DrivingControls::Frame DrivingControls::frame(const HeldKeys& held, const KeyPre
     input.shiftUp = pressed.shiftUp || has(buttons.actions.pressed, PadAction::ShiftUp);
     input.shiftDown = pressed.shiftDown || has(buttons.actions.pressed, PadAction::ShiftDown);
     input.neutral = pressed.neutral || has(buttons.actions.pressed, PadAction::Neutral);
+    input.flaps = pressed.flaps || has(buttons.actions.pressed, PadAction::Aero);
+    input.overtake = pressed.overtake || has(buttons.actions.pressed, PadAction::Overtake);
+    input.push = held.boost || has(buttons.actions.held, PadAction::Boost);
 
     // The keys take the car back as they go down; a gamepad or wheel once its pedals or the stick move far
     // enough. Not the rim, which the wheel's force feedback turns by itself.

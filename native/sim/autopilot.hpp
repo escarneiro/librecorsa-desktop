@@ -36,6 +36,8 @@ public:
                       double sideways, bool offTrack);
 
     const OwnLine& line() const { return line_; }
+    /// What it last asked for, before the aids
+    double throttle() const { return throttle_; }
     /// None for a car without measured limits
     const std::optional<CornerLearning>& learning() const { return learning_; }
 

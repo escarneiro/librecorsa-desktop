@@ -27,7 +27,7 @@ for (let i = 0; i < FRAMES; i++) {
   const [forward, side, up] = [Math.sin(t * 3), 1.5 * Math.sin(t * 1.3), 1 + 0.8 * Math.sin(t * 9)];
   const out = camera.update(dt, {
     carPos: position, carQuaternion: turn, carVelocity: velocity, longitudinalG: forward, lateralG: side, verticalG: up,
-    wheelbaseM: 3.0988, cgHeightM: 0.562109, rideHeightOffsetM: 0, kerbShakeM: 0, manualOverrideActive: false,
+    wheelbaseM: 3.0988, cgHeightM: 0.562109, rideHeightOffsetM: 0, kerbShakeM: 0, manualOverrideActive: i >= 100 && i < 260,
   });
   const v = (a: THREE.Vector3) => list(a.x, a.y, a.z);
   lines.push(`    {${dt}, ${v(position)}, ${list(turn.x, turn.y, turn.z, turn.w)}, ${v(velocity)}, ${list(forward, side, up)},`);

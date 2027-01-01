@@ -54,6 +54,17 @@ Replay recorded(DriveThread& drive) {
     return out;
 }
 
+/// Paused there, or it would have driven on before anybody looks
+bool wentBack(DriveThread& drive, double time) {
+    drive.setPaused(true);
+    drive.flashback(time);
+    for (int i = 0; i < 100; i++)
+        // (a moment at that very time stays, whatever its last digit)
+        if (recorded(drive).end() <= time + 1e-6)
+            return true;
+    return false;
+}
+
 double nearest(double value) {
     return static_cast<double>(static_cast<float>(value));
 }
@@ -166,6 +177,197 @@ TEST_CASE("replay: a race is recorded from its grid to the player's flag, with w
         CHECK(moment.value > 20'000.0);
     }
     CHECK(bests > 0);
+}
+
+TEST_CASE("flashback: the drive goes on from a moment of its replay, as broken as it was then") {
+    DriveThread drive(scirocco(), testPad(), 20.0);
+    drive.ask([](DrivenCar& car) { car.autopilotDrives = true; });
+    const auto drivenFor = [&](std::uint64_t steps) {
+        return until(drive, [&] { return drive.state().steps >= steps; });
+    };
+    REQUIRE(drivenFor(3000));
+    drive.askCrew([](PitCrew& crew) {
+        crew.damage().level = DamageLevel::Full;
+        crew.damage().hit({.left = 0.0, .forward = 2.7, .speed = 14.0, .wall = true});
+    });
+    REQUIRE(drivenFor(6000));
+    REQUIRE(drive.state().damage);
+    const DamageReading broken = *drive.state().damage;
+    const Replay before = recorded(drive);
+    REQUIRE(before.end() > 11.0);
+    CHECK(drive.state().times.counts);
+    const auto goesBack = [&](double time) {
+        REQUIRE(wentBack(drive, time));
+        CHECK(recorded(drive).end() > time - 0.06);
+        const DriveState now = drive.state();
+        const ReplayCar then = before.at(time)[0];
+        CHECK(length(now.place.position - then.position) < 0.5);
+        CHECK(now.place.forwards * 3.6 == doctest::Approx(then.speedKmh).epsilon(0.02));
+        CHECK(!now.times.counts);
+        CHECK(!now.autopilot);
+        return now;
+    };
+    // After the hit, then before it
+    const auto late = goesBack(9.0);
+    REQUIRE(late.damage);
+    CHECK(*late.damage == broken);
+    CHECK(!goesBack(3.0).damage);
+    // It is recorded on from there
+    const std::uint64_t steps = drive.state().steps;
+    drive.setPaused(false);
+    REQUIRE(drivenFor(steps + 1000));
+    const Replay after = recorded(drive);
+    CHECK(after.end() ==
+          doctest::Approx(3.0 + static_cast<double>(drive.state().steps - steps) * 0.002).epsilon(0.03));
+    for (std::size_t i = 1; i < after.size(); i++)
+        CHECK(after.timeAt(i) - after.timeAt(i - 1) == doctest::Approx(0.05).epsilon(0.05));
+}
+
+TEST_CASE("flashback: back over the line it is the lap before, and neither that one nor the next counts") {
+    DriveThread drive(scirocco(), testPad(), 40.0);
+    drive.ask([](DrivenCar& car) { car.toFlyingStart(); });
+    REQUIRE(until(drive, [&] { return drive.state().times.outLap; }));
+    const auto autopilotFor = [&](const std::function<bool()>& reached) {
+        // A flashback gives the car to the player
+        return until(drive, [&] {
+            drive.ask([](DrivenCar& car) { car.autopilotDrives = true; });
+            return reached();
+        });
+    };
+    REQUIRE(autopilotFor([&] { return !drive.state().times.outLap; }));
+    const int first = drive.state().times.lap;
+    // (the replay finds a lap half a second into it)
+    REQUIRE(autopilotFor(
+        [&] { return drive.state().times.lap == first + 1 && drive.state().times.now > 1000.0; }));
+    const std::vector<Replay::Lap> laps = recorded(drive).laps();
+    REQUIRE(laps.size() == 2);
+    const auto goBack = [&](double time) {
+        REQUIRE(wentBack(drive, time));
+        return drive.state().times;
+    };
+    const LapTimes before = goBack(laps[1].time - 3.0);
+    CHECK(before.lap == first);
+    CHECK(!before.outLap);
+    CHECK(!before.counts);
+    // Rolling once more over the line, and that lap is lost too: the autopilot isn't judged
+    drive.setPaused(false);
+    REQUIRE(until(drive, [&] { return drive.state().times.lap == first + 1; }));
+    REQUIRE(until(drive, [&] { return drive.state().times.now > 100.0; }));
+    CHECK(!drive.state().times.counts);
+    // Before the first lap it is the way to the line again
+    const LapTimes out = goBack(laps[0].time - 2.0);
+    CHECK(out.outLap);
+    CHECK(out.lap == first);
+}
+
+TEST_CASE("flashback: the other cars in practice go back too") {
+    const Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 3, .skill = 70.0};
+    DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, rivals);
+    drive.startOthers(3, DamageLevel::Off);
+    REQUIRE(until(drive, [&] { return drive.state().steps >= 5000; }));
+    const Replay before = recorded(drive);
+    REQUIRE(wentBack(drive, 4.0));
+    const std::vector<ReplayCar> then = before.at(4.0);
+    const auto others = drive.others();
+    REQUIRE(others.size() == 3);
+    for (std::size_t i = 0; i < others.size(); i++) {
+        REQUIRE(others[i]);
+        const auto was = std::ranges::find(then, static_cast<int>(i) + 1, &ReplayCar::id);
+        const auto later = before.at(before.end());
+        const auto went = std::ranges::find(later, static_cast<int>(i) + 1, &ReplayCar::id);
+        CHECK(length(others[i]->state->place.position - was->position) < 1.0);
+        CHECK(length(went->position - was->position) > 20.0);
+    }
+}
+
+TEST_CASE("flashback: the pit crew forgets a tow, and a wreck is whole again") {
+    DrivenCar car(scirocco(), testPad());
+    PitCrew crew(car, [] { return 0.5; });
+    crew.damage().level = DamageLevel::Full;
+    const auto drive = [&](double seconds, const PlayerInput& input = {}) {
+        for (int i = 0; i < static_cast<int>(seconds / kVehicleStep); i++)
+            crew.drive(kVehicleStep, input);
+    };
+    drive(0.5);
+    crew.damage().hit({.left = 0.0, .forward = 2.7, .speed = 60.0});
+    drive(8.0);
+    REQUIRE(crew.damaged());
+    REQUIRE(crew.wrecked());
+    CHECK(car.vehicle().damage.drag > 1.0);
+    crew.goBack({});
+    CHECK(!crew.damaged());
+    CHECK(!crew.wrecked());
+    CHECK(car.vehicle().damage.drag == 1.0);
+    CHECK(car.vehicle().damage.grip == std::array{1.0, 1.0, 1.0, 1.0});
+
+    // On its way to be towed: beside the road, and it stands
+    car.toPlace(car.place().s, 0.0, testPad().sampleAt(car.place().s).width / 2.0 + 8.0, true);
+    drive(20.0);
+    REQUIRE(crew.recovery());
+    crew.askTow();
+    drive(0.1);
+    REQUIRE(crew.stops().holdsCar());
+    crew.goBack({});
+    CHECK(!crew.stops().holdsCar());
+    CHECK(!crew.recovery());
+    CHECK(crew.towHold() == 0.0);
+    drive(0.5);
+    CHECK(!crew.stops().holdsCar());
+    CHECK(!crew.recovery());
+}
+
+TEST_CASE("flashback: a race goes back whole once it is on, and not before") {
+    const Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 3, .skill = 90.0};
+    DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, rivals);
+    RaceSetup setup;
+    setup.laps = 2;
+    setup.opponents = 3;
+    setup.damage = DamageLevel::Full;
+    drive.startRace(5, setup);
+    drive.ask([](DrivenCar& car) { car.autopilotDrives = true; });
+    REQUIRE(until(drive, [&] { return drive.state().race && drive.state().race->lights > 1; }));
+    const double waited = recorded(drive).end();
+    drive.flashback(0.1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    CHECK(recorded(drive).end() >= waited);
+    drive.setPaused(false);
+    REQUIRE(until(drive, [&] { return drive.state().race->now > 9.0; }));
+    CHECK(!drive.state().damage);
+    drive.askCrew([](PitCrew& crew) { crew.damage().hit({.left = 0.0, .forward = 2.7, .speed = 14.0}); });
+    REQUIRE(until(drive, [&] { return drive.state().race->now > 12.0; }));
+    CHECK(drive.state().damage);
+    // Held, or the race runs on between the two readings
+    drive.setPaused(true);
+    const Replay before = recorded(drive);
+    const double raced = drive.state().race->now;
+    const double time = before.end() - 6.0;
+    REQUIRE(wentBack(drive, time));
+    CHECK(drive.state().race->now == doctest::Approx(raced - 6.0).epsilon(0.02));
+    CHECK(!drive.state().damage);
+    const std::vector<ReplayCar> then = before.at(time);
+    const auto others = drive.others();
+    REQUIRE(others.size() == 3);
+    REQUIRE(then.size() == 4);
+    for (std::size_t i = 0; i < others.size(); i++) {
+        CAPTURE(i);
+        REQUIRE(others[i]);
+        const auto was = std::ranges::find(then, static_cast<int>(i) + 1, &ReplayCar::id);
+        CHECK(length(others[i]->state->place.position - was->position) < 1.0);
+    }
+}
+
+TEST_CASE("flashback: a qualifying is not gone back in") {
+    const Traffic::Wish rivals{.kinds = {scirocco()}, .cars = 3, .skill = 90.0};
+    DriveThread drive(scirocco(), testPad(), 20.0, nullptr, nullptr, rivals);
+    RaceSetup setup;
+    setup.opponents = 3;
+    drive.startQualifying(600.0, 5, setup);
+    REQUIRE(until(drive, [&] { return drive.state().qualifying && drive.state().qualifying->left < 595.0; }));
+    const double driven = recorded(drive).end();
+    drive.flashback(1.0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(40));
+    CHECK(driven > 3.0);
+    CHECK(recorded(drive).end() >= driven);
 }
 
 TEST_CASE("replay: the player's touch of another car is a moment of it") {

@@ -36,6 +36,15 @@ vec3 reflected(vec3 n, vec3 toEye, float roughness) {
     return textureLod(surroundings, direction, last * roughness * (2.0 - roughness)).rgb;
 }
 
+/// The same in a door mirror's glass: squeezed towards the horizon behind the car and above it, or from above the glass
+/// would show the dark ground alone (the web's MIRROR_GLASS_PATCH)
+vec3 liftedReflection(vec3 n, vec3 toEye, float roughness) {
+    vec3 direction = reflect(-toEye, n);
+    direction = normalize(vec3(direction.x, direction.y * 0.2 + 0.12, direction.z));
+    float last = float(textureQueryLevels(surroundings) - 1);
+    return textureLod(surroundings, direction, last * roughness * (2.0 - roughness)).rgb;
+}
+
 struct Scattered {
     vec3 once;
     vec3 more; // Light that met the surface several times

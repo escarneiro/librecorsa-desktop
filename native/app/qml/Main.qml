@@ -5,6 +5,9 @@ import "settings" as Settings
 import "garage" as Garage
 import "conditions" as Conditions
 import "race" as Race
+import "show" as Show
+import "career" as Career
+import "online" as Online
 
 // Laid over the 3D scene: the title screen, the HUD while driving, the pause menu, and with --dev the test panel
 // (the scene's own controls, the devices, the sound and force tests) in place of the title screen. Where nothing here
@@ -31,17 +34,19 @@ Item {
     }
     readonly property var actionWords: ({
         throttle: "throttle", brake: "brake", steerLeft: "left", steerRight: "right", shiftUp: "gear up", shiftDown: "gear down",
-        neutral: "neutral", handbrake: "handbrake", camera: "view", restart: "grid start", autopilot: "autopilot", hud: "HUD",
+        neutral: "neutral", handbrake: "handbrake", camera: "view", freeCamera: "free camera", tvCamera: "trackside TV", restart: "grid start", autopilot: "autopilot", hud: "HUD",
         racingLine: "racing line", headlights: "headlights"
     })
     /// A page lies over the drive
-    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible
+    readonly property bool pageOpen: settingsScreen.visible || garageScreen.visible || conditionsScreen.visible || telemetryScreen.visible || raceSettingsScreen.visible || careerScreen.visible || multiplayerScreen.visible
     /// No settings were kept yet
     property bool firstRun: false
 
     // The HUD while a car is driven, under the panel
     Hud {
         id: hud
+
+        freeKey: (root.scene.bindings.keys["freeCamera"] ?? [])[0] ?? ""
 
         objectName: "hud"
 
@@ -70,8 +75,8 @@ Item {
         startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         // The editor opens on all of it
-        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
-                                                       && !raceBoard.podiumShown && !raceBoard.resultsShown))
+        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.watching
+                                                       && !root.scene.preRaceShow.playing && !raceBoard.podiumShown && !raceBoard.resultsShown))
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
         opacity: root.pageOpen ? 0 : 1
@@ -98,8 +103,10 @@ Item {
         // Looked at as the result opens
         replays: resultsShown && root.scene.hasReplay()
         onMenuAsked: root.scene.toTitle()
+        career: root.scene.careerRound
+        canRestart: root.scene.canRestart
         onPauseAsked: root.scene.paused = true
-        visible: root.scene.racing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
+        visible: root.scene.racing && !root.scene.preRaceShow.playing && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
                  && (!root.scene.paused || (hudEditor.visible && root.scene.race.phase === "lights"))
     }
 
@@ -147,13 +154,34 @@ Item {
         }
     }
 
+    // Before a career's round
+    Loader {
+        objectName: "preRaceShow"
+        anchors.fill: parent
+        active: root.scene.preRaceShow.playing && !root.scene.forPictures
+        visible: !root.scene.paused && !root.pageOpen
+        sourceComponent: Show.PreRaceShow {
+            show: root.scene.preRaceShow
+        }
+    }
+
+    // Under the notices of a drive alone
+    CalibrationChip {
+        objectName: "calibrationChip"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(20, hud.topTaken + 10, hud.mirrorEnd + 10, hud.layoutEnd + 10)
+        transformOrigin: Item.Top
+        scale: hud.fit
+        calibration: root.scene.live && hud.visible && !root.pageOpen && !root.scene.paused ? root.scene.calibration : ({})
+    }
+
     // Without the HUD the car that can't go on still says so
     RecoveryPrompt {
         objectName: "recoveryAlone"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 20
-        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.paused
-                    && !raceBoard.podiumShown
+        recovery: root.scene.live && !root.scene.watching && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.paused
+                    && !raceBoard.podiumShown && !root.scene.preRaceShow.playing
                   ? root.scene.hud.recovery : ({})
         bindings: root.scene.bindings
         onTowAsked: root.scene.askTow()
@@ -198,9 +226,11 @@ Item {
         content: root.content
         firstRun: root.firstRun
         visible: root.scene.title && !root.scene.forPictures
-        opacity: settingsScreen.visible || telemetryScreen.visible ? 0 : 1
+        opacity: settingsScreen.visible || telemetryScreen.visible || careerScreen.visible ? 0 : 1
         onSettingsAsked: settingsScreen.open()
         onTelemetryAsked: telemetryScreen.openLaps()
+        onCareerAsked: careerScreen.open()
+        onProfileAsked: settingsScreen.open("profile")
     }
 
     Rectangle {
@@ -449,6 +479,13 @@ Item {
         opacity: root.pageOpen ? 0 : 1
     }
 
+    Online.WatchHud {
+        objectName: "watchHud"
+        anchors.fill: parent
+        scene: root.scene
+        visible: root.scene.watching && root.scene.hudShown && !root.scene.paused && !root.scene.replaying && !root.scene.forPictures
+        opacity: root.pageOpen ? 0 : 1
+    }
     ReplayBar {
         id: replayBar
 
@@ -458,6 +495,7 @@ Item {
         model: root.scene.replay
         settings: root.scene.settingValues
         exitKey: (root.scene.bindings.keys["replay"] ?? [])[0] ?? ""
+        freeKey: (root.scene.bindings.keys["freeCamera"] ?? [])[0] ?? ""
         visible: root.scene.replaying && !root.scene.paused && !root.scene.forPictures
         opacity: root.pageOpen ? 0 : 1
     }
@@ -505,6 +543,30 @@ Item {
         circuit: (root.content.circuit || {}).name || ""
     }
 
+    Career.CareerScreen {
+        id: careerScreen
+
+        objectName: "careerScreen"
+        careers: root.scene.careers
+        onWentBack: titleScreen.forceActiveFocus()
+    }
+    // A round to settle, or one just raced; the program may have started with it
+    Connections {
+        target: root.scene.careers
+
+        function onScreenAsked() {
+            Qt.callLater(() => careerScreen.open());
+        }
+        function onOutAsked() {
+            careerScreen.close();
+        }
+        function onDriven() {
+            careerScreen.close();
+        }
+    }
+    Component.onCompleted: if (root.scene.careers.waiting)
+        Qt.callLater(() => careerScreen.open())
+
     Race.RaceSettingsScreen {
         id: raceSettingsScreen
 
@@ -512,6 +574,14 @@ Item {
         scene: root.scene
         lapMetres: (root.content.circuit || {}).lengthM || 0
         onRestartAsked: restartCard.open()
+    }
+
+    Online.MultiplayerScreen {
+        id: multiplayerScreen
+
+        objectName: "multiplayerScreen"
+        scene: root.scene
+        onProfileAsked: settingsScreen.open("profile")
     }
 
     // Over the title screen, the pause menu or the Garage
@@ -546,9 +616,14 @@ Item {
         id: quitCard
 
         objectName: "quitCard"
-        title: "Quit to the main menu?"
-        text: "Ends the current session."
-        confirmLabel: "Quit to menu"
+        readonly property var round: root.scene.careerRound
+
+        title: round.driven ? "Back to your career?" : "Quit to the main menu?"
+        // A round without its result has to be settled there
+        text: round.left === undefined ? "Ends the current session."
+            : root.scene.race.phase === "finished" ? "The race counts as it stands."
+            : "The round isn't finished: it takes a mulligan to race it again, or it counts as a retirement."
+        confirmLabel: round.driven ? "Back to career" : "Quit to menu"
         cancelLabel: "Keep driving"
         icon: "leave"
         onConfirmed: root.scene.toTitle()
@@ -561,6 +636,7 @@ Item {
         title: "Restart the race?"
         text: root.scene.raceChanges ? "The race starts again from the grid with your changes, and the laps so far are lost."
                                      : "The race starts again from the grid, and the laps so far are lost."
+                                       + (root.scene.careerRound.left !== undefined ? " Uses a mulligan: " + root.scene.careerRound.left + " left." : "")
         confirmLabel: root.scene.raceChanges ? "Apply & restart race" : "Restart race"
         cancelLabel: "Keep driving"
         icon: "restart"
@@ -568,6 +644,30 @@ Item {
             if (raceSettingsScreen.visible)
                 raceSettingsScreen.close();
             root.scene.restartRace();
+        }
+    }
+    // Why the player is out of a room, until they have read it
+    Ui.ConfirmDialog {
+        id: leftCard
+
+        objectName: "roomLeftCard"
+        tone: "info"
+        icon: "warning"
+        title: root.scene.room.left.title ?? ""
+        text: (root.scene.room.left.body ?? "") + "\n\n" + (root.scene.room.left.todo ?? "")
+        confirmLabel: "OK"
+        cancelLabel: ""
+        onConfirmed: root.scene.room.dismissLeft()
+        onCancelled: root.scene.room.dismissLeft()
+    }
+    Connections {
+        target: root.scene.room
+        function onLeftChanged() {
+            // Read before it was up: nothing to tell any more
+            Qt.callLater(() => {
+                if (root.scene.room.left.title !== undefined)
+                    leftCard.open();
+            });
         }
     }
     // The race's result works its buttons, and leaves the other keys to the drive
@@ -580,7 +680,7 @@ Item {
     Binding {
         target: root.scene
         property: "settingsOpen"
-        value: root.pageOpen || hudEditor.visible || quitCard.visible || restartCard.visible
+        value: root.pageOpen || hudEditor.visible || quitCard.visible || restartCard.visible || leftCard.visible
     }
     Connections {
         target: root.scene
@@ -602,6 +702,9 @@ Item {
         function onRaceSettingsAsked() {
             Qt.callLater(() => raceSettingsScreen.open());
         }
+        function onMultiplayerAsked() {
+            Qt.callLater(() => multiplayerScreen.open());
+        }
         function onRestartAsked() {
             Qt.callLater(() => restartCard.open());
         }
@@ -614,6 +717,28 @@ Item {
         id: toasts
 
         anchors.fill: parent
+    }
+    // A new piece of music, over the menus and the pages: driving, the HUD says it. The career has its own quiet
+    Item {
+        id: musicToast
+
+        objectName: "musicToast"
+        readonly property QtObject music: root.scene.music
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 76
+        width: plate.implicitWidth
+        height: plate.implicitHeight
+        visible: music.announced && !careerScreen.visible && (!root.scene.live || root.scene.replaying || root.pageOpen)
+
+        Ui.Toast {
+            id: plate
+
+            anchors.fill: parent
+            icon: "music"
+            text: musicToast.music.composer === "" ? musicToast.music.title : `${musicToast.music.title} · ${musicToast.music.composer}`
+        }
     }
     // The car browser was left on another car
     Connections {

@@ -162,6 +162,26 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
       inertia_{car_.chassis.pitchInertia, car_.chassis.yawInertia, car_.chassis.rollInertia} {
     if (car_.engine.torqueForGear)
         torqueForGear_.emplace(*car_.engine.torqueForGear);
+    if (car_.engine.powerCap)
+        powerCap_.emplace(*car_.engine.powerCap);
+    if (car_.engine.powerCapForSpeed)
+        powerCapForSpeed_.emplace(*car_.engine.powerCapForSpeed);
+    if (const std::optional<HybridData>& hybrid = car_.hybrid)
+        motor_.emplace(Curve(hybrid->drive), Curve(hybrid->charge), Curve(hybrid->forGear));
+    if (motor_ && car_.hybrid->formula) {
+        for (const FormulaEnergy::Mode& mode : car_.hybrid->formula->modes) {
+            motor_->forSpeed.emplace_back(mode.forSpeed);
+            auto& managed = motor_->managed.emplace_back();
+            if (mode.managed)
+                managed.emplace(Curve(mode.managed->driveAbove), Curve(mode.managed->chargeBelow));
+        }
+        if (car_.hybrid->formula->onTurbo)
+            motor_->exhaust.emplace(car_.hybrid->formula->onTurbo->forSpeed);
+    }
+    chargeBattery();
+    for (const CurvePoint& point : car_.engine.power)
+        peakPower_ = js::max(peakPower_, point.y);
+    peakPower_ *= 1000.0;
     if (car_.fourWheelDrive && car_.fourWheelDrive->mostByGear)
         couplingByGear_.emplace(*car_.fourWheelDrive->mostByGear);
     const auto maybeCurve = [](const std::optional<CurvePoints>& points) {
@@ -197,6 +217,10 @@ void Vehicle::setFuel(double mass) {
     fuel_ = fuel;
     mass_ = body.mass + fuel;
     inertia_ = Vector3{body.pitchInertia, body.yawInertia, body.rollInertia} * (mass_ / body.mass);
+}
+
+void Vehicle::chargeBattery() {
+    state_.drive.battery = car_.hybrid ? car_.hybrid->capacity : 0.0;
 }
 
 void Vehicle::fitTyres(std::size_t compound) {
@@ -327,7 +351,22 @@ void Vehicle::clearMovement() {
     state_.bodyTwist = 0.0;
     state_.bodyTwistSpeed = 0.0;
     state_.push = {};
-    state_.drive = Drivetrain{};
+    const Drivetrain before = std::exchange(state_.drive, Drivetrain{});
+    if (std::isfinite(before.coolant))
+        state_.drive.coolant = before.coolant;
+    if (std::isfinite(before.battery))
+        state_.drive.battery = before.battery;
+    else
+        chargeBattery();
+    if (std::isfinite(before.motorShare))
+        state_.drive.motorShare = before.motorShare;
+    if (std::isfinite(before.lapDriven + before.lapCharged)) {
+        state_.drive.lapDriven = before.lapDriven;
+        state_.drive.lapCharged = before.lapCharged;
+    }
+    // What it last heard of them stands until the next step, as in the web version
+    state_.flaps = Flaps{.available = state_.flaps.available};
+    state_.lapPlace = std::numeric_limits<double>::quiet_NaN();
     state_.drive.engineSpeed = car_.engine.idle * kFromRpm;
     state_.drive.moreBoosts.resize(car_.engine.moreTurbos.size());
     state_.air = AirForces{};
@@ -349,6 +388,10 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     state_.orientation = fromAngles(pitch - road.grade, heading, road.bank);
     state_.position = {where.x, height + car_.chassis.gravityHeight + setup.rideHeight, where.z};
     clearMovement();
+    state_.drive.paceBefore = speed * 3.6;
+    state_.drive.startsOff =
+        speed <= 0.1 && car_.hybrid && car_.hybrid->formula && car_.hybrid->formula->startsAt > 0.0;
+    fromLine_ = false;
     resetControls();
     if (!keepTyres || !tyresAreSane())
         resetTyres();
@@ -504,6 +547,7 @@ void Vehicle::step(const DriverInput& given) {
     const double asked = -input.steer * lock();
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;
     lastAsked_ = asked;
+    followLap(input);
     shift(input);
     runControls(input);
     state_.walls.inStep = false;
@@ -529,6 +573,7 @@ void Vehicle::step(const DriverInput& given) {
     engineWork_ = 0.0;
     shaftWork_ = 0.0;
     parts_ = 0;
+    warmCoolant(kVehicleStep);
     drive.shifting = js::max(0.0, drive.shifting - kVehicleStep);
     drive.own.left = js::max(0.0, drive.own.left - kVehicleStep);
     drive.sinceUp += kVehicleStep;
@@ -543,6 +588,40 @@ void Vehicle::step(const DriverInput& given) {
     else if (count % 4 == 0)
         heat(4.0 * kVehicleStep);
     finishStep(before);
+}
+
+void Vehicle::startLapEnergy(bool atLine) {
+    // Only a whole lap shows what braking gives
+    if (atLine && fromLine_) {
+        lastBraking_ = lapBraking_;
+        knowsBraking_ = true;
+    }
+    fromLine_ = atLine;
+    lapBraking_.fill(0.0);
+    state_.drive.lapDriven = 0.0;
+    state_.drive.lapCharged = 0.0;
+}
+
+void Vehicle::followLap(const DriverInput& input) {
+    const double before = state_.lapPlace;
+    const Vector3& at = state_.position;
+    if (findsLap && std::isfinite(at.x) && std::isfinite(at.z)) {
+        state_.lapPlace = findsLap({at.x, at.z});
+        const bool line = before > 0.9 && state_.lapPlace < 0.1;
+        if (isOf2026() && std::isfinite(before) && std::isfinite(state_.lapPlace)) {
+            bool& fills = state_.drive.fillsAtLine;
+            fills = fills || (energy.runUpFrom && state_.lapPlace * flapRules.lapLength >= *energy.runUpFrom);
+            if (line && fills) {
+                chargeBattery();
+                fills = false;
+            }
+        }
+        if (line)
+            startLapEnergy(true);
+    }
+    if (const std::optional<FlapData>& data = car_.aero.flaps)
+        state_.flaps.move(*data, flapRules, before, state_.lapPlace, static_cast<bool>(findsLap),
+                          input.throttle, input.brake, surroundings.wetness, kVehicleStep);
 }
 
 void Vehicle::finishStep(const Vector3& before) {
@@ -653,7 +732,7 @@ void Vehicle::part(double time, const DriverInput& input, const Looking& looking
 
     drive(time, input, roadTorque);
     pushAir(time);
-    touchFloor(looking.first);
+    touchFloor(time, looking.first);
     move(time);
 }
 
@@ -868,9 +947,13 @@ void Vehicle::twistBody(double time) {
 }
 
 /// The car's floor scraping over the road
-void Vehicle::touchFloor(bool first) {
+void Vehicle::touchFloor(double time, bool first) {
     const AeroData::Plank plank = car_.aero.plank.value_or(
         AeroData::Plank{.height = car_.aero.floorHeight, .front = toFront_, .rear = -toRear_});
+    if (car_.aero.skidBlocks) {
+        touchSkidBlocks(time, first, plank);
+        return;
+    }
     for (std::size_t end = 0; end < 2; end++) {
         const Vector3 point =
             rotated({0.0, plank.height, end == 0 ? plank.front : plank.rear}, state_.orientation) + state_.position;
@@ -898,6 +981,67 @@ void Vehicle::touchFloor(bool first) {
         const double size = length(sliding);
         if (size > 1e-3)
             force += sliding * ((-kFloorFriction * load * js::min(1.0, size / 0.5)) / size);
+        addForce(force, point);
+    }
+}
+
+void Vehicle::touchSkidBlocks(double time, bool first, const AeroData::Plank& plank) {
+    // Of the plank's width (m), and how far in the blocks go on hardening
+    constexpr double kHalfWidth = 0.15;
+    constexpr double kHardens = 0.025;
+    const AeroData::SkidBlocks& data = *car_.aero.skidBlocks;
+    std::array<Vector3, 4> points;
+    std::array<GroundPoint, 4> places;
+    double highest = -std::numeric_limits<double>::infinity();
+    for (std::size_t k = 0; k < points.size(); k++) {
+        points[k] = rotated({k % 2 == 0 ? kHalfWidth : -kHalfWidth, plank.height + 0.001 * state_.skidWear[k],
+                             k < 2 ? plank.front : plank.rear},
+                            state_.orientation) +
+                    state_.position;
+        places[k] = {points[k].x, points[k].z};
+        highest = js::max(highest, points[k].y);
+    }
+    std::array<GroundHit, 4> hits;
+    if (light && !first) {
+        for (std::size_t k = 0; k < hits.size(); k++) {
+            hits[k].height = floorPlanes_[k].at(points[k]);
+            hits[k].normal = floorPlanes_[k].normal;
+        }
+    } else {
+        unsigned found = 0;
+        if (ground_->atOnce())
+            found = ground_->atEach(places, highest + kLookFromFloor, hits, hits.size());
+        else
+            for (std::size_t k = 0; k < hits.size(); k++)
+                if (ground_->at(places[k], points[k].y + kLookFromFloor, hits[k]))
+                    found |= 1u << k;
+        for (std::size_t k = 0; k < hits.size(); k++)
+            floorPlanes_[k] = {.found = ((found >> k) & 1u) != 0,
+                               .place = places[k],
+                               .height = hits[k].height,
+                               .normal = hits[k].normal};
+    }
+    for (std::size_t k = 0; k < points.size(); k++) {
+        const Vector3& point = points[k];
+        const Vector3& normal = hits[k].normal;
+        const double into = hits[k].height - point.y;
+        if (!floorPlanes_[k].found || hits[k].height > point.y + kLookFromFloor || into <= 0.0)
+            continue;
+        const Vector3 speed = cross(state_.turning, point - state_.position) + state_.velocity;
+        const double leaving = dot(speed, normal);
+        const double elastic =
+            0.25 * (data.rate * into +
+                    (data.hardening / data.growth) * (js::exp(data.growth * js::min(into, kHardens)) - 1.0));
+        const double load = js::max(0.0, elastic * normal.y - 0.25 * data.damping * leaving);
+        Vector3 force = normal * load;
+        const Vector3 sliding = speed + normal * -leaving;
+        const double size = length(sliding);
+        if (size > 1e-3) {
+            const double full = js::min(1.0, size / 0.5);
+            force += sliding * ((-data.friction * load * full) / size);
+            state_.skidWear[k] = js::min(data.thickness, state_.skidWear[k] + data.wear * data.friction *
+                                                                                  load * size * time * 1e-6);
+        }
         addForce(force, point);
     }
 }

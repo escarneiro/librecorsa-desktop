@@ -230,6 +230,27 @@ TEST_CASE("a circuit's model is made ready as the web's scene builder makes it")
         CHECK(kind > 5);
 }
 
+TEST_CASE("a circuit's nodes outside its scene aren't drawn") {
+    // CARLA's Town13 leaves its lap's old walls in the file so
+    Model model;
+    model.meshes.emplace_back().parts.emplace_back().vertices.resize(3);
+    for (const char* name : {"Track_Model", "Road", "Track_Collider_Wall_Left"})
+        model.nodes.emplace_back().name = name;
+    model.nodes[0].children = {1};
+    model.nodes[1].parent = 0;
+    for (const std::size_t n : {1U, 2U})
+        model.nodes[n].mesh = 0;
+    for (Node& node : model.nodes)
+        node.local = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    model.roots = {0};
+    model.scenes.push_back({"", "", {0}});
+    model.shownScene = 0;
+    prepareCircuitModel(model, TrackMesh{});
+    CHECK_FALSE(model.nodes[0].hidden);
+    CHECK_FALSE(model.nodes[1].hidden);
+    CHECK(model.nodes[2].hidden);
+}
+
 TEST_CASE("a cable is as thick as its normals say, however many sides it has") {
     const auto cableOf = [](int sides, double radius) {
         Model model;

@@ -77,9 +77,6 @@ Shake airShake(double time, double kmh, bool onKerb, double amount);
 /// @param still the view is at the driver's head: the road's shake only as far as the player asks for it
 Shake onCarShake(const Shake& road, const Shake& air, bool still, double amount);
 
-/// How far a kerb lifts a camera behind the car (m)
-double kerbLift(double time);
-
 /// Where a camera is and how it is turned; `looking` and `up` have length 1 and a right angle between them
 struct CameraPlace {
     Vector3 position;

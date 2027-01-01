@@ -58,7 +58,8 @@ TEST_CASE("slope probe: drawn over the ground") {
     const lcd::TrackData data = lcd::loadTrack(circuit);
     const lcd::Track track(data);
     lcd::Model model = lcd::loadModel(modelOf(circuit, data));
-    lcd::MeshGround ground(lcd::modelGroundLayers(model, true, data.mesh && data.mesh->scanRunoff).value(),
+    lcd::MeshGround ground(lcd::modelGroundLayers(model, true, data.mesh && data.mesh->scanRunoff,
+                                                 data.mesh && data.mesh->ownGround).value(),
                            data.surfaces, true);
     if (!setting("LCD_PROBE_NOFIT") && data.mesh)
         lcd::fitVisualRoad(model, ground, data.mesh->roadMaterials);
@@ -190,7 +191,8 @@ TEST_CASE("slope probe: one stretch") {
     const lcd::TrackData data = lcd::loadTrack(circuit);
     const lcd::Track track(data);
     lcd::Model model = lcd::loadModel(modelOf(circuit, data));
-    lcd::MeshGround fitted(lcd::modelGroundLayers(model, true, data.mesh && data.mesh->scanRunoff).value(),
+    lcd::MeshGround fitted(lcd::modelGroundLayers(model, true, data.mesh && data.mesh->scanRunoff,
+                                                 data.mesh && data.mesh->ownGround).value(),
                            data.surfaces, true);
     lcd::MeshGround raw(lcd::modelGroundLayers(model, false).value(), data.surfaces, false);
     const lcd::TrackSample q = track.sampleAt(std::atof(at));

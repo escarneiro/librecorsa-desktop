@@ -8,6 +8,7 @@ import "ui"
 import "title"
 import "conditions"
 import "race"
+import "online"
 import "hud/layouts.js" as Layouts
 
 // The title screen over the live scene (the web's TitleMenu): the logo and the input in use at the top; bottom left the
@@ -25,7 +26,10 @@ FocusScope {
 
     /// Settings, from the rail: the whole Settings screen over this one, as the web's title menu opens it
     signal telemetryAsked
+    signal careerAsked
     signal settingsAsked
+    /// Settings, on the player's name
+    signal profileAsked
     /// titleContent (title_content.hpp): circuit and car
     property var content: ({})
     /// No settings were kept yet: Drive says it is the quick setup, as the web's first visit does
@@ -51,16 +55,18 @@ FocusScope {
     readonly property var qualityBadges: ({ original: ["Original", "info"], sim: ["Sim grade", "good"], sketchfab: ["Scan", "warn"], mod: ["Mod", "neutral"] })
 
     /// The panels in the rail's order (LB / RB step through them), their headings and widest sheets (the web's)
-    readonly property var panels: ["race", "circuit", "garage", "conditions", "credits", "mods"]
-    readonly property var panelTitles: ({ race: "Race", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", mods: "Mods", car: "Car" })
-    readonly property var panelWidths: ({ race: 1000, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, mods: 1000, car: 1480 })
+    readonly property var panels: ["race", "multiplayer", "circuit", "garage", "conditions", "credits", "mods"]
+    readonly property var panelTitles: ({ race: "Race", multiplayer: "Multiplayer", circuit: "Circuit", garage: "Garage", conditions: "Conditions", credits: "Credits", mods: "Mods", car: "Car" })
+    readonly property var panelWidths: ({ race: 1000, multiplayer: title.scene.room.status.inLobby ? 1160 : 640, circuit: 1480, garage: 1000, conditions: 1000, credits: 1160, mods: 1000, car: 1480 })
     /// The car browser came back to the garage: the cursor goes to Change car
     property bool backToChangeCar: false
+    /// The circuit browser was opened from the room's page, and goes back there
+    property bool backToRoom: false
     readonly property real slimWidth: 240
 
     function railEntry(id, slim) {
         // The car browser is the garage's
-        return ({ race: slim ? slimRace : raceRow, circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
+        return ({ race: slim ? slimRace : raceRow, multiplayer: slim ? slimMultiplayer : multiplayerRow, circuit: slim ? slimCircuit : circuitRow, garage: slim ? slimGarage : garageRow,
                   car: slim ? slimGarage : garageRow,
                   conditions: slim ? slimConditions : conditionsRow, credits: slim ? slimCredits : creditsRow,
                   mods: slim ? slimMods : modsRow })[id];
@@ -77,6 +83,7 @@ FocusScope {
             entry.forceActiveFocus();
     }
     function openPanel(id) {
+        backToRoom = false;
         panel = id;
         focusEntry(id);
     }
@@ -269,6 +276,8 @@ FocusScope {
 
                 objectName: "railRace"
                 width: (parent.width - parent.spacing) / 2
+                // As high as its neighbour, or Down stops at that one first
+                height: Math.max(implicitHeight, careerRow.implicitHeight)
                 size: "md"
                 alignTop: true
                 icon: "race"
@@ -281,8 +290,43 @@ FocusScope {
                 onClicked: title.openPanel("race")
             }
             RailRow {
+                id: careerRow
+
+                objectName: "railCareer"
+                width: raceRow.width
+                height: raceRow.height
+                size: "md"
+                alignTop: true
+                icon: "challenge"
+                label: "Career"
+                detail: title.scene.careers.status
+                onClicked: title.careerAsked()
+            }
+        }
+        Row {
+            width: parent.width
+            spacing: 4
+
+            RailRow {
+                id: multiplayerRow
+
+                objectName: "railMultiplayer"
+                width: raceRow.width
+                height: Math.max(implicitHeight, telemetryRow.implicitHeight)
+                size: "md"
+                alignTop: true
+                icon: "multiplayer"
+                label: "Multiplayer"
+                detail: title.scene.room.status.inLobby ? "Room " + title.scene.room.status.code : "Private rooms"
+                badge: title.scene.room.players.length > 1 ? title.scene.room.players.length + " in lobby" : ""
+                onClicked: title.openPanel("multiplayer")
+            }
+            RailRow {
+                id: telemetryRow
+
                 objectName: "railTelemetry"
                 width: raceRow.width
+                height: multiplayerRow.height
                 size: "md"
                 alignTop: true
                 icon: "lapTimes"
@@ -646,6 +690,13 @@ FocusScope {
             icon: "race"
         }
         SlimRow {
+            id: slimMultiplayer
+
+            objectName: "slimMultiplayer"
+            panelId: "multiplayer"
+            icon: "multiplayer"
+        }
+        SlimRow {
             id: slimCircuit
 
             objectName: "slimCircuit"
@@ -726,7 +777,7 @@ FocusScope {
                 id: panelLoader
 
                 width: parent.width
-                sourceComponent: ({ race: racePanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel, mods: modsPanel,
+                sourceComponent: ({ race: racePanel, multiplayer: multiplayerPanel, circuit: circuitPanel, garage: garagePanel, conditions: conditionsPanel, credits: creditsPanel, mods: modsPanel,
                                     car: carPanel })[title.panel] || null
             }
         }
@@ -745,11 +796,36 @@ FocusScope {
         }
     }
     Component {
+        id: multiplayerPanel
+
+        RoomPage {
+            width: parent ? parent.width : 0
+            scene: title.scene
+            picksCircuit: true
+            onCircuitAsked: {
+                title.openPanel("circuit");
+                title.backToRoom = true;
+            }
+            onProfileAsked: title.profileAsked()
+        }
+    }
+    Component {
         id: circuitPanel
 
         ContentBrowser {
             objectName: "circuitBrowser"
+            id: circuits
+
             model: title.scene.circuitBrowser
+
+            // Chosen for the room: back to it
+            Connections {
+                target: title.scene.circuitBrowser
+                function onRan() {
+                    if (title.backToRoom)
+                        title.openPanel("multiplayer");
+                }
+            }
             label: "Circuits"
             searchPlaceholder: "Circuits, countries, layouts"
             room: panelFrame.bodyRoom
@@ -808,7 +884,9 @@ FocusScope {
     Component {
         id: creditsPanel
 
-        CreditsPanel {}
+        CreditsPanel {
+            shipped: title.scene.mods.shippedCredits
+        }
     }
     Component {
         id: modsPanel
@@ -827,7 +905,9 @@ FocusScope {
         x: title.padX
         y: title.height - title.padBottom - height
         width: title.width - 2 * title.padX
-        height: 13 + Math.max(prompts.height, outLinks.height)
+        height: 13 + line
+
+        readonly property real line: Math.max(prompts.height, outLinks.height, player.visible ? player.height : 0)
 
         Rectangle {
             width: parent.width
@@ -837,8 +917,8 @@ FocusScope {
         PromptBar {
             id: prompts
 
-            y: 13
-            width: parent.width - outLinks.width - 24
+            y: 13 + (footer.line - height) / 2
+            width: parent.width - outLinks.width - 24 - (player.visible ? player.width + 24 : 0)
             rule: false
             prompts: {
                 const list = [{ action: "move", label: "Move" }, { action: "select", label: "Select" }];
@@ -849,11 +929,68 @@ FocusScope {
                 return list;
             }
         }
+        // What plays, the next piece and off (the web's TitleMusic); a piece just switched off stays as a way back
+        Row {
+            id: player
+
+            readonly property QtObject music: title.scene.music
+
+            objectName: "titleMusic"
+            anchors.right: parent.right
+            y: 13 + (footer.line - height) / 2
+            spacing: 4
+            visible: music.available && (music.off ? music.tracks.length > 0 : music.title !== "")
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "music"
+                size: 16
+                colour: Theme.slate
+            }
+            UiText {
+                objectName: "titleMusicName"
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 4
+                width: Math.min(implicitWidth, 240)
+                size: 13
+                weight: player.music.off ? 400 : 600
+                lineHeightFactor: 1.375
+                elide: Text.ElideRight
+                color: player.music.off ? Theme.slate : Theme.fog
+                text: player.music.off ? "Music off" : player.music.title
+            }
+            UiText {
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 4
+                rightPadding: 4
+                visible: !player.music.off && text !== ""
+                size: 13
+                lineHeightFactor: 1.375
+                color: Theme.slate
+                text: player.music.composer
+            }
+            IconButton {
+                objectName: "titleNextTrack"
+                visible: !player.music.off
+                size: "sm"
+                icon: "skip"
+                label: "Next track"
+                onClicked: player.music.next()
+            }
+            IconButton {
+                objectName: "titleMusicSwitch"
+                size: "sm"
+                icon: player.music.off ? "mute" : "volume"
+                label: player.music.off ? "Turn music on" : "Turn music off"
+                onClicked: title.scene.setSettings({ "audio.musicMuted": !player.music.off })
+            }
+        }
         Row {
             id: outLinks
 
-            anchors.right: parent.right
-            y: 13 + (Math.max(prompts.height, height) - height) / 2
+            anchors.right: player.visible ? player.left : parent.right
+            anchors.rightMargin: player.visible ? 24 : 0
+            y: 13 + (footer.line - height) / 2
             spacing: 20
 
             Repeater {

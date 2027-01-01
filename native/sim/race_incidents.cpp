@@ -129,6 +129,7 @@ void RaceIncidents::contact(const Incident& it, double now) {
     of.cars = {it.car, it.other};
     of.why = blame.why;
     of.since = now;
+    of.lap = playerLap;
     of.speed = it.speed;
     if (blame.side) {
         of.guilty = *blame.side == 0 ? it.car : it.other;
@@ -153,6 +154,8 @@ void RaceIncidents::decide(const Inquiry& it, double now) {
     if (consequence) {
         const double cost = it.out ? kPenaltyOut : kPenalty;
         penalties_[*it.guilty] += cost;
+        if (isPlayer(*it.guilty))
+            playerCalls_.push_back({it.lap, RaceFault::Collision});
         say({.kind = RaceCall::Kind::Penalty,
              .car = *it.guilty,
              .other = it.victim,
@@ -160,6 +163,8 @@ void RaceIncidents::decide(const Inquiry& it, double now) {
              .seconds = cost,
              .at = now});
     } else if ((isPlayer(*it.guilty) || isPlayer(it.victim)) && it.speed > kSpokenOf) {
+        if (isPlayer(*it.guilty))
+            playerCalls_.push_back({it.lap, it.why, true});
         say({.kind = RaceCall::Kind::Warning,
              .car = *it.guilty,
              .other = it.victim,
@@ -174,8 +179,11 @@ void RaceIncidents::penalise(double now, std::size_t car, double seconds, RaceFa
 }
 
 void RaceIncidents::call(double now, RaceCall call) {
-    if (call.kind == RaceCall::Kind::Penalty)
+    if (call.kind == RaceCall::Kind::Penalty) {
         penalties_[call.car] += call.seconds;
+        if (isPlayer(call.car))
+            playerCalls_.push_back({playerLap, call.why});
+    }
     call.at = now;
     say(call);
 }

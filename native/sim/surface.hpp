@@ -88,7 +88,7 @@ inline constexpr double kKerbEnd = 1.35;
 double kerbHeight(double outwards);
 
 /// How far the surface's bumps stand out, `along` metres along it. `fade` is 0 to 1: they grow from nothing
-/// at its sides.
-double bumpAt(const SurfaceTraits& surface, double along, double fade);
+/// at its sides. `exact` for physics V4's sine (`core/exact_math`).
+double bumpAt(const SurfaceTraits& surface, double along, double fade, bool exact = false);
 
 } // namespace lcd

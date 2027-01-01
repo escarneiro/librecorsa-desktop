@@ -191,7 +191,7 @@ std::vector<GaragePreset> readGaragePresets(std::string_view text, const GarageD
         }
         // Each dial it has, on today's TC and ABS scales: a level saved before them goes to the nearest one
         if (const Json tuner = saved.value("tuner", Json()); tuner.is_object()) {
-            for (std::size_t i = 0; i < kTunerDials; i++)
+            for (std::size_t i = 0; i < kNumberDials; i++)
                 if (const auto found = tuner.find(std::string(kTunerDialNames[i])); found != tuner.end())
                     preset.tuner[i] = numberOr(*found);
             const auto onScale = [&saved](std::optional<double>& level, const char* scale,
@@ -261,7 +261,7 @@ std::string garagePresetsText(const std::vector<GaragePreset>& presets, std::str
             one["compound"] = preset.compound;
             one["aero"] = preset.aero;
             Json tuner = Json::object();
-            for (std::size_t i = 0; i < kTunerDials; i++)
+            for (std::size_t i = 0; i < kNumberDials; i++)
                 if (preset.tuner[i])
                     tuner[std::string(kTunerDialNames[i])] = numberJson(*preset.tuner[i]);
             one["tuner"] = tuner;

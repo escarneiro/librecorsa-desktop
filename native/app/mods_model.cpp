@@ -29,6 +29,8 @@ constexpr int kMostOnShelf = 300;
 constexpr int kMostForGame = 1500;
 /// The mark an import leaves in its package: the folder it came from
 constexpr const char* kImportedFrom = "imported-from.txt";
+/// The archives an import reads
+const QStringList kArchives{"*.zip", "*.7z", "*.rar"};
 
 fs::path pathOf(const QString& path) {
     return {path.toStdU16String()};
@@ -145,9 +147,6 @@ QString foreignTitle(const std::string& kind, const QString& name) {
         return name + " is an Assetto Corsa circuit, not a LibreCorsa mod package.";
     if (kind == "sd")
         return name + " is a Speed Dreams circuit or car, not a LibreCorsa mod package.";
-    if (kind == "7z" || kind == "rar")
-        return name + " is a ." + QString::fromStdString(kind) +
-               " archive. Unpack it first, then choose its folder.";
     return name + " contains another archive, not a mod package.";
 }
 
@@ -168,11 +167,38 @@ ModsModel::~ModsModel() {
         worker_.join();
 }
 
+namespace {
+
+/// "By AHZA · CC BY 4.0. Map data ...", its author and licence links
+QVariantMap creditRow(const ShippedCredit& c) {
+    const auto linked = [](const std::string& words, const std::optional<std::string>& href) {
+        const QString shown = QString::fromStdString(words).toHtmlEscaped();
+        return href && !href->empty()
+                   ? "<a href=\"" + QString::fromStdString(*href).toHtmlEscaped() + "\">" + shown + "</a>"
+                   : shown;
+    };
+    QString lead = "By " + linked(c.credit.author, c.credit.authorUrl ? c.credit.authorUrl : c.credit.url) + " · " +
+                   linked(c.credit.license, c.credit.licenseUrl) + ".";
+    if (c.credit.note)
+        lead += " " + QString::fromStdString(*c.credit.note).toHtmlEscaped();
+    return {{"title", QString::fromStdString(c.name)}, {"lead", lead}, {"car", c.car}};
+}
+
+bool comesWithGame(const ContentPackage& p) {
+    return p.source == ContentPackage::Source::BuiltIn || p.source == ContentPackage::Source::Shipped;
+}
+
+} // namespace
+
 void ModsModel::setPlaces(ContentPlaces places, const GameContent& found, fs::path usual) {
     places_ = std::move(places);
     usual_ = std::move(usual);
     if (places_.own)
         converter_.setModFolder(*places_.own);
+    shippedCredits_.clear();
+    if (places_.shipped)
+        for (const ShippedCredit& c : lcd::shippedCredits(*places_.shipped))
+            shippedCredits_.append(creditRow(c));
     // Their sizes come when the panel first opens
     show({found.packages, std::vector<std::uintmax_t>(found.packages.size(), 0), {}});
 }
@@ -180,7 +206,7 @@ void ModsModel::setPlaces(ContentPlaces places, const GameContent& found, fs::pa
 ModsModel::Listed ModsModel::listed(const ContentPlaces& places) {
     Listed out{readGameContent(places).packages, {}, {}};
     for (const ContentPackage& p : out.packages) {
-        out.bytes.push_back(p.source == ContentPackage::Source::BuiltIn ? 0 : bytesIn(p.folder));
+        out.bytes.push_back(comesWithGame(p) ? 0 : bytesIn(p.folder));
         if (QFile from(textOf(p.folder / kImportedFrom)); from.open(QIODevice::ReadOnly))
             out.imported.push_back(QString::fromUtf8(from.read(4096)).trimmed().toLower());
     }
@@ -194,7 +220,7 @@ void ModsModel::show(const Listed& listed) {
     for (std::size_t i = 0; i < listed.packages.size(); i++) {
         const ContentPackage& p = listed.packages[i];
         // The game's own, as the web's own cars, aren't mods
-        if (p.source == ContentPackage::Source::BuiltIn)
+        if (comesWithGame(p))
             continue;
         const QString id = QString::fromStdString(p.id);
         const bool own = p.source == ContentPackage::Source::Own;
@@ -470,7 +496,7 @@ void ModsModel::look(const QString& path, const QString& what) {
         });
         return;
     }
-    const bool folders = what != "zip";
+    const bool folders = what != "archive";
     QDir dir(at);
     QVariantList entries;
     bool more = false;
@@ -486,8 +512,8 @@ void ModsModel::look(const QString& path, const QString& what) {
     };
     // The newest first: most likely the one just downloaded
     if (!folders)
-        for (const QFileInfo& file : dir.entryInfoList({"*.zip"}, QDir::Files | QDir::Readable, QDir::Time))
-            add(file, "zip",
+        for (const QFileInfo& file : dir.entryInfoList(kArchives, QDir::Files | QDir::Readable, QDir::Time))
+            add(file, "archive",
                 sizeText(static_cast<std::uintmax_t>(file.size())) + " · " +
                     QLocale(QLocale::English).toString(file.lastModified().date(), "d MMM yyyy"));
     for (const QFileInfo& sub :
@@ -537,7 +563,7 @@ QVariantMap ModsModel::lookForGame(const QString& path, const std::vector<QStrin
     try {
         const QFileInfo at(path);
         if (at.isFile()) {
-            const std::unique_ptr<PackageSource> source = zipSource(pathOf(path));
+            const std::unique_ptr<PackageSource> source = archiveSource(pathOf(path));
             const std::unique_ptr<FolderTree> tree = archiveTree(*source);
             for (const Convertible& item : convertiblesIn(*tree, at.completeBaseName().toStdString()))
                 add(convertible(*tree, item, path, true));
@@ -569,13 +595,11 @@ QVariantMap ModsModel::lookForGame(const QString& path, const std::vector<QStrin
                      {"detail", ""}});
         }
         for (const QFileInfo& file :
-             dir.entryInfoList({"*.zip", "*.7z", "*.rar"}, QDir::Files | QDir::Readable, QDir::Time)) {
-            const bool zip = file.suffix().toLower() == "zip";
+             dir.entryInfoList(kArchives, QDir::Files | QDir::Readable, QDir::Time)) {
             add({{"name", file.fileName()},
                  {"path", file.absoluteFilePath()},
-                 {"kind", zip ? "zip" : "closed"},
-                 {"detail", zip ? sizeText(static_cast<std::uintmax_t>(file.size()))
-                                : QString("Unpack it first, then choose its folder")}});
+                 {"kind", "archive"},
+                 {"detail", sizeText(static_cast<std::uintmax_t>(file.size()))}});
         }
     } catch (const std::exception& why) {
         hint = QString::fromUtf8(why.what());

@@ -245,10 +245,27 @@ inline const Fields& fields() {
         add("vehicle.dynamicBrakeBias", [](S s) { return s.drive.brakeShare; });
         add("vehicle.iceMechanicalPowerW", [](S s) { return s.drive.enginePower; });
         add("vehicle.driveshaftPowerW", [](S s) { return s.drive.shaftPower; });
+        add("vehicle.powerCapOmegaStep", [](S s) { return s.drive.gained; });
+        add("vehicle.coolantTempC", [](S s) { return s.drive.coolant; });
         add("vehicle.pendingShift", [](S s) { return s.drive.waiting; });
         add("vehicle.wallContactNow", [](S s) { return s.walls.now; });
         add("vehicle.wallContactPeakMs", [](S s) { return s.walls.hardest; });
         add("extra.steeringMean", [](S s) { return s.steering.mean + 0.0; });
+        add("extra.battery", [](S s) { return s.drive.battery; });
+        add("extra.motorTorque", [](S s) { return s.drive.motorTorque + 0.0; });
+        add("extra.lapDriven", [](S s) { return s.drive.lapDriven; });
+        add("extra.lapCharged", [](S s) { return s.drive.lapCharged; });
+        add("extra.turboMotor", [](S s) { return s.drive.turboMotor + 0.0; });
+        add("extra.startsOff", [](S s) { return s.drive.startsOff; });
+        add("extra.limited", [](S s) { return s.drive.control.limited; });
+        add("extra.fillsAtLine", [](S s) { return s.drive.fillsAtLine; });
+        add("extra.flaps", [](S s) { return s.flaps.open; });
+        add("extra.flapsOpening", [](S s) { return s.flaps.opening; });
+        add("extra.flapsMay", [](S s) { return s.flaps.available; });
+        add("extra.flapsKept", [](S s) { return s.flaps.kept.has_value(); });
+        add("extra.electric", [](S s) { return s.drive.electric; });
+        for (std::size_t k = 0; k < 4; k++)
+            add("extra.plankWear[" + std::to_string(k) + "]", [k](S s) { return s.skidWear[k]; });
         add("extra.stalled", [](S s) { return s.drive.stall.stalled; });
         add("extra.ownShift", [](S s) { return s.drive.own.direction; });
         add("extra.ownShiftGear", [](S s) { return s.drive.own.gear; });

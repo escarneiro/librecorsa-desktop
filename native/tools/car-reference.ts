@@ -14,6 +14,11 @@ import type { AidDials, CarSimProfile } from "../../src/lib/sim/f12026-car/F1202
 import { resolveAxleCompliance } from "../../src/lib/sim/f12026-car/suspension-compliance";
 import { BUMP_RUBBER_DEFAULTS, createTyreRuntime } from "../../src/lib/sim/f12026-car/VehiclePhysics";
 import type { LutPoints } from "../../src/lib/sim/lut";
+import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
+import { LC26_SIM_PROFILE } from "../../src/lib/sim/f12026-car/Lc26Sim";
+import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { NISSAN_R32_SIM_PROFILE as SKYLINE_4 } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE as SKYLINE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { VW_SCIROCCO_SIM_PROFILE as SCIROCCO } from "../../src/lib/sim/road/VwSciroccoSim";
@@ -199,6 +204,48 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
     for (const lean of ["roll", "yaw"] as const) for (const [name, key] of [["lift", "Cl"], ["drag", "Cd"], ["balance", "Balance"]] as const) curve(`map.${lean}.${name}`, map[`${lean}${key}`]);
   }
   add("drySlide", x.tcDryRearSlide?.gain, x.tcDryRearSlide?.from);
+  add("ramAir", e.ramAirGainPerKPa ?? 0);
+  curve("powerCap", e.outputPowerCap?.curve);
+  add("gearSets", c.gearSets?.length ?? 0);
+  for (const set of c.gearSets ?? []) add("gearSet", set.reverse, set.finalDrive, ...set.ratios);
+  add("sensitivity", a.wakeSensitivity?.damageDragMult, a.wakeSensitivity?.frontLiftWakeMult, a.wakeSensitivity?.diffuserDraftLiftMult);
+  const cool = a.cooling;
+  add("cooling", cool?.brakeDuctFrontCdAPerStep, cool?.brakeDuctFrontClAPerStep, cool?.brakeDuctRearCdAPerStep, cool?.brakeDuctRearClAPerStep, cool?.radiatorCdAPerStep, cool?.radiatorClAPerStep);
+  add("aids", profile.tcSlipAngleDial ?? false, profile.enduranceAbsMaps ?? false, x.tc1PeakShare, ...(["pro", "semi_pro", "assisted"] as const).map((p) => profile.assistDials[p].tcSlipAngleLevel));
+  curve("powerCapForSpeed", e.outputPowerCap?.vsSpeedKmh);
+  const hybrid = profile.hasErs ? c.ers : undefined;
+  const dial = profile.hasErs ? c.hybridDials : undefined;
+  curve("hybrid.drive", hybrid?.torqueLut);
+  curve("hybrid.charge", hybrid?.coastLut);
+  curve("hybrid.forGear", hybrid && (hybrid.deployVsGear ?? [[0, 1], [1, 1]]));
+  add("hybrid", hybrid?.ERS_MAX_DEPLOY, hybrid?.maxHarvestW, hybrid?.ERS_MAX_CHARGE, hybrid?.deployEfficiency, hybrid?.harvestEfficiency, hybrid?.mguDemandFilter?.maxHz, hybrid?.mguDemandFilter?.belowKmh,
+    hybrid?.pitLaneElectric?.cruiseKmh, hybrid?.pitLaneElectric?.cruiseS, hybrid?.pitLaneElectric?.maxKmh, hybrid?.pitLaneElectric?.minSoc, hybrid && (profile.motorOnGearbox ?? false));
+  add("hybrid.dials", dial?.deployStepsKw[dial.defaultDeployIndex], dial?.regenStepsKw[dial.defaultRegenIndex], dial?.minDeploySpeedKmh, dial && (dial.socTarget ?? 0.5), ...(dial?.deployStepsKw ?? []), ...(dial?.regenStepsKw ?? []));
+  const blocks = a.plankPhysics;
+  add("skidBlocks", blocks?.kLinearNm, blocks?.kExpNm, blocks?.betaPerM, blocks?.dampNsPerM, blocks?.frictionMu, blocks?.initialWearMarginMm, blocks?.wearMmPerMJ);
+  add("steered", x.tcSteerTightening?.fullAtRimDeg, x.tcSteerTightening?.floor);
+  add("usualToe", profile.staticToeDeg?.front ?? 0, profile.staticToeDeg?.rear ?? 0);
+  const byWork = profile.fuelLPerS1000Rpm === undefined && profile.fuelFlowKgS === undefined ? profile.fuelFromEngineWork : undefined;
+  add("fuelByWork", byWork?.brakeThermalEfficiency, byWork?.lowerHeatingValueMJPerKg, byWork?.idleKgS);
+  add("wings.dragHeight", ...a.wings.map((w) => w.dragY));
+  const rules = hybrid && !dial ? hybrid : undefined;
+  add("formula", rules?.deployPerLapJ, rules?.harvestPerLapJ, rules && (rules.standingStartLockoutKmh ?? 0), rules?.liftThrottle, rules?.topGearLiftHarvestW, rules?.liftHarvestEveryGear?.maxAxleTorqueNm,
+    rules?.mguH?.maxHarvestW, rules?.mguH?.motorMaxW, rules?.mguH?.spoolUpS, rules?.mguH?.liftFloorBoostFraction);
+  curve("formula.onTurbo", rules?.mguH?.harvestCurve);
+  for (const mode of ["PSH", "RAC", "BAL", "LIC", "CHR"] as const) {
+    const m = rules && c.performanceModes[mode];
+    add(`formula.${mode}`, m?.deployFraction, m?.socFloor, m?.brakeHarvestScale, m?.liftHarvestScale, m?.topGearClipHarvestW, m?.partThrottleHarvestW, m?.coastTorqueScale, m?.ebbOffset);
+    curve(`formula.${mode}.forSpeed`, m?.deployVsSpeed);
+    curve(`formula.${mode}.driveAbove`, m?.energyManagement?.deployAboveSPerMJ);
+    curve(`formula.${mode}.chargeBelow`, m?.energyManagement?.superclipBelowSPerMJ);
+  }
+  add("flaps", ...(profile.hasDrs ? [a.drsTransitionS, a.drsCloseThrottle] : [undefined, undefined]), map?.activeAero.dClAFront, map?.activeAero.dClARear, map?.activeAero.dCdA);
+  a.wings.forEach((w, i) => add(`wings[${i}].open`, w.drs?.clMult, w.drs?.cdMult));
+  const three = c.differential;
+  add("differential.dials", three.diffEntryLevel ?? 4, three.diffMidLevel ?? 5, three.diffExitLevel ?? 6, three.threePhase ? (three.hiSpdSwitchKmh ?? 250) : undefined, three.coastBraking, profile.cockpitDiff ?? false);
+  add("rules", rules && rules.regulations === "f1-2026", profile.hasDrs ? profile.defaultOvertakingRules !== "drs-rear" : undefined, a.liftNormalToAir ?? false);
+  curve("fuelFlowForSpeed", profile.fuelFlowCurveKgS);
+  add("softInWet", e.wetPedalMap ?? false);
   for (const name of ["low_downforce", "balanced", "high_downforce"] as const) add(`package.${name}`, ...profile.aeroPackagesDeg[name]);
   return out;
 }
@@ -384,7 +431,7 @@ const additionsFor = (TYRE: Place): [Place, unknown[]][] => [
 ];
 const MISTAKES: unknown[] = [null, true, "word", [], {}, 0, -1, [1], [1, 2], [[1, 2], [0, 3]], [[1, 2], [3, 4]], { other: 1 }, [null], Array.from({ length: 4097 }, () => 1)];
 /** Where any number will do, for a car that is then read */
-const isPlain = (at: Place) => !["ers", "performanceModes", "assistDials", "hasErs", "hasDrs", "id"].some((n) => at.includes(n));
+const isPlain = (at: Place) => !["ers", "hybridDials", "plankOutline", "performanceModes", "assistDials", "autopilotTc", "autopilotAbs", "hasErs", "hasDrs", "id"].some((n) => at.includes(n));
 
 /** Another one of the same kind */
 function changed(value: unknown): unknown {
@@ -607,6 +654,29 @@ for (const [at, value] of [[AWD, SKYLINE_4.config.awd], [[...AWD, "centre", "max
   const profile = {};
   put(profile, at, value);
   run(`the Scirocco with ${at.join(".")}`, { format: 1, profile }, false, false);
+}
+// The two GT3 cars: a power cap, gear sets, coolant, a dial for slides and an endurance car's ABS
+for (const car of [AMG_GT3_SIM_PROFILE, LC_GT3_SIM_PROFILE]) {
+  run(`the ${car.id}`, { format: 1, profile: {} }, true, true, undefined, car);
+  makeUp(60, collect(car, []), additionsFor(["config", "tyreCompounds", Object.keys(car.config.tyreCompounds)[0]]), car);
+}
+// The hybrid prototype. Its energy for a lap has no limit, which a file can't say: there it is missing
+{
+  const { deployPerLapJ: _deploy, harvestPerLapJ: _harvest, ...ers } = LC_LMDH_SIM_PROFILE.config.ers;
+  const car = { ...LC_LMDH_SIM_PROFILE, config: { ...LC_LMDH_SIM_PROFILE.config, ers } } as CarSimProfile;
+  run(`the ${car.id}`, { format: 1, profile: {} }, true, true, undefined, car);
+  makeUp(80, collect(car, []), additionsFor(["config", "tyreCompounds", Object.keys(car.config.tyreCompounds)[0]]), car);
+}
+// The Formula 1 car of 2025: its energy rules, flaps and differential
+run("the lc25", { format: 1, profile: {} }, true, true, undefined, LC25_SIM_PROFILE);
+makeUp(80, collect(LC25_SIM_PROFILE, []), additionsFor(["config", "tyreCompounds", Object.keys(LC25_SIM_PROFILE.config.tyreCompounds)[0]]), LC25_SIM_PROFILE);
+// And of 2026, which may use all it has
+{
+  const { deployPerLapJ: _deploy, ...ers } = LC26_SIM_PROFILE.config.ers;
+  // (through a file, which has no -0)
+  const car = JSON.parse(JSON.stringify({ ...LC26_SIM_PROFILE, config: { ...LC26_SIM_PROFILE.config, ers } })) as CarSimProfile;
+  run(`the ${car.id}`, { format: 1, profile: {} }, true, true, undefined, car);
+  makeUp(80, collect(car, []), additionsFor(["config", "tyreCompounds", Object.keys(car.config.tyreCompounds)[0]]), car);
 }
 // More mistakes than are told
 run("wrong everywhere", { format: 1, profile: { config: { engine: { powerCurve: Array.from({ length: 70 }, () => [1, "x"]) }, nothing: 1 } } }, false, false);

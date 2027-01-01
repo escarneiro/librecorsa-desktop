@@ -3,6 +3,8 @@
 #include "sim/lap_ring.hpp"
 #include "sim/own_line.hpp"
 
+#include <utility>
+
 namespace lcd {
 
 namespace {
@@ -17,13 +19,15 @@ constexpr double kSlowest = 8.0;
 
 Traffic::Traffic(const Wish& wish, const Track& track, Ground* ground, const Walls* walls,
                  std::shared_ptr<const AutopilotEdges> edges)
-    : track_(track), field_(track), apart_(wish.apart) {
+    : track_(track), ground_(ground), walls_(walls), edges_(std::move(edges)), field_(track),
+      apart_(wish.apart) {
     if (wish.kinds.empty() || track.data().pointToPoint)
         return;
-    const std::span<const DriverProfile> profiles = driverProfiles();
+    const std::span<const DriverProfile> profiles =
+        wish.drivers.empty() ? driverProfiles() : std::span<const DriverProfile>(wish.drivers);
     for (std::size_t i = 0; i < wish.cars; i++) {
         cars_.push_back(
-            std::make_unique<DrivenCar>(wish.kinds[i % wish.kinds.size()], track, ground, walls, edges));
+            std::make_unique<DrivenCar>(wish.kinds[i % wish.kinds.size()], track, ground, walls, edges_));
         field_.add(*cars_.back(), profiles[i % profiles.size()], wish.skill);
     }
 }
@@ -65,6 +69,35 @@ void Traffic::startRace(DrivenCar& player, std::uint32_t seed, const RaceSetup& 
                  qualified);
 }
 
+void Traffic::startRoom(DrivenCar& player, const CarData& car, const RoomComputers::Start& start) {
+    leaveRoom();
+    const std::span<const DriverProfile> profiles = driverProfiles();
+    for (std::size_t i = 0; i < start.places.size(); i++) {
+        cars_.push_back(std::make_unique<DrivenCar>(car, track_, ground_, walls_, edges_));
+        cars_.back()->vehicle().realism = player.vehicle().realism;
+        field_.add(*cars_.back(), profiles[i % profiles.size()], start.skill);
+    }
+    player_ = &player;
+    room_.emplace(field_, track_);
+    room_->start(start, player, player.weather() ? &*player.weather() : nullptr);
+}
+
+void Traffic::driveRoom(double seconds, const RoomComputers::Now& now, std::span<const OnlineCar> others,
+                        double since, std::optional<double> wall) {
+    field_.playerWall = wall;
+    room_->drive(seconds, now, others, since, player_->weather() ? &*player_->weather() : nullptr);
+}
+
+void Traffic::leaveRoom() {
+    race_.reset();
+    room_.reset();
+    field_.clear();
+    field_.shared.reset();
+    field_.stops.reset();
+    cars_.clear();
+    player_ = nullptr;
+}
+
 void Traffic::setRealism(const Realism& realism) {
     for (const auto& car : cars_)
         car->vehicle().realism = realism;
@@ -76,6 +109,13 @@ void Traffic::drive(double seconds, std::optional<double> wall) {
         race_->drive(seconds, player_->weather() ? &*player_->weather() : nullptr);
     else if (player_ != nullptr)
         field_.drive(seconds, player_->weather() ? &*player_->weather() : nullptr);
+}
+
+void Traffic::goBack(double seconds, std::span<const std::optional<DriverField::Before>> cars) {
+    if (race_)
+        race_->goBack(seconds, cars);
+    else if (player_ != nullptr)
+        field_.goBack(seconds, cars);
 }
 
 } // namespace lcd

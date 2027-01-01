@@ -2,6 +2,7 @@
 
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
+#include "hud/flap_words.hpp"
 #include "hud/mfd_sheets.hpp"
 #include "sim/rev_range.hpp"
 
@@ -109,6 +110,40 @@ void readFuel(const BladeInputs& t, BladeReadings& r) {
 
 } // namespace
 
+EnergyState energyStateOf(double power, double throttle, double brake, double speedKmh,
+                          const BoostReading* boost) {
+    constexpr double kIdle = 6.0;
+    if (power > kIdle) {
+        if (!boost)
+            return EnergyState::Deploy;
+        if (!boost->of2026)
+            return boost->pushes ? EnergyState::Overtake : EnergyState::Deploy;
+        return boost->overtakes() ? EnergyState::Overtake
+               : boost->boosts    ? EnergyState::Boost
+                                  : EnergyState::Deploy;
+    }
+    if (power < -kIdle)
+        return brake > 0.08       ? EnergyState::Braking
+               : throttle >= 0.95 ? EnergyState::SuperClip
+               : throttle < 0.08  ? EnergyState::LiftCoast
+                                  : EnergyState::Trickle;
+    return throttle >= 0.95 && speedKmh > 150.0 ? EnergyState::Clipped : EnergyState::Neutral;
+}
+
+EnergyState HeldEnergy::update(EnergyState now, double milliseconds) {
+    constexpr double kHeld = 220.0;
+    if (!shown_ || now == *shown_) {
+        shown_ = now;
+        next_ = now;
+    } else if (now != next_) {
+        next_ = now;
+        since_ = milliseconds;
+    } else if (milliseconds - since_ >= kHeld) {
+        shown_ = now;
+    }
+    return *shown_;
+}
+
 BladeReadings bladeReadings(const BladeInputs& t) {
     BladeReadings r;
     r.speed = formatSpeed(t.speedKmh, t.unit);
@@ -138,6 +173,54 @@ BladeReadings bladeReadings(const BladeInputs& t) {
     r.rpm = js::text(js::round(t.rpm));
     r.rpmBar = frac;
     r.rpmTone = r.shift ? Tone::Shift : frac >= 0.94 ? Tone::Red : frac >= 0.86 ? Tone::Caution : Tone::Chalk;
+
+    // EnergyCell
+    if (t.energy) {
+        r.energy = BladeReadings::Energy{};
+        BladeReadings::Energy& out = *r.energy;
+        out.charge = js::text(js::round(t.energy->charge));
+        out.bar = js::min(1.0, js::max(0.0, t.energy->charge / 100.0));
+        out.tone = out.bar < 0.1 ? Tone::Loss : out.bar < 0.2 ? Tone::Caution : Tone::Info;
+        out.title = t.energy->mode ? "ERS \u00b7 " + energyModeName(*t.energy->mode) : "ERS";
+        using Look = BladeReadings::Energy::Look;
+        using Overtake = BoostReading::Overtake;
+        const BoostReading boost = t.energy->boost.value_or(BoostReading{});
+        const auto say = [&out](const char* word, Tone tone, Look look) {
+            out.word = word;
+            out.wordTone = tone;
+            out.look = look;
+        };
+        if (boost.overtake == Overtake::LowGrip)
+            say("Low grip", Tone::Caution, Look::Text);
+        else if (boost.overtakes())
+            say("Overtake", Tone::Info, Look::Plate);
+        else if (boost.on())
+            say(boost.of2026 ? "Boost" : "Overtake", Tone::Info, Look::Plate);
+        else if (boost.overtake == Overtake::Available)
+            say("Overtake", Tone::Info, Look::Frame);
+        else if (boost.overtake == Overtake::Locked)
+            say("Overtake", Tone::Dim, Look::Crossed);
+        else
+            switch (t.energy->state) {
+            case EnergyState::Neutral:
+                break;
+            case EnergyState::Boost:
+            case EnergyState::Overtake:
+            case EnergyState::Deploy:
+                out.word = "Deploy";
+                break;
+            case EnergyState::Clipped:
+                out.word = "Clip";
+                out.wordTone = Tone::Caution;
+                break;
+            case EnergyState::Braking:
+            case EnergyState::LiftCoast:
+            case EnergyState::SuperClip:
+            case EnergyState::Trickle:
+                out.word = "Harvest";
+                out.wordTone = Tone::Gain;
+            }
+    }
 
     readTyres(t, r);
     readFuel(t, r);

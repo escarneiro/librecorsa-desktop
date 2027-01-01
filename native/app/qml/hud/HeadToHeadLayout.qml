@@ -3,14 +3,16 @@
 import QtQuick
 import LibreCorsa.Native
 import "../ui" as Ui
+import "power.js" as Power
 
 // The two cars that matter. Top left the car ahead, the player between the gap and the last lap's difference to each, and the car
 // behind; in practice the player with the running lap. Top centre the delta; top right the weather; bars at the sides while a car
-// is alongside; bottom left the fuel; bottom centre the electronics round the gear, under fifteen rev lights. No battery and no
-// moving wing: no car here has them.
+// is alongside; bottom left the fuel; bottom centre the electronics round the gear, under fifteen rev lights.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject others: model.others
     readonly property QtObject tables: model.tables
     readonly property bool roomy: width >= 1280
@@ -476,15 +478,28 @@ HudLayout {
                 Word { objectName: "h2hGear"; anchors.horizontalCenter: parent.horizontalCenter; y: 65 - height / 2; text: hud.model.gear; size: 56; weight: Font.Black; color: parent.ink }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: 107 - height / 2
+                    y: (flapWord.visible ? 104 : 107) - height / 2
                     spacing: 4
                     Word { id: speed; objectName: "h2hSpeed"; text: hud.model.speed; size: 22; weight: Font.Black }
                     Word { anchors.baseline: speed.baseline; text: hud.model.speedUnit; size: 11; color: hud.dim }
                 }
+                Word {
+                    id: flapWord
+                    readonly property var flaps: hud.model.flaps
+                    objectName: "h2hFlaps"
+                    visible: flaps.label !== undefined
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 119
+                    text: flaps.label ?? ""
+                    size: 10
+                    tracking: 0.15
+                    color: flaps.open || flaps.armed ? Ui.Theme.info : hud.dim
+                }
             }
             Column {
                 Metric { icon: "tractionControl"; word: "TC"; value: metrics.tc.off ? "Off" : metrics.tc.value; ink: "#448aff"; light: "#40448aff"; works: metrics.tc.working }
-                Metric { visible: hud.others.fuel.some === true; icon: "fuel"; word: "Fuel"; value: hud.others.fuel.left ?? ""; unit: "kg"; ink: hud.yellow; light: "#33facc15"; works: hud.others.fuel.last === true; blinks: true }
+                Metric { objectName: "h2hBattery"; visible: hud.powered; icon: "ers"; word: "ERS"; value: Math.round(hud.power.charge ?? 0) + "%"; ink: hud.yellow; light: "#33facc15"; works: Power.pushes(hud.power) }
+                Metric { visible: hud.others.fuel.some === true && !hud.powered; icon: "fuel"; word: "Fuel"; value: hud.others.fuel.left ?? ""; unit: "kg"; ink: hud.yellow; light: "#33facc15"; works: hud.others.fuel.last === true; blinks: true }
             }
         }
     }

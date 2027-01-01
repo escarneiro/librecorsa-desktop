@@ -107,6 +107,9 @@ HeldKeys KeysDown::held(const std::map<std::string, KeyAction>& lookup) const {
         case KeyAction::Handbrake:
             out.handbrake = true;
             break;
+        case KeyAction::BoostHold:
+            out.boost = true;
+            break;
         case KeyAction::ShiftUp:
             out.gearUp = true;
             break;

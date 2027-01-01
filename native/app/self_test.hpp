@@ -32,12 +32,15 @@ public:
     static constexpr const char* kCopiedTrack = "mod:lcd.self-test/pad-copy";
     /// The copied circuit's own model, in its package
     static constexpr const char* kCopiedModel = "tracks/pad-copy/model.glb";
+    static constexpr const char* kCopiedScenery = "tracks/pad-copy/trees.glb";
     /// m: the road collider in the copied circuit's model lies this much above the samples' ground
     static constexpr double kCopiedRoadLift = 0.4;
     /// How far above the collider the copy's road is drawn, and in which material, before the fit lays it on it
     static constexpr double kCopiedRoadDrawn = 0.1;
     /// How far under the road collider the copied circuit's terrain lies: a gap at the drawn road's edges
     static constexpr double kCopiedTerrainBelow = 0.05;
+    /// What its vertices are coloured
+    static constexpr std::array<std::uint8_t, 4> kCopiedTerrainColour{60, 110, 30, 255};
     /// Where a wall collider runs along the copied circuit's first grid place (at z 2.8), through a car's right side
     static constexpr double kCopiedWallZ = 3.3;
     /// How far off the start straight the copied circuit's pit lane runs (x 30 to 190 m), on its left
@@ -54,10 +57,19 @@ private:
     const char* tryMirrors();
     /// The seat's panel, by the keys and by the mouse, over the car that waits
     const char* trySeat();
+    /// The free camera by the keys, the mouse and a gamepad, and the cameras beside the track
+    const char* tryFlight();
     /// The in-car menu by its keys, buttons and the mouse, while a car is driven
     const char* tryMfd();
     /// A stop in the copied circuit's pit lane: the limiter, the crew's work and what is shown of them
     const char* tryPits();
+    /// Other players on the road, over many frames
+    /// @param done set at its end
+    const char* tryRoomPage();
+    const char* tryOnline(bool& done);
+    /// A room seen without a car
+    const char* tryWatching();
+    const char* tryRaceControl();
     const char* tryDamage();
     /// The HUD's tyres, fuel and electronics against the car's own
     const char* tryBlade();
@@ -72,6 +84,8 @@ private:
     QTemporaryDir ghostFolder_;
     QTemporaryDir converterFolder_;
     int converterStage_ = 0;
+    /// Frames until the converted circuit is listed
+    int listWaits_ = 0;
     int converterFrom_ = -1;
     int ghostFrom_ = -1;
     int ghostStage_ = 0;
@@ -98,6 +112,15 @@ private:
     bool soon(const std::function<bool()>& so);
     const char* tryRollingStart();
     const char* tryQualifying();
+    /// A career whose cars and circuits are ones that are here, on the screen with its first round next
+    const char* askForRound();
+    /// Its race: on its own terms, again for a mulligan, and left before the flag
+    const char* tryRound();
+    /// The show before a round that has no qualifying, to its start
+    const char* tryPreRace();
+    /// The same to its flag, and what comes of it
+    const char* tryRoundsEnd();
+    const char* tryTestDay();
     /// Of the race's start
     bool showsOfRace(const char* name);
     /// Drives on until something is so, for this long at most
@@ -114,8 +137,13 @@ private:
     const char* replayStep(int k);
     /// Its controls and keys; it stands at its start, and ends on another car, from its cockpit
     const char* tryReplayBar();
+    const char* tryHighlights();
     /// The Mods panel, open: a package switched, one imported through the shelf, updated and removed
     const char* tryMods();
+    /// The music on the title screen, and while driving
+    const char* tryMusic();
+    const char* tryMusicOnTrack();
+    const char* tryCareer();
     /// Its folder changed for another in `from`, and back
     const char* tryModFolder(const QString& from);
     /// Another game's circuits on the shelf, and the converter's tools fetched: made-up ones
@@ -135,6 +163,10 @@ private:
     int frames_ = 0;
     /// Whether the pit lane was tried, and how many frames it was then drawn for
     int pitFrames_ = 0;
+    /// Which part of the room with made-up players it is at, and since how many frames
+    int onlineStep_ = 0;
+    std::uint64_t onlineRun_ = 0;
+    int onlineFrames_ = 0;
     FrameTimings timings_;
     const char* inputProblem_ = "the interface was never tried";
     /// Of the drive, before the car was left
@@ -150,6 +182,13 @@ private:
     /// The view that the drive has
     QString replaySeat_;
     std::array<double, 3> replayedFrom_{};
+    bool flewBackWith_ = false;
+    /// Where the clip is written, and what was still to be put back after it
+    QTemporaryDir clipFolder_;
+    QTemporaryDir careerFolder_;
+    double clipFrom_ = 0.0;
+    bool clipSeen_ = false;
+    bool clipCancelled_ = false;
     /// The view before the graphics' step
     QString graphicsSeat_;
     bool contentDone_ = false;

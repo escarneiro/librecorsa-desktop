@@ -73,6 +73,28 @@ constexpr Scale kAbsScale{1.6, 1.2, 0.98, 0.93, 0.88, 0.84, 0.8, 0.76, 0.72, 0.6
 /// The player's on a dry road, on a car that raced without
 constexpr Scale kAddedAbsScale{0.84, 0.79, 0.74, 0.7, 0.66, 0.62, 0.58, 0.55, 0.52, 0.48, 0.45, 0.42};
 
+/// An endurance car's ABS at one level
+struct EnduranceAbs {
+    // Shares of the tyre's peak
+    double front = 0.0;
+    double rear = 0.0;
+    /// Times how fast the pressure comes back
+    double build = 1.0;
+};
+/// For the levels 1 to 12: qualifying, the race, worn tyres or bumps, and the wet
+constexpr std::array<EnduranceAbs, 12> kEnduranceAbs{{{1.02, 0.92, 1.22},
+                                                      {1.0, 0.9, 1.22},
+                                                      {0.98, 0.88, 1.2},
+                                                      {0.96, 0.84, 1.1},
+                                                      {0.95, 0.83, 1.05},
+                                                      {0.94, 0.81, 1.0},
+                                                      {0.92, 0.8, 0.92},
+                                                      {0.9, 0.78, 0.88},
+                                                      {0.88, 0.76, 0.84},
+                                                      {1.1, 0.88, 0.95},
+                                                      {1.08, 0.86, 0.92},
+                                                      {1.05, 0.84, 0.9}}};
+
 /// How ABS works beside its slips. On a wet road all of it goes back to the plain ABS.
 struct AbsManner {
     /// At most, times a second that it changes its mind
@@ -165,11 +187,29 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
     const ElectronicsData::Slide heeded = vehicle.surroundings.water > 0.0
                                               ? ElectronicsData::Slide{.gain = kSlideGain, .from = kSlideFrom}
                                               : data.drySlide.value_or(ElectronicsData::Slide{});
-    const double slideGain = heeded.gain * lightness;
-    const double forSlide = slideGain > 0.0 ? slideGain * js::max(0.0, slide - heeded.from) : 0.0;
+    double slideGain = heeded.gain * lightness;
+    double slideFrom = heeded.from;
+    if (data.slideDial) {
+        // From 1, the most slide before it cuts, to 12, about the car's own in the middle; 0 is off
+        const int dial = std::clamp(dials.levels.slide.value_or(dials.levels.traction), 0, 12);
+        const ElectronicsData::Slide own =
+            vehicle.surroundings.water > 0.0
+                ? heeded
+                : data.drySlide.value_or(ElectronicsData::Slide{.gain = kSlideGain, .from = kSlideFrom});
+        const double turned = (dial - 1) / 11.0;
+        slideGain = dial > 0 ? own.gain * (0.45 + 1.1 * turned) : 0.0;
+        slideFrom = own.from * (1.45 - 0.9 * turned);
+    }
+    const double forSlide = slideGain > 0.0 ? slideGain * js::max(0.0, slide - slideFrom) : 0.0;
     const ElectronicsData::Tightening& tight = data.tightening;
-    const double cornering = js::max(
+    double cornering = js::max(
         tight.least, 1.0 - tight.gain * js::pow(std::abs(sideways) / kGravity, tight.exponent) - forSlide);
+    if (data.steered) {
+        const ChassisData& chassis = vehicle.car().chassis;
+        const double turned = std::abs(steering) * chassis.steeringLock * chassis.steeringRatio;
+        cornering = js::max(tight.least, cornering * (1.0 - (1.0 - data.steered->least) * lightness *
+                                                                js::min(1.0, turned / data.steered->full)));
+    }
 
     double wanted = setting * aim.scale * cornering;
     // The player's on a car that raced without traction control
@@ -181,7 +221,8 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
     const double wet = byDriver ? clamp(vehicle.surroundings.wetness, 0.0, 1.0) : 0.0;
     if (wet > 0.0) {
         // A share of the tyre's peak as it is now, not as it was when dry
-        const double share = fromScale(kTractionScale, level);
+        const double share =
+            level == 1 ? data.loosestShare.value_or(kTractionScale[0]) : fromScale(kTractionScale, level);
         const double caution = lowGripCaution(js::min(left.grip, right.grip));
         const double beside = 1.0 - lightness * (1.0 - besideSlide(share, slide));
         const double wetWanted = share * milder * aim.peak * caution * beside * cornering;
@@ -264,11 +305,14 @@ void DriverAids::limitLocking(DriverInput& input, const Vehicle& vehicle, const 
         added ? wet : js::max(wet, clamp((0.95 - js::min(wheels[0].grip, wheels[1].grip)) / 0.08, 0.0, 1.0));
     const auto towardsPlain = [](double from, double share) { return from + (1.0 - from) * share; };
     const double usualRate = vehicle.car().electronics.absRate;
+    const EnduranceAbs* map = vehicle.car().electronics.enduranceAbs
+                                  ? &kEnduranceAbs[static_cast<std::size_t>(level - 1)]
+                                  : nullptr;
     const AbsSettings settings{
         .rate = added ? js::min(usualRate, manner.rate + (kAddedWetRate - manner.rate) * wet) : usualRate,
         .releaseShare = 0.65,
         .buildShare = 0.16,
-        .buildScale = towardsPlain(manner.build, wet),
+        .buildScale = (map ? map->build : 1.0) * towardsPlain(manner.build, wet),
         .gain = 12.5,
         .least = 0.08,
         .lookahead = 0.016 * towardsPlain(manner.lookahead, slippery)};
@@ -284,12 +328,16 @@ void DriverAids::limitLocking(DriverInput& input, const Vehicle& vehicle, const 
         if (!wheel.front)
             aim.cornering =
                 js::max(kGuardLeast, 1.0 - kGuardGain * js::max(0.0, std::abs(wheel.slipAngle) - kGuardFrom));
-        if (dials.abs)
+        if (dials.abs && map)
+            aim.peakShare = wheel.front ? map->front : map->rear;
+        else if (dials.abs)
             aim.drySlip = fromTable(*dials.abs, level);
         else
             aim.peakShare = added ? fromScale(kAddedAbsScale, level) +
                                         (fromScale(kAbsScale, level) - fromScale(kAddedAbsScale, level)) * wet
                                   : fromScale(kAbsScale, level);
+        if (map && !dials.abs && !wheel.front)
+            aim.peakShare = (*aim.peakShare * map->rear) / map->front;
         const AbsInput seen{.slip = -wheel.slipRatio,
                             .wantedSlip = absSlip(aim),
                             .wheelAcceleration = (wheel.spin - spins_[i]) / kVehicleStep,

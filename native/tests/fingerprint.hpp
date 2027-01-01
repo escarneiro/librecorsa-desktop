@@ -3,9 +3,11 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <string>
 
 /// The inputs and the hashing of tools/fingerprint.ts, done the same way
 
@@ -75,6 +77,12 @@ public:
             b_ = (b_ ^ word) * 0x5bd1e995u;
             b_ ^= b_ >> 13;
         }
+    }
+    /// As the tools write it where they keep many
+    std::string text() const {
+        char out[24];
+        const int length = std::snprintf(out, sizeof out, "%x.%x", a_, b_);
+        return {out, static_cast<std::size_t>(length)};
     }
     bool matches(const Reference& r) const { return a_ == r.a && b_ == r.b; }
 

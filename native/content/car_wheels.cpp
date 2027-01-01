@@ -246,12 +246,16 @@ void refineTread(MeshPart& tyre) {
         return;
     // Only its own vertices: a rim may be in the same list
     std::vector<Vertex> vertices;
+    std::vector<VertexColour> colours;
     std::map<std::uint32_t, std::uint32_t> renumbered;
     std::vector<std::uint32_t> corners;
     for (const std::uint32_t i : tyre.indices) {
         const auto [at, fresh] = renumbered.try_emplace(i, static_cast<std::uint32_t>(vertices.size()));
-        if (fresh)
+        if (fresh) {
             vertices.push_back(tyre.vertices[i]);
+            if (!tyre.colours.empty())
+                colours.push_back(tyre.colours[i]);
+        }
         corners.push_back(at->second);
     }
     std::map<std::pair<std::uint32_t, std::uint32_t>, std::optional<std::uint32_t>> middles;
@@ -280,6 +284,12 @@ void refineTread(MeshPart& tyre) {
             made.uv[i] = mean(a.uv[i], b.uv[i]);
         at->second = static_cast<std::uint32_t>(vertices.size());
         vertices.push_back(made);
+        if (!colours.empty()) {
+            VertexColour colour{};
+            for (std::size_t i = 0; i < colour.size(); i++)
+                colour[i] = static_cast<std::uint16_t>((colours[from][i] + colours[to][i]) / 2);
+            colours.push_back(colour);
+        }
         return at->second;
     };
     std::vector<std::uint32_t> indices;
@@ -308,6 +318,7 @@ void refineTread(MeshPart& tyre) {
         }
     }
     tyre.vertices = std::move(vertices);
+    tyre.colours = std::move(colours);
     tyre.indices = std::move(indices);
 }
 

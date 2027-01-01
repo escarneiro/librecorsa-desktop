@@ -1,6 +1,7 @@
 #include "core/jsmath.hpp"
 #include "sim/vehicle_parts.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace lcd {
@@ -35,6 +36,18 @@ double Vehicle::towShare() const {
     return left == 1.0 ? 1.0 : 1.0 - car_.aero.tow * (1.0 - left);
 }
 
+Vehicle::Opened Vehicle::opened() const {
+    const std::optional<AeroData::Cooling>& step = car_.aero.cooling;
+    if (!step)
+        return {};
+    const double front = setup.frontDuctSteps;
+    const double rear = setup.rearDuctSteps;
+    const double radiator = setup.radiatorSteps;
+    return {.drag = front * step->frontDuctDrag + rear * step->rearDuctDrag + radiator * step->radiatorDrag,
+            .front = front * step->frontDuctLift + 0.65 * radiator * step->radiatorLift,
+            .rear = rear * step->rearDuctLift + 0.35 * radiator * step->radiatorLift};
+}
+
 double Vehicle::brakingLostToTow() const {
     const double share = towShare();
     return share < 1.0 && share > 0.05 ? (state_.air.drag * (1.0 - share)) / share / mass_ : 0.0;
@@ -62,6 +75,11 @@ Vehicle::Air Vehicle::airNow(double frontPoint, double rearPoint) {
     air.drag = tow * damage.drag;
     air.front = surroundings.wakeFrontDownforce * damage.frontDownforce;
     air.rear = surroundings.wakeRearDownforce * damage.rearDownforce;
+    if (const std::optional<AeroData::Sensitivity>& felt = car_.aero.sensitivity) {
+        air.drag = tow * (1.0 - felt->damageDrag * (1.0 - damage.drag));
+        air.front = 1.0 - felt->front * (1.0 - air.front);
+        air.rear = 1.0 - felt->rear * (1.0 - air.rear);
+    }
 
     air.flow = state_.velocity - surroundings.wind;
     const double ahead = dot(air.flow, axes_.forward);
@@ -92,16 +110,28 @@ void Vehicle::pushByWings(double time, const Air& air) {
 
     double down = 0.0;
     double frontDown = 0.0;
-    double drag = aero.drag * air.drag;
+    const Opened open = opened();
+    double drag = (aero.drag + open.drag) * air.drag;
+    const bool byParts =
+        std::ranges::any_of(aero.wings, [](const WingData& wing) { return wing.dragHeight.has_value(); });
+    const double bodyHeight = aero.dragHeight.value_or(0.0);
+    double moment = drag * bodyHeight;
     /// Moves `late` on towards `wanted` and gives what acts now
     const auto lagged = [&](double& late, double wanted) {
         late += (wanted - late) * follows;
         return wingResponse(wanted, late);
     };
+    Vector3 up = axes_.up;
+    if (aero.liftAcrossAir && air.speed > 1.0) {
+        const Vector3 across = up + air.flow * (-dot(up, air.flow) / (air.speed * air.speed));
+        if (const double size = length(across); size > 1e-6)
+            up = across * (1.0 / size);
+    }
     const auto press = [&](double force, double forwards) {
         down += force;
-        addForce(axes_.up * -force, onFloor(forwards));
+        addForce(up * -force, onFloor(forwards));
     };
+    const bool onStraights = aero.flaps && aero.flaps->onStraights;
     for (std::size_t i = 0; i < wings_.size(); i++) {
         const WingData& data = aero.wings[i];
         const Wing& wing = wings_[i];
@@ -118,24 +148,32 @@ void Vehicle::pushByWings(double time, const Air& air) {
             lift *= wing.liftForYaw->at(out.yaw);
         if (wing.dragForYaw)
             wingDrag *= wing.dragForYaw->at(out.yaw);
+        if (data.open && (onStraights ? !flapRules.lowGrip || data.place != WingData::Place::Rear
+                                      : data.place != WingData::Place::Front)) {
+            lift *= 1.0 + (data.open->lift - 1.0) * state_.flaps.open;
+            wingDrag *= 1.0 + (data.open->drag - 1.0) * state_.flaps.open;
+        }
         const double share = data.place == WingData::Place::Front  ? air.front
                              : data.place == WingData::Place::Rear ? air.rear
                                                                    : 0.5 * (air.front + air.rear);
         const double force = air.pressure * lagged(out.wings[i], lift * data.area * share);
-        drag += wingDrag * data.area * air.drag;
+        const double part = wingDrag * data.area * air.drag;
+        drag += part;
+        moment += part * data.dragHeight.value_or(bodyHeight);
         frontDown += force * ((data.forwards + toRear_) / wheelbase);
         press(force, data.forwards);
     }
-    const double frontBody = air.pressure * lagged(out.frontBody, aero.frontLift);
-    const double rearBody = air.pressure * lagged(out.rearBody, aero.rearLift);
+    const double frontBody = air.pressure * lagged(out.frontBody, aero.frontLift + open.front);
+    const double rearBody = air.pressure * lagged(out.rearBody, aero.rearLift + open.rear);
     frontDown += frontBody;
     press(frontBody, toFront_);
     press(rearBody, -toRear_);
 
-    const double dragForce =
-        0.5 * surroundings.airDensity * air.speed * air.speed * lagged(out.lateDrag, drag);
+    const double dragArea = lagged(out.lateDrag, drag);
+    const double dragForce = 0.5 * surroundings.airDensity * air.speed * air.speed * dragArea;
+    const double acting = lagged(out.lateDragMoment, moment);
     out.lagging = true;
-    dragAlong(air.flow, air.speed, dragForce);
+    dragAlong(air.flow, air.speed, dragForce, byParts && dragArea > 1e-6 ? acting / dragArea : bodyHeight);
     pushFromSide(air.flow);
     out.downforce = down;
     out.frontDownforce = frontDown;
@@ -151,9 +189,15 @@ void Vehicle::pushByMap(double time, const Air& air, const AeroMap& map) {
     const AeroMap::Reading at = map.at(out.frontHeight, out.rearHeight);
     const double lift = map.lift * (at.lift * forRoll.lift.at(roll) * forYaw.lift.at(air.yaw));
     const double balance = clamp(at.balance + forRoll.balance.at(roll) + forYaw.balance.at(air.yaw), 0.0, 1.0);
-    double drag = map.drag * (at.drag * forRoll.drag.at(roll) * forYaw.drag.at(air.yaw));
-    double front = air.pressure * (lift * balance);
-    double rear = air.pressure * (lift * (1.0 - balance));
+    const Opened open = opened();
+    // The rear wing's flap alone, with its share of the drag that both take off
+    const double flap = state_.flaps.open;
+    const double both = std::abs(map.open.front) + std::abs(map.open.rear);
+    const double flapDrag = both > 0.0 ? (map.open.drag * std::abs(map.open.rear)) / both : map.open.drag;
+    double drag =
+        map.drag * (at.drag * forRoll.drag.at(roll) * forYaw.drag.at(air.yaw)) + flapDrag * flap + open.drag;
+    double front = air.pressure * (lift * balance + open.front);
+    double rear = air.pressure * (lift * (1.0 - balance) + map.open.rear * flap + open.rear);
     for (std::size_t i = 0; i < wings_.size(); i++) {
         const WingData& data = aero.wings[i];
         const double angle = data.angle + (air.rake - staticRake_);
@@ -173,16 +217,14 @@ void Vehicle::pushByMap(double time, const Air& air, const AeroMap& map) {
 
     addForce(axes_.up * -out.frontDownforce, onFloor(toFront_));
     addForce(axes_.up * -out.rearDownforce, onFloor(-toRear_));
-    dragAlong(air.flow, air.speed, out.drag);
+    dragAlong(air.flow, air.speed, out.drag, aero.dragHeight.value_or(0.0));
     pushFromSide(air.flow);
 }
 
 /// @param force against the car's way through the air
-void Vehicle::dragAlong(const Vector3& air, double speed, double force) {
+void Vehicle::dragAlong(const Vector3& air, double speed, double force, double height) {
     if (speed > 1e-3)
-        addForce(air * -(force / speed),
-                 rotated({0.0, car_.aero.dragHeight.value_or(0.0), 0.0}, state_.orientation) +
-                     state_.position);
+        addForce(air * -(force / speed), rotated({0.0, height, 0.0}, state_.orientation) + state_.position);
 }
 
 void Vehicle::pushFromSide(const Vector3& air) {

@@ -23,34 +23,10 @@ constexpr double kPi = std::numbers::pi;
 /// Length of the upshift's ignition-cut envelope (s)
 constexpr double kUpshiftSeconds = 0.06;
 
-// The web's DEFAULT_POP_TUNING (no car's bank here changes it: the web's mods can't)
-constexpr double kDownshiftGain = 0.42;
-constexpr double kLiftGain = 0.4;
-constexpr double kCrackleGain = 0.28;
-constexpr std::array<double, 2> kGainJitter{0.88, 1.08};
-constexpr std::array<double, 2> kPitchRange{0.95, 1.05};
-constexpr std::array<double, 2> kDownshiftDelay{0.04, 0.08};
-constexpr std::array<double, 2> kCooldown{0.12, 0.18};
-constexpr double kLiftCooldown = 0.25;
-constexpr int kMaxLiftBurst = 3;
-constexpr std::array<double, 2> kLiftBurstGap{0.06, 0.15};
-constexpr double kCracklePerSecond = 3.5;
-constexpr double kLiftTimerOnDownshift = 0.65;
 /// One-shots that may sound at once (the web version makes a new source for each: here they are made beforehand)
 constexpr std::size_t kShotVoices = 24;
 
 double clamp01(double x) { return js::min(1.0, js::max(0.0, x)); }
-
-/// The web's `shiftBlipLevel`: the throttle `t` s into a down-shift's blip
-double shiftBlipLevel(const std::optional<SoundBankManifest::Blip>& blip, double t) {
-    if (!blip || t < 0.0 || t >= blip->end)
-        return 0.0;
-    if (t < blip->rise)
-        return (blip->level * t) / js::max(1e-6, blip->rise);
-    if (t < blip->hold)
-        return blip->level;
-    return blip->level * (1.0 - (t - blip->hold) / js::max(1e-6, blip->end - blip->hold));
-}
 
 /// The web's `loadFilterHz`
 double loadFilterHz(const SoundBankManifest::LoadFilter& spec, double load) {
@@ -187,6 +163,13 @@ WhineMix gearWhineMix(const SoundBankManifest::GearWhine& spec, double rpm, int 
             .gain = levelOfView(spec.view, viewMix) * clamp01(std::isfinite(load) ? load : 0.0)};
 }
 
+WhineMix motorMix(const SoundBankManifest::Motor& spec, double rpm, double power, double viewMix) {
+    const double kw = std::isfinite(power) ? std::abs(power) : 0.0;
+    return {
+        .rate = js::min(4.0, js::max(0.25, (std::isfinite(rpm) ? rpm : 0.0) / js::max(1.0, spec.baseRpm))),
+        .gain = levelOfView(spec.view, viewMix) * js::pow(clamp01(kw / js::max(1e-3, spec.fullPower)), 0.6)};
+}
+
 MeshMix gearMeshMix(const SoundBankManifest::GearMesh& spec, const std::array<double, 2>& view, double rpm,
                     int gear, double load, double onness, double viewMix, double shaftSpeed) {
     if (gear < 1 || static_cast<std::size_t>(gear) > spec.pairs.size() || !std::isfinite(rpm) || rpm <= 0.0)
@@ -226,55 +209,99 @@ double lerpTable(const SoundTable& table, double x) {
     return table.back()[1];
 }
 
+double shiftBlipLevel(const std::optional<SoundBankManifest::Blip>& blip, double t) {
+    if (!blip || t < 0.0 || t >= blip->end)
+        return 0.0;
+    if (t < blip->rise)
+        return (blip->level * t) / js::max(1e-6, blip->rise);
+    if (t < blip->hold)
+        return blip->level;
+    return blip->level * (1.0 - (t - blip->hold) / js::max(1e-6, blip->end - blip->hold));
+}
+
 SoundBankManifest readBankManifest(std::string_view text) {
     const Json json = Json::parse(text, nullptr, false);
     if (json.is_discarded() || !json.is_object())
         throw std::runtime_error("Sound bank: manifest.json is not a JSON object");
     Reader read;
     SoundBankManifest out;
-    // Read by the web version for opponents only, or not at all for the player's car (see sound_bank.hpp)
-    read.onlyKnown(json,
-                   {"source",
-                    "sampleRate",
-                    "loopSeconds",
-                    "engine",
-                    "granular",
-                    "turbo",
-                    "turboMix",
-                    "transmission",
-                    "transmissionMix",
-                    "oneshots",
-                    "backfire",
-                    "silentEvents",
-                    "rpmShots",
-                    "engineFront",
-                    "throttleGainFront",
-                    "cone",
-                    "throttleCurve",
-                    "throttleGain",
-                    "flatEngine",
-                    "rpmFloor",
-                    "limiterParamEffect",
-                    "lift",
-                    "skid",
-                    "tractionControl",
-                    "wind",
-                    "tyreRolling",
-                    "bodywork",
-                    "limiterRetriggerS",
-                    "shift",
-                    "driveline",
-                    "mgu",
-                    "gearWhine",
-                    "gearMesh",
-                    "gearMeshInt",
-                    "loadFilter",
-                    "viewTone"},
+    // Some of it the web version doesn't read for the player's car either (see sound_bank.hpp)
+    read.onlyKnown(json, {"source",       "normalisation",
+                          "sampleRate",   "loopSeconds",
+                          "engine",       "granular",
+                          "turbo",        "turboMix",
+                          "transmission", "transmissionMix",
+                          "oneshots",     "backfire",
+                          "silentEvents", "rpmShots",
+                          "engineFront",  "throttleGainFront",
+                          "cone",         "throttleCurve",
+                          "throttleGain", "flatEngine",
+                          "rpmFloor",     "limiterParamEffect",
+                          "lift",         "popTuning",
+                          "skid",         "tractionControl",
+                          "wind",         "tyreRolling",
+                          "bodywork",     "limiterRetriggerS",
+                          "shift",        "driveline",
+                          "mgu",          "gearWhine",
+                          "gearMesh",     "gearMeshInt",
+                          "loadFilter",   "viewTone"},
                    "", "not a part of a sound bank");
     if (const auto rate = read.number(json, "sampleRate", ""))
         out.sampleRate = *rate;
-    if (json.contains("granular"))
-        out.notes.push_back("its engine's recorded sweeps (granular) aren't played here: its loops are");
+    if (json.contains("granular") && read.object(json.at("granular"), "granular")) {
+        const Json& from = json.at("granular");
+        read.onlyKnown(from, {"tracks", "mix", "trigger", "window", "lockstep"}, "granular", "not a part of it");
+        SoundBankManifest::Granular granular;
+        granular.options.trigger = read.number(from, "trigger", "granular").value_or(granular.options.trigger);
+        granular.options.window = read.number(from, "window", "granular").value_or(granular.options.window);
+        const Json lockstep = from.value("lockstep", Json(false));
+        if (!lockstep.is_boolean())
+            read.problem("granular.lockstep", "neither true nor false");
+        granular.options.lockstep = lockstep == true;
+        // A microphone without a level isn't heard
+        const auto level = [&](const char* view, const std::string& microphone) {
+            const Json mix = from.value("mix", Json::object());
+            const Json levels = mix.is_object() ? mix.value(view, Json::object()) : Json();
+            if (!levels.is_object() || !levels.value(microphone, Json(0.0)).is_number()) {
+                read.problem(std::string("granular.mix.") + view, "not a level for each microphone");
+                return 0.0;
+            }
+            return levels.value(microphone, 0.0);
+        };
+        const Json tracks = from.value("tracks", Json());
+        if (!tracks.is_array())
+            read.problem("granular.tracks", "not a list");
+        for (std::size_t i = 0; tracks.is_array() && i < tracks.size(); i++) {
+            const Json& entry = tracks[i];
+            const std::string at = "granular.tracks[" + std::to_string(i) + "]";
+            if (!read.object(entry, at))
+                continue;
+            read.onlyKnown(entry, {"file", "layer", "source", "samples", "grains", "channels", "rms", "seconds"}, at,
+                           "not a part of a sweep");
+            SoundBankManifest::Granular::Track track;
+            track.file = read.file(entry, at);
+            const Json layer = entry.value("layer", Json());
+            if (layer != "on" && layer != "off")
+                read.problem(at + ".layer", "neither \"on\" nor \"off\"");
+            track.on = layer == "on";
+            const Json source = entry.value("source", Json());
+            if (!source.is_string())
+                read.problem(at + ".source", "missing");
+            else
+                track.levels = {level("ext", source.get<std::string>()), level("int", source.get<std::string>())};
+            track.samples = read.needed(entry, "samples", at);
+            const Json grains = entry.value("grains", Json());
+            if (!grains.is_array() || grains.size() < 2 ||
+                !std::ranges::all_of(grains, [](const Json& n) { return n.is_number() && std::isfinite(n.get<double>()); }))
+                read.problem(at + ".grains", "not two places in it at least");
+            else
+                track.grains = grains.get<std::vector<double>>();
+            granular.tracks.push_back(std::move(track));
+        }
+        // Without any, its loops play
+        if (!granular.tracks.empty())
+            out.granular = std::move(granular);
+    }
 
     const std::array<const char*, 2> views{"ext", "int"};
     // A loop of a grid. `axis` is its key's name; `own`, the tables it may have of its own
@@ -418,6 +445,22 @@ SoundBankManifest readBankManifest(std::string_view text) {
             if (from.contains("gain"))
                 d.view = read.perView(from.at("gain"), "driveline.gain", 1.0);
             out.driveline = d;
+        }
+    }
+    if (json.contains("mgu")) {
+        const Json& from = json.at("mgu");
+        if (read.object(from, "mgu")) {
+            read.onlyKnown(from, {"file", "channels", "rms", "baseRpm", "fullKw", "gain"}, "mgu",
+                           "not a part of it");
+            SoundBankManifest::Motor m;
+            m.file = read.file(from, "mgu");
+            m.baseRpm = read.needed(from, "baseRpm", "mgu");
+            m.fullPower = read.needed(from, "fullKw", "mgu");
+            if (!(m.baseRpm > 0.0 && m.fullPower > 0.0))
+                read.problem("mgu", "baseRpm and fullKw have to be above 0");
+            if (from.contains("gain"))
+                m.view = read.perView(from.at("gain"), "mgu.gain", 1.0);
+            out.motor = std::move(m);
         }
     }
     if (json.contains("gearWhine")) {
@@ -607,7 +650,8 @@ SoundBankManifest readBankManifest(std::string_view text) {
                 const Json& entry = skid.at(views[v]);
                 if (!read.object(entry, at))
                     continue;
-                read.onlyKnown(entry, {"file", "channels", "rms", "gain", "rate"}, at, "not a part of a skid loop");
+                read.onlyKnown(entry, {"file", "channels", "seconds", "rms", "gain", "rate"}, at,
+                               "not a part of a skid loop");
                 out.skid[v] = SoundBankManifest::Skid{read.file(entry, at), read.number(entry, "gain", at),
                                                      read.number(entry, "rate", at)};
             }
@@ -616,7 +660,7 @@ SoundBankManifest readBankManifest(std::string_view text) {
     if (json.contains("tractionControl")) {
         const Json& tc = json.at("tractionControl");
         if (read.object(tc, "tractionControl")) {
-            read.onlyKnown(tc, {"file", "channels", "rms", "gain", "rate", "release", "views"},
+            read.onlyKnown(tc, {"file", "channels", "seconds", "rms", "gain", "rate", "release", "views"},
                            "tractionControl", "not a part of it");
             SoundBankManifest::Traction t;
             t.file = read.file(tc, "tractionControl");
@@ -699,6 +743,30 @@ SoundBankManifest readBankManifest(std::string_view text) {
             }
         }
     }
+    // Only with all of its parts, as in the web version
+    if (std::vector<SoundBankManifest::Loop> ahead =
+            loops("engineFront", "rpm", {"gain", "throttle", "rate"});
+        !ahead.empty() && json.contains("cone") && json.contains("throttleGainFront")) {
+        SoundBankManifest::Front front;
+        front.engine = std::move(ahead);
+        // (The web version plays them without their own)
+        for (SoundBankManifest::Loop& loop : front.engine) {
+            loop.throttle.clear();
+            loop.rate.clear();
+        }
+        if (const Json& gains = json.at("throttleGainFront"); read.object(gains, "throttleGainFront")) {
+            read.onlyKnown(gains, {"on", "off"}, "throttleGainFront", "not a layer");
+            front.throttle = {read.table(gains, "on", "throttleGainFront"),
+                              read.table(gains, "off", "throttleGainFront")};
+        }
+        if (const Json& cone = json.at("cone"); read.object(cone, "cone")) {
+            read.onlyKnown(cone, {"rear", "front", "lowpassHz"}, "cone", "not a part of it");
+            front.rearGain = read.table(cone, "rear", "cone");
+            front.frontGain = read.table(cone, "front", "cone");
+            front.lowpass = read.table(cone, "lowpassHz", "cone");
+        }
+        out.front = std::move(front);
+    }
     if (json.contains("flatEngine")) {
         if (!json.at("flatEngine").is_boolean())
             read.problem("flatEngine", "not true or false");
@@ -772,6 +840,41 @@ SoundBankManifest readBankManifest(std::string_view text) {
             out.downshiftPopChance = read.number(lift, "downshiftPopChance", "lift");
         }
     }
+    if (json.contains("popTuning") && read.object(json.at("popTuning"), "popTuning")) {
+        const Json& pops = json.at("popTuning");
+        const auto one = [&](const char* key, double& value) {
+            if (const auto found = read.number(pops, key, "popTuning"))
+                value = *found;
+        };
+        const auto two = [&](const char* key, std::array<double, 2>& range) {
+            const auto found = pops.find(key);
+            if (found == pops.end())
+                return;
+            if (found->is_array() && found->size() == 2 && (*found)[0].is_number() && (*found)[1].is_number())
+                range = {(*found)[0].get<double>(), (*found)[1].get<double>()};
+            else
+                read.problem("popTuning." + std::string(key), "not two numbers");
+        };
+        read.onlyKnown(pops,
+                       {"downshiftGain", "liftGain", "crackleGain", "gainJitter", "pitchRange",
+                        "downshiftChance", "downshiftDelayRangeS", "cooldownRangeS", "liftCooldownS",
+                        "maxLiftBurstCount", "liftBurstGapRangeS", "crackleRatePerS",
+                        "liftTimerOnDownshiftS"},
+                       "popTuning", "not a part of it");
+        one("downshiftGain", out.pops.downshiftGain);
+        one("liftGain", out.pops.liftGain);
+        one("crackleGain", out.pops.crackleGain);
+        two("gainJitter", out.pops.gainJitter);
+        two("pitchRange", out.pops.pitchRange);
+        out.pops.downshiftChance = read.number(pops, "downshiftChance", "popTuning");
+        two("downshiftDelayRangeS", out.pops.downshiftDelay);
+        two("cooldownRangeS", out.pops.cooldown);
+        one("liftCooldownS", out.pops.liftCooldown);
+        one("maxLiftBurstCount", out.pops.maxLiftBurst);
+        two("liftBurstGapRangeS", out.pops.liftBurstGap);
+        one("crackleRatePerS", out.pops.cracklePerSecond);
+        one("liftTimerOnDownshiftS", out.pops.liftTimerOnDownshift);
+    }
     if (!read.problems.empty()) {
         std::string message = "Sound bank: manifest.json can't be played:";
         for (const std::string& problem : read.problems)
@@ -789,10 +892,23 @@ std::vector<std::string> SoundBankManifest::engineFiles() const {
     return out;
 }
 
+bool SoundBankManifest::sweepsIn(const std::map<std::string, std::shared_ptr<const SoundBuffer>>& files) const {
+    return granular && std::ranges::all_of(granular->tracks, [&](const Granular::Track& track) {
+               const auto file = files.find(track.file);
+               return file != files.end() && file->second && file->second->frames() > 0;
+           });
+}
+
 std::vector<std::string> SoundBankManifest::files() const {
     std::vector<std::string> out = engineFiles();
+    if (granular)
+        for (const auto& track : granular->tracks)
+            out.push_back(track.file);
     for (const auto* list : {&turbo, &transmission})
         for (const auto& loop : *list)
+            out.push_back(loop.file);
+    if (front)
+        for (const auto& loop : front->engine)
             out.push_back(loop.file);
     for (const auto& shot : oneshots)
         out.push_back(shot.file);
@@ -808,6 +924,8 @@ std::vector<std::string> SoundBankManifest::files() const {
         out.insert(out.end(), tractionControl->viewFiles.begin(), tractionControl->viewFiles.end());
     if (gearWhine)
         out.push_back(gearWhine->file);
+    if (motor)
+        out.push_back(motor->file);
     for (const auto* mesh : {&gearMesh, &gearMeshInside})
         if (*mesh)
             for (const auto& pair : (*mesh)->pairs) {
@@ -876,6 +994,12 @@ void LoopVoice::stop() {
     wasActive_ = false;
 }
 
+void LoopVoice::renew() {
+    stop();
+    gain_.gain.reset(0.0f);
+    silentFor_ = 0.0;
+}
+
 LoopGrid::LoopGrid(SoundGraph& graph, SoundNode& destination,
                    const std::vector<const SoundBankManifest::Loop*>& loops, SoundRandom& random,
                    const std::vector<SoundNode*>& destinations, bool own) {
@@ -907,6 +1031,14 @@ std::optional<double> LoopGrid::firstKey() const {
     if (voices_.empty())
         return std::nullopt;
     return voices_.front()->key;
+}
+
+void LoopGrid::renew() {
+    for (auto& voice : voices_)
+        voice->renew();
+    glideX_ = glideTarget_ = 0.0;
+    glideTau_ = 0.02;
+    glideT_ = -1.0;
 }
 
 LoopVoice* LoopGrid::voiceFor(double key) {
@@ -1118,6 +1250,8 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
         bodyworkVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
     if (m.gearWhine)
         whineVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
+    if (m.motor)
+        motorVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
     if (m.gearMesh)
         meshVoices_ = makeMesh(*m.gearMesh);
     if (m.gearMeshInside)
@@ -1144,7 +1278,21 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
     backfiresPlaying_.reserve(kShotVoices);
 
     // The files: the engine's are needed, the rest stay silent without theirs (as the web version's do)
-    for (std::size_t v = 0; v < 2; v++) {
+    if (m.sweepsIn(files)) {
+        std::vector<GranularNode::Track> tracks;
+        for (const auto& track : m.granular->tracks) {
+            auto sweep = buffer(track.file);
+            // Of another length once decoded (at another rate): the places in it move along
+            const double scale = static_cast<double>(sweep->frames()) / js::max(1.0, track.samples);
+            std::vector<double> grains = track.grains;
+            for (double& place : grains)
+                place *= scale;
+            tracks.push_back({std::move(sweep), std::move(grains), track.on, track.levels});
+        }
+        granular_ = &graph.add<GranularNode>(std::move(tracks), m.granular->options, *viewBus_[kOutside],
+                                             *viewBus_[kInside]);
+    }
+    for (std::size_t v = 0; v < 2 && granular_ == nullptr; v++) {
         for (const auto& loop : m.engine[v]) {
             auto b = buffer(loop.file);
             if (!b)
@@ -1171,6 +1319,8 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
             tcViewVoices_[v]->buffer = buffer(m.tractionControl->viewFiles[v]);
     if (m.gearWhine)
         whineVoice_->buffer = buffer(m.gearWhine->file);
+    if (m.motor)
+        motorVoice_->buffer = buffer(m.motor->file);
     for (const auto& [spec, voices] :
          {std::pair{&m.gearMesh, &meshVoices_}, std::pair{&m.gearMeshInside, &meshVoicesInside_}}) {
         for (std::size_t i = 0; i < voices->size(); i++) {
@@ -1262,6 +1412,10 @@ bool SoundBank::hasSkid() const {
 
 bool SoundBank::hasWind() const { return windVoice_ && windVoice_->buffer; }
 
+bool SoundBank::hasTyreRolling() const {
+    return rollingVoice_ && rollingVoice_->buffer;
+}
+
 double SoundBank::perView(const std::array<double, 2>& levels) const {
     return levels[kOutside] * js::cos(viewMix_ * kPi * 0.5) + levels[kInside] * js::sin(viewMix_ * kPi * 0.5);
 }
@@ -1304,8 +1458,8 @@ SoundBank::ShotVoice* SoundBank::playOneshot(std::string_view role, double gain,
 
 void SoundBank::exhaustPop(std::string_view role, double baseGain, double when) {
     // A pop with a little of its gain and pitch by chance
-    const double gain = baseGain * sampleRange(kGainJitter, random_);
-    const double rate = sampleRange(kPitchRange, random_);
+    const double gain = baseGain * sampleRange(manifest_.pops.gainJitter, random_);
+    const double rate = sampleRange(manifest_.pops.pitchRange, random_);
     playOneshot(role, gain, when, rate);
 }
 
@@ -1449,13 +1603,13 @@ void SoundBank::update(const BankInputs& in, double dt) {
                 if (!manual)
                     playOneshot("gear_down", 0.55);
                 // A blip on the overrun: unburnt fuel bangs in the exhaust, and crackle carries on
-                const double blipPop = m.downshiftPopChance.value_or(0.5);
+                const double blipPop = m.pops.downshiftChance.value_or(m.downshiftPopChance.value_or(0.5));
                 if (blipPop > 0.0 && in.throttle < 0.2 && in.rpm > m.popMinRpm.value_or(8200.0)) {
-                    liftTimer_ = js::max(liftTimer_, kLiftTimerOnDownshift);
+                    liftTimer_ = js::max(liftTimer_, m.pops.liftTimerOnDownshift);
                     if (popCooldown_ == 0.0 && random_.next() < blipPop) {
-                        const double delay = sampleRange(kDownshiftDelay, random_);
-                        exhaustPop(in.inside ? "backfire_int" : "pop_ext", kDownshiftGain, delay);
-                        popCooldown_ = sampleRange(kCooldown, random_);
+                        const double delay = sampleRange(m.pops.downshiftDelay, random_);
+                        exhaustPop(in.inside ? "backfire_int" : "pop_ext", m.pops.downshiftGain, delay);
+                        popCooldown_ = sampleRange(m.pops.cooldown, random_);
                     }
                 }
             }
@@ -1527,6 +1681,7 @@ void SoundBank::update(const BankInputs& in, double dt) {
     const double engineAlive = in.stalled ? 0.0 : 1.0;
     // A `throttleCut` bank's loops follow their gains within a mix block, as the source's event does
     const double engineTau = direct ? 0.006 : shifting ? 0.012 : tau;
+    GranularNode::Weights weights;
     for (std::size_t view = 0; view < 2; view++) {
         const double onness = lerpTable(m.throttleCurve[view], effThrottle);
         const auto& gains = m.throttleGain[view];
@@ -1536,9 +1691,16 @@ void SoundBank::update(const BankInputs& in, double dt) {
                             shiftOffScale * engineAlive;
         const double viewLevel = view == kInside ? viewMix_ : 1.0 - viewMix_;
         const bool active = viewLevel > 0.002 && engineAlive > 0.0;
+        if (granular_ != nullptr) {
+            weights.on[view] = active ? wOn : 0.0;
+            weights.off[view] = active ? wOff : 0.0;
+            continue;
+        }
         on_[view]->update(rpm, active ? wOn : 0.0, true, now, dt, engineTau, pitchTau, 1.0, effThrottle);
         off_[view]->update(rpm, active ? wOff : 0.0, true, now, dt, engineTau, pitchTau, 1.0, effThrottle);
     }
+    if (granular_ != nullptr)
+        granular_->set(rpm, weights, now, pitchTau, engineTau);
     if (!m.rpmShots[0].empty() || !m.rpmShots[1].empty())
         updateRpmShots(engineAlive > 0.0 ? rpm : -1.0, effThrottle, now);
 
@@ -1611,6 +1773,11 @@ void SoundBank::update(const BankInputs& in, double dt) {
         updateMesh(*m.gearMeshInside, meshVoicesInside_, {0.0, m.gearMeshInside->view[kInside]}, in, shafts,
                    effThrottle, onnessExt, dsFade, now, dt);
 
+    if (motorVoice_) {
+        const WhineMix motor = motorMix(*m.motor, in.motorRpm, in.motorPower, viewMix_);
+        motorVoice_->set(motor.gain, motor.rate, now, dt, 0.04, 0.03);
+    }
+
     // The source's own backfire: one per lift, from the pedal at its trigger down to its maximum
     if (const auto& bf = m.backfire) {
         if (foot >= bf->triggerGas) {
@@ -1655,20 +1822,23 @@ void SoundBank::update(const BankInputs& in, double dt) {
             const std::string_view role = in.inside                ? "backfire_int"
                                           : random_.next() < 0.5 ? "backfire_ext"
                                                                  : "pop_ext";
-            const int count = 1 + static_cast<int>(std::floor(random_.next() * kMaxLiftBurst));
+            const double most = js::max(1.0, std::floor(m.pops.maxLiftBurst + 0.5));
+            const int count = most == 1.0   ? 1
+                              : most == 2.0 ? (random_.next() < 0.7 ? 1 : 2)
+                                            : 1 + static_cast<int>(std::floor(random_.next() * most));
             double delay = 0.0;
             for (int i = 0; i < count; i++) {
-                exhaustPop(role, kLiftGain, delay);
-                delay += sampleRange(kLiftBurstGap, random_);
+                exhaustPop(role, m.pops.liftGain, delay);
+                delay += sampleRange(m.pops.liftBurstGap, random_);
             }
-            popCooldown_ = kLiftCooldown;
+            popCooldown_ = m.pops.liftCooldown;
         }
     }
     liftTimer_ = js::max(0.0, liftTimer_ - dt);
     if (!m.backfire && liftTimer_ > 0.0 && foot < 0.1 && rpm > m.crackleMinRpm.value_or(9000.0) &&
-        popCooldown_ == 0.0 && random_.next() < dt * kCracklePerSecond) {
-        exhaustPop(in.inside ? "backfire_int" : "pop_ext", kCrackleGain, 0.0);
-        popCooldown_ = sampleRange(kCooldown, random_);
+        popCooldown_ == 0.0 && random_.next() < dt * m.pops.cracklePerSecond) {
+        exhaustPop(in.inside ? "backfire_int" : "pop_ext", m.pops.crackleGain, 0.0);
+        popCooldown_ = sampleRange(m.pops.cooldown, random_);
     }
     prevThrottle_ = foot;
 

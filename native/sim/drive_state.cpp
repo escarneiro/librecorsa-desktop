@@ -35,6 +35,39 @@ TyreStand standOf(const Vehicle& vehicle, const VehicleWheel& wheel, const CarPo
 
 } // namespace
 
+namespace {
+
+std::optional<BoostReading> boostOf(const DrivenCar& car) {
+    const Vehicle& vehicle = car.vehicle();
+    const std::optional<HybridData>& hybrid = vehicle.car().hybrid;
+    if (!hybrid || !hybrid->formula)
+        return std::nullopt;
+    const Drivetrain& drive = vehicle.state().drive;
+    BoostReading out{.pushes = car.pushes(), .of2026 = hybrid->formula->of2026};
+    if (!out.of2026) {
+        if (const double most = hybrid->formula->lapDrive; most > 0.0 && std::isfinite(most))
+            out.toGive = js::max(0.0, js::min(most - drive.lapDriven, drive.battery));
+        return out;
+    }
+    out.boosts = car.boosts();
+    out.lowGrip = car.lowGrip();
+    out.toGive = drive.battery;
+    out.lapCharge = vehicle.lapCharge();
+    out.toCharge = js::max(0.0, *out.lapCharge - drive.lapCharged);
+    using Overtake = BoostReading::Overtake;
+    const std::optional<FlapData>& flaps = vehicle.car().aero.flaps;
+    if (out.lowGrip)
+        out.overtake = Overtake::LowGrip;
+    else if (flaps && flaps->onStraights && car.raceAids.racing)
+        out.overtake = car.overtakes()                              ? Overtake::On
+                       : car.overtakesByItself()                    ? Overtake::ByItself
+                       : car.overtakeMode().mayBeUsed(car.raceAids) ? Overtake::Available
+                                                                    : Overtake::Locked;
+    return out;
+}
+
+} // namespace
+
 DriveState stateOf(const DrivenCar& car) {
     const Vehicle& vehicle = car.vehicle();
     const VehicleState& from = vehicle.state();
@@ -107,7 +140,24 @@ DriveState stateOf(const DrivenCar& car) {
     out.shaftTorque = from.wheels[left].driveTorque + from.wheels[right].driveTorque;
     out.boostBar = vehicle.boostBar();
     out.pose.steering = car.steering();
+    out.dials = car.tuner();
+    if (vehicle.car().aero.flaps)
+        out.flaps = {.open = from.flaps.opening,
+                     .available = from.flaps.available,
+                     .queued = from.flaps.kept.has_value(),
+                     .onStraights = vehicle.car().aero.flaps->onStraights,
+                     .word = car.flapWord()};
+    if (vehicle.car().hybrid && vehicle.car().hybrid->formula)
+        out.energyMode = car.energyMode();
+    out.boost = boostOf(car);
+    out.pose.boosts = out.boost && out.boost->pushes;
+    if (const std::optional<FlapData>& flaps = vehicle.car().aero.flaps)
+        out.pose.flaps = {flaps->onStraights ? from.flaps.open : 0.0,
+                          flaps->onStraights && vehicle.flapRules.lowGrip ? 0.0 : from.flaps.open};
     out.steeringLock = car.vehicle().lock() * kDegrees;
+    out.brakeBias = car.tuner()[static_cast<std::size_t>(TunerDial::BrakeBiasPct)].value_or(56.0);
+    out.engineMap =
+        static_cast<int>(car.tuner()[static_cast<std::size_t>(TunerDial::EngineMap)].value_or(1.0));
     out.pose.longitudinalG = from.longitudinalG;
     // The vehicle's is + to the left
     out.pose.lateralG = -from.lateralG;
@@ -116,6 +166,24 @@ DriveState stateOf(const DrivenCar& car) {
     out.gear = from.drive.gear;
     out.clutchGrip = from.drive.clutch;
     out.engineRpm = vehicle.engineRpm();
+    if (const std::optional<HybridData>& hybrid = vehicle.car().hybrid) {
+        const Drivetrain& drive = from.drive;
+        const GearboxData& box = vehicle.car().gearbox;
+        MotorReading& motor = out.motor.emplace();
+        motor.charge = drive.battery / js::max(1.0, hybrid->capacity) * 100.0;
+        motor.power = drive.motorTorque * drive.engineSpeed / 1000.0;
+        motor.alone = drive.electric;
+        motor.rpm = out.engineRpm;
+        if (hybrid->onGearbox && drive.gear != 0) {
+            const double ratio =
+                (drive.gear > 0 ? box.ratios[static_cast<std::size_t>(drive.gear - 1)] : box.reverse) *
+                box.finalDrive;
+            if (ratio > 0.0)
+                motor.rpm = std::abs(out.shaftSpeed) * ratio * 30.0 / std::numbers::pi;
+        }
+        if (motor.alone)
+            out.engineRpm = 0.0;
+    }
     out.fuel = car.fuel();
     out.traction = car.electronics().traction();
     out.brakes = car.electronics().brakes();

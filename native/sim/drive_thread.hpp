@@ -4,6 +4,8 @@
 #include "sim/cool_down.hpp"
 #include "sim/drive_force.hpp"
 #include "sim/drive_state.hpp"
+#include "sim/online_cars.hpp"
+#include "sim/own_race.hpp"
 #include "sim/pit_crew.hpp"
 #include "sim/player_limits.hpp"
 #include "sim/replay.hpp"
@@ -16,9 +18,16 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace lcd {
+
+/// A car as a replay keeps it, without its lap and its race
+/// @param id as `ReplayCar::id`
+ReplayCar replayCarOf(int id, const DrivenCar& car);
+/// Where it was then, for a flashback
+DrivenCar::Before placeOf(const ReplayCar& car);
 
 /// How well the simulation keeps time
 struct DriveStats {
@@ -86,9 +95,39 @@ public:
     void startQualifying(double seconds, std::uint32_t seed, const RaceSetup& setup);
     /// The player has had enough of it
     void endQualifying();
+    /// Finds out how long a flying lap at full pace takes in this car, beside the drive:
+    /// `DriveState::usualLap`
+    void measureUsualLap();
     /// The control that calls the tow is held, until told otherwise
     void setTowHeld(bool held) { towHeld_ = held; }
     void setPaused(bool paused);
+    /// Back to a moment of the replay, with everybody else, and the drive goes on from there: the player's to
+    /// take over, on a lap that doesn't count. What came after it is gone from the replay. In one order with
+    /// `ask`; nothing in qualifying, or in a race that isn't on
+    /// @param time as `Replay::record`'s
+    void flashback(double time);
+
+    /// The other players' cars, in a room: each picture anew, where they are at its moment. No computer's
+    /// cars then
+    void setOnline(std::vector<OnlineCar> cars, Clock::time_point moment);
+
+    /// To the grid of a room's race, or back into one. In one order with `ask`. Its `run` is in the state
+    /// once the car is there
+    void startOwnRace(const OwnRace::Start& start);
+    /// Of the race last begun by that. Each picture anew
+    /// @param lights, starts when the first red light comes on and when the race starts, as far as known
+    void setOwnRace(OwnRace::Now now, std::optional<Clock::time_point> lights,
+                    std::optional<Clock::time_point> starts);
+    /// Race control puts the car into its box; without a pit lane it stands still where it is. In one order
+    /// with `ask`
+    void sendToBox();
+    /// The car isn't in it any more: it goes on where it is, without a race
+    void endOwnRace();
+    /// Of a room's qualifying, in which the player drives by the host's clock, for the screen
+    void setQualifying(const std::optional<QualifyingReading>& reading);
+
+    /// How one of the other cars is driven, by `DriveState::others`' place: always the same
+    const DriverProfile& driverOf(std::size_t other) const { return others_.drivers().at(other)->profile(); }
 
     /// The newest. Stays as it is until the next call of this, `pose` or `others`.
     const DriveState& state();
@@ -109,6 +148,15 @@ public:
     /// until the next call of this, `state` or `pose`.
     std::vector<std::optional<Other>> others(Clock::time_point moment = Clock::now());
 
+    /// The drivers of a room's race on its host's computer, in the order they were given; none outside one.
+    /// They point into the newest state too
+    struct Computer {
+        /// None once it is off the road
+        std::optional<Other> car;
+        RoomComputers::Reading race;
+    };
+    std::vector<Computer> computers(Clock::time_point moment = Clock::now());
+
     DriveStats stats() const;
 
     /// What this run has recorded, for its replay: until its race is over, and from the start in a new run.
@@ -119,9 +167,16 @@ private:
     struct Published {
         DriveState drive;
         std::vector<std::optional<DriveState>> others;
+        struct Computer {
+            std::optional<DriveState> car;
+            RoomComputers::Reading race;
+        };
+        std::vector<Computer> computers;
         /// When the clock was there
         Clock::time_point moment;
+        /// The player's car, and those
         bool waits = true;
+        bool computersWait = true;
     };
 
     void run();
@@ -136,21 +191,34 @@ private:
     void releaseForce();
     /// What the player steers with now
     std::optional<double> steerInput() const;
-    void publish(Clock::time_point moment, bool waits);
+    void publish(Clock::time_point moment, bool waits, bool computersWait);
+    /// The same while nobody drives the player's car: a room's race goes on without it
+    void driveAlone(std::uint64_t steps, const std::function<double(std::uint64_t)>& moment);
+    void driveOthers(double moment, bool away, bool held);
+    /// The player's car, by one of the computer's
+    void hitByComputers();
+    void hitBy(int car, double speed);
     void lookAtRace();
+    /// What only the drive knows of it, before it is shown
+    void finish(RaceState now);
     void beginRace(std::uint32_t seed, const RaceSetup& setup, const std::optional<Qualified>& qualified);
     /// After the player's step
     void qualify();
     /// The session is over: the race, once the others' lap is driven
     void finishQualifying();
     /// Track limits, and speeding in the pits
-    void judge();
-    std::optional<PitStops::Asked> stopsAskedBy(const Race* race) const;
+    void judge(double moment);
+    std::optional<PitStops::Asked> stopsAskedBy(const Race* race);
+    /// Of the race that the player is in, if it judges them
+    std::optional<LimitsRules> limitsRules();
+    void judgeOwnRace(double moment);
     /// They count from the start in a new run
     void followRun();
     /// After each step, for the replay
-    void record();
+    /// @param moment of the step (seconds since the thread began)
+    void record(double moment);
     void forgetReplay();
+    void goBackTo(double time);
     /// From the state to a moment (s)
     double later(const Published& than, Clock::time_point moment) const;
 
@@ -162,6 +230,11 @@ private:
     Traffic others_;
     /// They are on the circuit
     bool othersOut_ = false;
+    /// In a room: one of the host's computer drivers, just now and hard enough to be felt
+    bool touchedComputer_ = false;
+    OnlineCars online_;
+    DriveState::Touched touched_;
+    std::uint64_t placements_ = 0;
     CoolDown coolDown_;
     struct Session {
         QualifyingClock clock;
@@ -172,12 +245,18 @@ private:
         bool ended = false;
     };
     std::unique_ptr<Session> session_;
+    /// `measureUsualLap`'s, also after it is done
+    std::unique_ptr<UsualLap> measured_;
+    std::optional<OwnRace> own_;
+    std::optional<QualifyingReading> qualifying_;
     PlayerLimits limits_;
     /// The run they count in (`PitCrew::runs`)
     std::uint64_t run_ = 0;
     /// As last worked out, and when (in steps)
     std::shared_ptr<const RaceState> race_;
     std::uint64_t raceSeen_ = 0;
+    /// What `race_` was made of
+    std::shared_ptr<const RaceState> raceFrom_;
     PlayerInput input_;
     std::uint64_t steps_ = 0;
 
@@ -190,6 +269,8 @@ private:
     /// Of one recording
     std::vector<ReplayCar> recordedCars_;
     std::vector<std::optional<double>> bests_;
+    /// What was broken on the player's car outside a race, whenever that changed, by the replay's time
+    std::vector<std::pair<double, CarDamage::Parts>> brokenSince_;
     /// Steps since the recording began
     std::uint64_t recorded_ = 0;
 
@@ -199,6 +280,8 @@ private:
     std::optional<Clock::time_point> givenAt_;
     std::optional<double> givenRim_;
     std::vector<std::function<void()>> asked_;
+    std::optional<std::pair<std::vector<OnlineCar>, double>> onlineGiven_;
+    std::optional<OwnRace::Now> ownGiven_;
     std::atomic<bool> towHeld_ = false;
 
     std::atomic<bool> paused_ = false;

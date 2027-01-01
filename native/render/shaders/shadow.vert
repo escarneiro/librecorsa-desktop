@@ -3,6 +3,9 @@
 #ifdef FIELD
 #define THIS_CAR seen[gl_InstanceIndex]
 #endif
+#ifdef COPIES
+#define THIS_COPY gl_InstanceIndex
+#endif
 #include "model.glsl"
 #include "skin.glsl"
 

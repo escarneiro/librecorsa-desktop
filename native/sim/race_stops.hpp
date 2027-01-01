@@ -36,6 +36,8 @@ struct RaceStops {
     /// What the drivers make of the weather, and when they next look (s, of the race)
     TyreCalls calls{};
     double nextLook = 0.0;
+    /// When each driver throws the dice for its stops: before all else, or last (in a room)
+    bool plannedLast = false;
 
     bool asksTwoCompounds() const { return twoCompounds && required >= 1; }
 };

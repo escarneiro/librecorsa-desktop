@@ -1,5 +1,6 @@
 #pragma once
 
+#include "content/car_look.hpp"
 #include "sim/car_data.hpp"
 
 #include <filesystem>
@@ -10,8 +11,8 @@
 
 namespace lcd {
 
-/// Whether the desktop version has this one of the game's cars: `vw-scirocco-gtx`, `nissan-r33-jgtc` and
-/// `nissan-r32-jtcc` so far
+/// Whether the desktop version has this one of the game's cars: `vw-scirocco-gtx`, `nissan-r33-jgtc`,
+/// `nissan-r32-jtcc`, `amg-gt3` and `lc-gt3` so far
 bool hasOwnCar(std::string_view id);
 
 /// One of the game's own cars, by its id
@@ -58,6 +59,8 @@ struct ModCar {
     };
     /// Its liveries, the first the one it wears
     std::vector<Skin> skins;
+    /// Only a car of LibreCorsa's own says it
+    CarLook look;
 };
 
 /// What the menus show of the car a model in a mod's folder belongs to; none for a model outside a mod
@@ -65,7 +68,7 @@ struct ModCar {
 std::optional<ModCar> modCarOf(const std::filesystem::path& model);
 
 /// The car that a model in a mod's folder belongs to, found through the `mod.json` above it. Nothing for a
-/// model that isn't in a mod, or whose car is one of the game's unchanged.
+/// model that isn't in a mod, or that drives as a car of the game's this version doesn't have.
 /// @throws std::runtime_error when the mod's files can't be read
 std::optional<CarData> carOfModel(const std::filesystem::path& model);
 

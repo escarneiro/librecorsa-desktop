@@ -1,7 +1,9 @@
 // The replay, against the web version's (tests/replay_reference.inc, from tools/replay-reference.ts)
 #include "sim/replay.hpp"
 
+#include "core/jsmath.hpp"
 #include "fingerprint.hpp"
+#include "sim/replay_highlights.hpp"
 #include "sim/replay_player.hpp"
 #include "sim/replay_view.hpp"
 
@@ -382,4 +384,89 @@ TEST_CASE("replay: played forwards, backwards and in steps") {
     CHECK(player.time() == 10.0);
     CHECK(ReplayPlayer(0.0, 2.0, false, false).time() == 0.0);
     CHECK(ReplayPlayer(10.0, 20.0, true, false).time() == 10.0);
+}
+
+TEST_CASE("replay: the web version's highlights are found, and played one after another") {
+    Made made;
+    Fingerprint print;
+    std::array<int, 6> kinds{};
+    for (int i = 0; i < kReferenceCount; i++) {
+        const double hz = made.chance(0.7) ? 20.0 : 3.0;
+        Replay replay(made.chance(0.3) ? made.within(5.0, 40.0) : 1000.0, hz);
+        struct Car {
+            double heading = 0.0, speed = 0.0, slip = 0.0, x = 0.0, z = 0.0, distance = 0.0;
+            bool pit = false, off = false;
+        };
+        std::vector<Car> cars(static_cast<std::size_t>(1 + made.pick(6.0)));
+        for (Car& c : cars) {
+            c.heading = made.within(-3.0, 3.0);
+            c.speed = made.within(5.0, 60.0);
+            c.x = made.within(-50.0, 50.0);
+            c.z = made.within(-50.0, 50.0);
+            c.distance = made.within(0.0, 30.0);
+        }
+        double t = made.within(0.0, 3.0);
+        const int n = made.pick(1500.0);
+        for (int k = 0; k < n; k++) {
+            std::vector<ReplayCar> now;
+            for (std::size_t id = 0; id < cars.size(); id++) {
+                Car& c = cars[id];
+                c.heading += made.within(-0.05, 0.05);
+                c.speed += made.within(-1.0, 1.0);
+                if (made.chance(0.02))
+                    c.slip = made.chance(0.6) ? 0.0 : made.within(-1.0, 1.0);
+                if (made.chance(0.003))
+                    c.pit = !c.pit;
+                if (made.chance(0.02))
+                    c.off = !c.off;
+                c.x += (js::sin(c.heading + c.slip) * c.speed) / hz;
+                c.z += (js::cos(c.heading + c.slip) * c.speed) / hz;
+                c.distance += c.speed / hz + made.within(-0.5, 0.5);
+                if (made.chance(0.001))
+                    c.distance += 100.0;
+                ReplayCar car;
+                car.id = static_cast<int>(id);
+                car.position = {c.x, 0.0, c.z};
+                car.orientation = {0.0, js::sin(c.heading / 2.0), 0.0, js::cos(c.heading / 2.0)};
+                if (made.chance(0.998))
+                    car.distance = c.distance;
+                car.pit = c.pit;
+                car.offTrack = c.off;
+                if (made.chance(0.999))
+                    now.push_back(car);
+            }
+            replay.record(t, now);
+            if (made.chance(0.005)) {
+                ReplayMoment moment;
+                moment.time = t;
+                moment.kind = static_cast<ReplayMoment::Kind>(made.pick(3.0));
+                moment.car = made.pick(4.0);
+                if (made.chance(0.6))
+                    moment.other = made.pick(4.0);
+                moment.value = made.within(-1.0, 20.0);
+                replay.recordMoment(moment);
+            }
+            t += made.chance(0.002) ? made.within(0.0, 3.0) : 1.0 / hz;
+        }
+        for (const int most : {30, 5, made.pick(3.0)}) {
+            const std::vector<ReplayHighlight> found = findHighlights(replay, static_cast<std::size_t>(most));
+            print.add(static_cast<double>(found.size()));
+            for (const ReplayHighlight& h : found) {
+                kinds[static_cast<std::size_t>(h.kind)]++;
+                for (const double v : {h.time, static_cast<double>(h.kind), static_cast<double>(h.car),
+                                       static_cast<double>(h.other.value_or(-1)), h.score})
+                    print.add(v);
+            }
+            HighlightReel reel(found, replay.start(), replay.end());
+            for (const ReplayWindow& window : reel.windows()) {
+                print.add(window.from);
+                print.add(window.to);
+            }
+            for (bool more = reel.go(0); more; more = reel.go(reel.index() + 1))
+                print.add(static_cast<double>(reel.index()));
+        }
+    }
+    CHECK(print.matches(kReferences[3]));
+    for (const int n : kinds)
+        CHECK(n > 50);
 }

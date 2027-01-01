@@ -60,6 +60,10 @@ std::string outWords(OutReason why) {
         return "Track limits";
     case OutReason::TimeLimit:
         return "Time expired";
+    case OutReason::Disconnected:
+        return "Disconnected";
+    case OutReason::RaceControl:
+        return "Race control";
     }
     return {};
 }

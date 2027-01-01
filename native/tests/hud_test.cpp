@@ -3,6 +3,7 @@
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "hud/blade.hpp"
+#include "hud/flap_words.hpp"
 #include "hud/hud_format.hpp"
 #include "sim/lap_delta.hpp"
 #include "sim/rev_range.hpp"
@@ -58,6 +59,7 @@ std::vector<double> operator+(std::vector<double> a, const std::vector<double>& 
 }
 
 std::string bladeLine(const hud::BladeReadings& r);
+std::string nameOf(hud::Tone tone);
 std::string cellsLine(const hud::BladeReadings& r);
 
 /// The tool's made-up inputs, drawn in its order (C++ leaves the order of a call's arguments open: each is drawn
@@ -171,6 +173,120 @@ struct Cases {
         if (chance(0.1))
             return sector;
         return chance(0.3) ? sector + in.within(-2.0, 2.0) : in.around(5000.0, 60000.0);
+    }
+
+    /// As the tool's: a hybrid's energy cell
+    std::vector<double> energyCase() {
+        constexpr std::array kEdges{0.0, 9.99, 10.0, 19.99, 20.0, 100.0};
+        hud::BladeInputs t;
+        t.revRange = {4000.0, 6000.0};
+        hud::BladeInputs::Energy& energy = t.energy.emplace();
+        energy.charge =
+            chance(0.1) ? kEdges[static_cast<std::size_t>(in.within(0.0, 6.0))] : in.within(-3.0, 104.0);
+        const double power = chance(0.3) ? in.within(-8.0, 8.0) : in.within(-250.0, 250.0);
+        double throttle = 1.0;
+        if (!chance(0.4)) {
+            throttle = in.within(0.0, 1.0);
+            throttle *= chance(0.3) ? 0.15 : 1.0;
+        }
+        const double brake = chance(0.5) ? 0.0 : in.within(0.0, 0.3);
+        energy.state = hud::energyStateOf(power, throttle, brake, in.within(0.0, 300.0));
+        const hud::BladeReadings::Energy out = *hud::bladeReadings(t).energy;
+        return textOf("ERS|" + out.charge + "|" + out.word + "|" +
+                      (out.word.empty() ? "" : nameOf(out.wordTone)) + "|" + nameOf(out.tone) + "|" +
+                      js::toFixed(out.bar, 3));
+    }
+    /// As the tool's: a single-seater's flaps, boost and overtake mode
+    std::vector<double> boostCase() {
+        using Overtake = BoostReading::Overtake;
+        const bool of2026 = chance(0.6);
+        const bool racing = chance(0.7);
+        const bool lowGrip = chance(0.15);
+        const bool earned = chance(0.6);
+        const bool inUse = racing && earned && !lowGrip && chance(0.5);
+        constexpr std::array kPowers{-90.0, 0.0, 90.0};
+        const double power = kPowers[static_cast<std::size_t>(in.within(0.0, 3.0))];
+        const double throttle = chance(0.5) ? 1.0 : 0.5;
+        DriveState::FlapReading flaps;
+        flaps.onStraights = of2026;
+        flaps.open = chance(0.3);
+        BoostReading boost;
+        boost.of2026 = of2026;
+        boost.pushes = chance(0.4);
+        if (of2026) {
+            boost.boosts = chance(0.4);
+            boost.lowGrip = lowGrip;
+            const bool byItself = inUse && chance(0.5);
+            boost.overtake = lowGrip    ? Overtake::LowGrip
+                             : !racing  ? Overtake::None
+                             : byItself ? Overtake::ByItself
+                             : inUse    ? Overtake::On
+                             : earned   ? Overtake::Available
+                                        : Overtake::Locked;
+        }
+        flaps.available = chance(0.5);
+        flaps.queued = chance(0.3);
+        constexpr std::array kModes{EnergyMode::Charge, EnergyMode::LiftAndCoast, EnergyMode::Balanced,
+                                    EnergyMode::Race, EnergyMode::Push};
+        const EnergyMode mode = kModes[static_cast<std::size_t>(in.within(0.0, 5.0))];
+
+        hud::BladeInputs t;
+        t.revRange = {4000.0, 6000.0};
+        const hud::EnergyState state = hud::energyStateOf(power, throttle, 0.0, 200.0, &boost);
+        t.energy = {50.0, state, boost, mode};
+        const hud::BladeReadings::Energy cell = *hud::bladeReadings(t).energy;
+        const hud::FlapReadout now = hud::flapReadout(flaps);
+        constexpr std::array kStates{"neutral", "deploy",  "braking", "liftCoast", "superclip",
+                                     "trickle", "clipped", "boost",   "overtake"};
+        constexpr std::array kOvertakes{"", "on", "auto", "available", "locked", "lowGrip"};
+        constexpr std::array kLooks{"text", "plate", "frame", "crossed"};
+        std::string line = now.label;
+        const auto add = [&line](const std::string& text) { line += "|" + text; };
+        const auto yes = [&add](bool is) { add(is ? "true" : "false"); };
+        yes(now.open);
+        yes(now.armed);
+        yes(now.queued);
+        yes(now.onStraights);
+        yes(boost.on());
+        add(kOvertakes[static_cast<std::size_t>(boost.overtake)]);
+        yes(boost.lowGrip);
+        add(kStates[static_cast<std::size_t>(state)]);
+        const auto notice = [](const hud::FlapNotice& n) {
+            constexpr std::array kVariants{"solid", "outline", "soft"};
+            constexpr std::array kIcons{"drsOpen", "drsClosed", "overtake"};
+            return n.badge + "/" + n.text + (n.look == hud::FlapNotice::Look::Soft ? "/neutral/" : "/info/") +
+                   kVariants[static_cast<std::size_t>(n.look)] + "/" +
+                   kIcons[static_cast<std::size_t>(n.icon)];
+        };
+        using Kind = DrivenCar::FlapWord::Kind;
+        add(of2026 ? "" : notice(hud::flapNotice({.kind = Kind::Zone, .zone = "DRS 2", .earned = earned})));
+        add(of2026 ? notice(hud::flapNotice({.kind = Kind::Straight})) : "");
+        add(of2026 ? notice(hud::flapNotice({.kind = Kind::Overtake, .earned = earned})) : "");
+        add(notice(hud::queuedNotice(of2026)));
+        add(cell.title);
+        add(cell.word);
+        add(cell.word.empty() ? "" : kLooks[static_cast<std::size_t>(cell.look)]);
+        return textOf(line);
+    }
+    std::vector<double> heldCase() {
+        constexpr std::array kPowers{-90.0, 0.0, 90.0};
+        hud::HeldEnergy held;
+        double now = in.within(0.0, 1000.0);
+        double power = 0.0;
+        double throttle = 0.0;
+        double brake = 0.0;
+        std::vector<double> out;
+        for (int i = 0; i < 60; i++) {
+            now += in.within(5.0, 120.0);
+            if (chance(0.4)) {
+                power = kPowers[static_cast<std::size_t>(in.within(0.0, 3.0))];
+                throttle = chance(0.5) ? 1.0 : 0.5 * std::floor(in.within(0.0, 2.0));
+                brake = chance(0.3) ? 0.5 : 0.0;
+            }
+            out.push_back(
+                static_cast<double>(held.update(hud::energyStateOf(power, throttle, brake, 200.0), now)));
+        }
+        return out;
     }
 
     /// As the tool's: the Blade's sectors, tyres, fuel and electronics over made-up values
@@ -302,6 +418,10 @@ std::string nameOf(hud::Tone tone) {
         return "green";
     case hud::Tone::Yellow:
         return "amber";
+    case hud::Tone::Info:
+        return "info";
+    case hud::Tone::Dim:
+        return "dim";
     case hud::Tone::Shift:
         break;
     }
@@ -481,6 +601,12 @@ std::vector<std::pair<std::string, Made>> made() {
          [](Cases& c, std::uint32_t i) { return i % 250 == 0 ? c.trackerCase() : std::vector<double>{}; }},
         {"blade",
          [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.bladeCase(i) : std::vector<double>{}; }},
+        {"bladeEnergy",
+         [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.energyCase() : std::vector<double>{}; }},
+        {"heldEnergy",
+         [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.heldCase() : std::vector<double>{}; }},
+        {"bladeBoost",
+         [](Cases& c, std::uint32_t i) { return i % 50 == 0 ? c.boostCase() : std::vector<double>{}; }},
         {"bladeCells",
          [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.cellsCase(i) : std::vector<double>{}; }},
     };
@@ -503,6 +629,27 @@ TEST_CASE("the HUD writes and works out what the web version's does") {
                 print.add(v);
         CHECK(print.matches(reference));
     }
+}
+
+TEST_CASE("a word about the moving wing stands for a moment, a kept press while it is kept") {
+    hud::FlapNotices notices;
+    std::optional<DriveState::FlapReading> flaps;
+    CHECK_FALSE(notices.update(flaps, 0.0));
+    flaps = DriveState::FlapReading{};
+    CHECK_FALSE(notices.update(flaps, 0.0));
+    flaps->word = DrivenCar::FlapWord{};
+    flaps->word->zone = "DRS 1";
+    flaps->word->earned = true;
+    flaps->word->count = 1;
+    REQUIRE(notices.update(flaps, 1000.0));
+    CHECK(notices.update(flaps, 3499.0)->badge == "DRS 1");
+    CHECK_FALSE(notices.update(flaps, 3500.0));
+    flaps->queued = true;
+    CHECK(notices.update(flaps, 9000.0)->text == "Queued");
+    flaps->open = true;
+    CHECK_FALSE(notices.update(flaps, 9100.0));
+    flaps->word->count = 2;
+    CHECK(notices.update(flaps, 9200.0)->text == "DRS enabled");
 }
 
 TEST_CASE("numbers are written as JavaScript writes them") {

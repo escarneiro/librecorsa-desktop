@@ -8,22 +8,29 @@
 #include "app/ui_cues.hpp"
 #include "content/setup_share.hpp"
 #include "core/js_text.hpp"
+#include "net/car_sign.hpp"
 #include "sim/setup_sheet.hpp"
+#include "tests/made_up_wire.hpp"
 
+#include <QBuffer>
 #include <QClipboard>
+#include <QDataStream>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
+#include <QtEndian>
 
 #include <QMouseEvent>
 #include <QQmlContext>
 #include <QQmlExpression>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QTemporaryDir>
 #include <QThread>
@@ -60,7 +67,7 @@ QQuickItem* visibleItem(QQuickItem* from, const QString& name) {
 
 constexpr int kFramesPerSize = 12;
 constexpr int kConverterStages = 5;
-constexpr int kDeadlineMs = 120'000;
+constexpr int kDeadlineMs = 240'000;
 constexpr std::array<QSize, 6> kSizes{QSize(960, 540), QSize(640, 360), QSize(1100, 700),
                                       QSize(333, 777), QSize(1, 1),     QSize(1280, 720)};
 
@@ -172,11 +179,33 @@ const char* SelfTest::windowModeStep(int k) {
 
 namespace {
 
-/// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road drawn as
-/// a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start, which the fit lays
-/// on the collider; terrain beside it `kCopiedTerrainBelow` m under the collider, a gap the seams are filled over; and
-/// a wall collider along the first grid place at `kCopiedWallZ`, through the car's right side; and a marshal's light as
-/// large as that wall, 9 m from it
+/// A GLB of that description and data
+QByteArray packed(const QJsonObject& gltf, const QByteArray& binary) {
+    QByteArray text = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
+    while (text.size() % 4 != 0)
+        text.append(' ');
+    const auto word = [](QByteArray& to, std::uint32_t value) {
+        for (int i = 0; i < 4; i++)
+            to.append(static_cast<char>((value >> (8 * i)) & 0xffu));
+    };
+    QByteArray out;
+    word(out, 0x46546c67u);
+    word(out, 2);
+    word(out, static_cast<std::uint32_t>(12 + 8 + text.size() + 8 + binary.size()));
+    word(out, static_cast<std::uint32_t>(text.size()));
+    word(out, 0x4e4f534au);
+    out.append(text);
+    word(out, static_cast<std::uint32_t>(binary.size()));
+    word(out, 0x004e4942u);
+    out.append(binary);
+    return out;
+}
+
+/// A circuit's model of a road collider, one level square `lift` m up over the whole Test Pad, and the road
+/// drawn as a square `kCopiedRoadDrawn` m above it (`Road_Asphalt` in `Track_Model`) around the lap's start,
+/// which the fit lays on the collider; coloured terrain beside it `kCopiedTerrainBelow` m under the collider,
+/// a gap the seams are filled over; and a wall collider along the first grid place at `kCopiedWallZ`, through
+/// the car's right side; and a marshal's light as large as that wall, 9 m from it
 QByteArray colliderModel(double lift) {
     constexpr float kLow = -600.0f;
     constexpr float kHigh = 700.0f;
@@ -195,6 +224,8 @@ QByteArray colliderModel(double lift) {
                                      5.0f,   y + 1.5f, wallZ, 5.0f,   y - 0.5f, wallZ};
     const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
     const std::array<float, 8> uvs{0, 0, 0, 1, 1, 1, 1, 0};
+    std::array<std::array<std::uint8_t, 4>, 4> green{};
+    green.fill(SelfTest::kCopiedTerrainColour);
     const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
     QByteArray binary;
     QJsonArray views;
@@ -203,33 +234,47 @@ QByteArray colliderModel(double lift) {
         binary.append(static_cast<const char*>(data), bytes);
         return views.size() - 1;
     };
-    const QJsonArray accessors{
-        QJsonObject{{"bufferView", add(positions.data(), sizeof positions)}, {"componentType", 5126}, {"count", 4},
-                    {"type", "VEC3"}, {"min", QJsonArray{kLow, y, kLow}}, {"max", QJsonArray{kHigh, y, kHigh}}},
-        QJsonObject{{"bufferView", add(normals.data(), sizeof normals)}, {"componentType", 5126}, {"count", 4},
-                    {"type", "VEC3"}},
-        QJsonObject{{"bufferView", add(uvs.data(), sizeof uvs)}, {"componentType", 5126}, {"count", 4},
-                    {"type", "VEC2"}},
-        QJsonObject{{"bufferView", add(indices.data(), sizeof indices)}, {"componentType", 5125}, {"count", 6},
-                    {"type", "SCALAR"}},
-        QJsonObject{{"bufferView", add(inside.data(), sizeof inside)},
-                    {"componentType", 5126},
-                    {"count", 4},
-                    {"type", "VEC3"},
-                    {"min", QJsonArray{-kRoad, y, -kRoad}},
-                    {"max", QJsonArray{kRoad, y, kRoad}}},
-        QJsonObject{{"bufferView", add(terrain.data(), sizeof terrain)},
-                    {"componentType", 5126},
-                    {"count", 4},
-                    {"type", "VEC3"},
-                    {"min", QJsonArray{-kTerrain, low, -kTerrain}},
-                    {"max", QJsonArray{kTerrain, low, kTerrain}}},
-        QJsonObject{{"bufferView", add(wall.data(), sizeof wall)},
-                    {"componentType", 5126},
-                    {"count", 4},
-                    {"type", "VEC3"},
-                    {"min", QJsonArray{-15.0f, y - 0.5f, wallZ}},
-                    {"max", QJsonArray{5.0f, y + 1.5f, wallZ}}}};
+    const QJsonArray accessors{QJsonObject{{"bufferView", add(positions.data(), sizeof positions)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{kLow, y, kLow}},
+                                           {"max", QJsonArray{kHigh, y, kHigh}}},
+                               QJsonObject{{"bufferView", add(normals.data(), sizeof normals)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"}},
+                               QJsonObject{{"bufferView", add(uvs.data(), sizeof uvs)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC2"}},
+                               QJsonObject{{"bufferView", add(indices.data(), sizeof indices)},
+                                           {"componentType", 5125},
+                                           {"count", 6},
+                                           {"type", "SCALAR"}},
+                               QJsonObject{{"bufferView", add(inside.data(), sizeof inside)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{-kRoad, y, -kRoad}},
+                                           {"max", QJsonArray{kRoad, y, kRoad}}},
+                               QJsonObject{{"bufferView", add(terrain.data(), sizeof terrain)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{-kTerrain, low, -kTerrain}},
+                                           {"max", QJsonArray{kTerrain, low, kTerrain}}},
+                               QJsonObject{{"bufferView", add(wall.data(), sizeof wall)},
+                                           {"componentType", 5126},
+                                           {"count", 4},
+                                           {"type", "VEC3"},
+                                           {"min", QJsonArray{-15.0f, y - 0.5f, wallZ}},
+                                           {"max", QJsonArray{5.0f, y + 1.5f, wallZ}}},
+                               QJsonObject{{"bufferView", add(green.data(), sizeof green)},
+                                           {"componentType", 5121},
+                                           {"normalized", true},
+                                           {"count", 4},
+                                           {"type", "VEC4"}}};
     const QJsonObject primitive{{"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                                 {"indices", 3}};
     const QJsonObject drawn{{"attributes", QJsonObject{{"POSITION", 4}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
@@ -240,9 +285,10 @@ QByteArray colliderModel(double lift) {
     const QJsonObject light{{"attributes", QJsonObject{{"POSITION", 6}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
                             {"indices", 3},
                             {"material", 2}};
-    const QJsonObject ground{{"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
-                             {"indices", 3},
-                             {"material", 1}};
+    const QJsonObject ground{
+        {"attributes", QJsonObject{{"POSITION", 5}, {"NORMAL", 1}, {"TEXCOORD_0", 2}, {"COLOR_0", 7}}},
+        {"indices", 3},
+        {"material", 1}};
     const QJsonObject gltf{
         {"asset", QJsonObject{{"version", "2.0"}}},
         {"materials", QJsonArray{QJsonObject{{"name", SelfTest::kCopiedRoadMaterial}}, QJsonObject{{"name", "terrain"}},
@@ -271,24 +317,124 @@ QByteArray colliderModel(double lift) {
         {"bufferViews", views},
         {"accessors", accessors},
         {"buffers", QJsonArray{QJsonObject{{"byteLength", binary.size()}}}}};
+    return packed(gltf, binary);
+}
+
+/// What stands beside that circuit: upright cards of leaves, 6 m wide and high, in a row beside the lap's
+/// start. In one tile that blends, a level near and a plainer one from 30 m on; and in one that doesn't.
+QByteArray sceneryModel(double lift) {
+    const auto y = static_cast<float>(lift);
+    const std::array<float, 12> card{-3, 0, 0, 3, 0, 0, 3, 6, 0, -3, 6, 0};
+    const std::array<float, 12> normals{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
+    const std::array<float, 8> uvs{0, 1, 1, 1, 1, 0, 0, 0};
+    const std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    constexpr int kTrees = 12;
+    std::array<float, std::size_t{3} * kTrees> places{};
+    std::array<float, std::size_t{3} * kTrees> tints{};
+    for (std::size_t i = 0; i < kTrees; i++) {
+        places[3 * i] = -40.0f + 12.0f * static_cast<float>(i);
+        places[3 * i + 1] = y;
+        places[3 * i + 2] = -14.0f;
+        tints[3 * i] = 1.0f;
+        tints[3 * i + 1] = 0.5f + 0.04f * static_cast<float>(i);
+        tints[3 * i + 2] = 0.6f;
+    }
+    // Leaves with gaps between them
+    QImage leaves(16, 16, QImage::Format_RGBA8888);
+    for (int v = 0; v < 16; v++)
+        for (int u = 0; u < 16; u++)
+            leaves.setPixelColor(u, v, QColor(60, 120, 40, (u / 3 + v / 3) % 2 == 0 ? 255 : 0));
+    QByteArray png;
+    QBuffer file(&png);
+    if (!file.open(QIODevice::WriteOnly) || !leaves.save(&file, "PNG"))
+        throw std::runtime_error("The made-up leaves can't be written");
+    png.append(QByteArray((4 - png.size() % 4) % 4, '\0'));
+    QByteArray binary;
+    QJsonArray views;
+    const auto view = [&](const void* data, qsizetype bytes) {
+        views.append(QJsonObject{{"buffer", 0}, {"byteOffset", binary.size()}, {"byteLength", bytes}});
+        binary.append(static_cast<const char*>(data), bytes);
+        return views.size() - 1;
+    };
+    const auto numbers = [&](const auto& of, int type, const char* shape, int count) {
+        return QJsonObject{{"bufferView", view(of.data(), sizeof of)},
+                           {"componentType", type},
+                           {"count", count},
+                           {"type", shape}};
+    };
+    const QJsonArray accessors{numbers(card, 5126, "VEC3", 4),        numbers(normals, 5126, "VEC3", 4),
+                               numbers(uvs, 5126, "VEC2", 4),         numbers(indices, 5125, "SCALAR", 6),
+                               numbers(places, 5126, "VEC3", kTrees), numbers(tints, 5126, "VEC3", kTrees)};
+    const auto picture = view(png.constData(), png.size());
+    const auto mesh = [](int material) {
+        return QJsonObject{
+            {"primitives", QJsonArray{QJsonObject{
+                               {"attributes", QJsonObject{{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}}},
+                               {"indices", 3},
+                               {"material", material}}}}};
+    };
+    const auto node = [](int of, const char* tile, int level, double from, bool fade) {
+        QJsonObject extras{{"tile", tile}, {"level", level}, {"from", from}, {"fade", fade}};
+        if (level == 0)
+            extras["until"] = 30.0;
+        return QJsonObject{
+            {"mesh", of},
+            {"extras", extras},
+            {"extensions",
+             QJsonObject{{"EXT_mesh_gpu_instancing",
+                          QJsonObject{{"attributes", QJsonObject{{"TRANSLATION", 4}, {"_COLOR_0", 5}}}}}}}};
+    };
+    const QJsonArray needs{"EXT_mesh_gpu_instancing"};
+    const QJsonObject gltf{
+        {"asset", QJsonObject{{"version", "2.0"}}},
+        {"extensionsUsed", needs},
+        {"extensionsRequired", needs},
+        {"images", QJsonArray{QJsonObject{{"bufferView", picture}, {"mimeType", "image/png"}}}},
+        {"textures", QJsonArray{QJsonObject{{"source", 0}}}},
+        {"materials", QJsonArray{QJsonObject{{"alphaMode", "MASK"},
+                                             {"extras", QJsonObject{{"edgeFade", true}}},
+                                             {"pbrMetallicRoughness",
+                                              QJsonObject{{"baseColorTexture", QJsonObject{{"index", 0}}}}}},
+                                 QJsonObject{{"name", "bark"}}}},
+        {"meshes", QJsonArray{mesh(0), mesh(1)}},
+        {"nodes", QJsonArray{node(0, "blends", 0, 0.0, true), node(1, "blends", 1, 30.0, true),
+                             node(1, "changes", 0, 0.0, false), node(0, "changes", 1, 30.0, false)}},
+        {"scenes", QJsonArray{QJsonObject{{"nodes", QJsonArray{0, 1, 2, 3}}}}},
+        {"bufferViews", views},
+        {"accessors", accessors},
+        {"buffers", QJsonArray{QJsonObject{{"byteLength", binary.size()}}}}};
+    return packed(gltf, binary);
+}
+
+/// Gives a model's first part colours at its vertices: its normals, for want of any others
+void colourPart(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        throw std::runtime_error("The copied car's model can't be read");
+    const QByteArray old = file.readAll();
+    file.close();
+    const auto length = qFromLittleEndian<quint32>(old.constData() + 12);
+    QJsonObject gltf = QJsonDocument::fromJson(old.mid(20, length)).object();
+    QJsonArray meshes = gltf["meshes"].toArray();
+    QJsonObject mesh = meshes.at(0).toObject();
+    QJsonArray parts = mesh["primitives"].toArray();
+    QJsonObject part = parts.at(0).toObject();
+    QJsonObject attributes = part["attributes"].toObject();
+    const QJsonValue normals = attributes.value("NORMAL");
+    attributes.insert("COLOR_0", normals);
+    part["attributes"] = attributes;
+    parts[0] = part;
+    mesh["primitives"] = parts;
+    meshes[0] = mesh;
+    gltf["meshes"] = meshes;
     QByteArray text = QJsonDocument(gltf).toJson(QJsonDocument::Compact);
     while (text.size() % 4 != 0)
         text.append(' ');
-    const auto word = [](QByteArray& to, std::uint32_t value) {
-        for (int i = 0; i < 4; i++)
-            to.append(static_cast<char>((value >> (8 * i)) & 0xffu));
-    };
-    QByteArray out;
-    word(out, 0x46546c67u);
-    word(out, 2);
-    word(out, static_cast<std::uint32_t>(12 + 8 + text.size() + 8 + binary.size()));
-    word(out, static_cast<std::uint32_t>(text.size()));
-    word(out, 0x4e4f534au);
-    out.append(text);
-    word(out, static_cast<std::uint32_t>(binary.size()));
-    word(out, 0x004e4942u);
-    out.append(binary);
-    return out;
+    QByteArray out = old.first(20) + text + old.mid(20 + length);
+    qToLittleEndian(static_cast<quint32>(out.size()), out.data() + 8);
+    qToLittleEndian(static_cast<quint32>(text.size()), out.data() + 12);
+    if (!file.open(QIODevice::WriteOnly) || file.write(out) < 0)
+        throw std::runtime_error("The copied car's model can't be written");
 }
 
 } // namespace
@@ -299,6 +445,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     const fs::path to = into / "self-test";
     fs::create_directories(to / "tracks/pad-copy");
     fs::copy(from / "cars", to / "cars", fs::copy_options::recursive);
+    colourPart(QString::fromStdString((to / "cars/bonneville-58/bonneville-58.glb").string()));
     // The copy is drawn from a model of its own, as a mod circuit is, and driven on its road collider
     QFile data(QString::fromStdString((builtIn / "tracks/test_pad/track_data.json").string()));
     if (!data.open(QIODevice::ReadOnly))
@@ -308,6 +455,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     metadata["mesh"] = QJsonObject{{"url", kCopiedModel},
                                    {"cutMaterials", QJsonArray{"nothing"}},
                                    {"conformSurfaces", true},
+                                   {"scenery", QJsonArray{kCopiedScenery}},
                                    {"roadMaterials", QJsonArray{kCopiedRoadMaterial}}};
     track["metadata"] = metadata;
     // A pit lane down the start straight past the drawn road, `kCopiedPitZ` m off the lap: the pit road is laid on
@@ -322,6 +470,9 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
     QFile model(QString::fromStdString((to / kCopiedModel).string()));
     if (!model.open(QIODevice::WriteOnly) || model.write(colliderModel(kCopiedRoadLift)) < 0)
         throw std::runtime_error("The self-test's circuit model can't be written");
+    QFile scenery(QString::fromStdString((to / kCopiedScenery).string()));
+    if (!scenery.open(QIODevice::WriteOnly) || scenery.write(sceneryModel(kCopiedRoadLift)) < 0)
+        throw std::runtime_error("The copied circuit's scenery can't be written");
     QFile file(QString::fromStdString((from / "mod.json").string()));
     if (!file.open(QIODevice::ReadOnly))
         throw std::runtime_error("The built-in car's mod.json can't be read");
@@ -354,7 +505,7 @@ void SelfTest::writeContent(const std::filesystem::path& builtIn, const std::fil
 
 namespace {
 
-constexpr int kReplayStages = 5;
+constexpr int kReplayStages = 8;
 
 } // namespace
 
@@ -418,6 +569,10 @@ const char* SelfTest::graphicsStep(int k) {
         const auto [whole, plainer, far] = window_.renderer()->othersShown();
         if (window_.scene().live() && (std::string_view(kChoices[n].quality) == "low" ? plainer : whole) == 0)
             return "the other cars weren't drawn, or not as plain as they should be";
+        // The rain has their headlamps on, and all three are near; the player's own beam isn't one of them
+        if (window_.scene().live() && window_.renderer()->othersBeamsShown() !=
+                                          (std::string_view(kChoices[n].quality) == "low" ? 2U : 3U))
+            return "the other cars' headlamps don't light the circuit";
         // Rain clouds, but for Low, whose sky has flat ones
         if (window_.scene().live() &&
             window_.renderer()->cloudsShown() != (std::string_view(kChoices[n].quality) != "low"))
@@ -469,6 +624,8 @@ const char* SelfTest::graphicsStep(int k) {
             return "the HUD's mirror wasn't drawn";
         if (window_.scene().live() && window_.scene().othersMoving() == 0)
             return "the computer's cars don't drive";
+        if (window_.scene().live() && window_.scene().hasCarSound() && window_.scene().heardCars().count == 0)
+            return "the computer's cars aren't heard";
         if (window_.scene().live() && !window_.renderer()->wetsGlass())
             return "no rain was drawn on the windscreen";
         if (window_.scene().live() &&
@@ -499,6 +656,303 @@ const char* SelfTest::graphicsStep(int k) {
         graphicsDone_ = true;
     }
     return nullptr;
+}
+
+const char* SelfTest::tryCareer() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    const auto item = [root](const QString& name) { return visibleItem(root, name); };
+    const auto settle = [&] {
+        for (int i = 0; i < 4; i++) {
+            QCoreApplication::sendPostedEvents();
+            window_.overlay()->polish();
+        }
+    };
+    const auto press = [&](int key) {
+        QKeyEvent down(QEvent::KeyPress, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &down);
+        QKeyEvent up(QEvent::KeyRelease, key, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &up);
+        settle();
+    };
+    // Its cards come and go in a movement: wait for the focus
+    const auto on = [&](const QString& name) {
+        for (int i = 0; i < 200; i++) {
+            const QQuickItem* there = item(name);
+            if (there != nullptr && there->hasActiveFocus())
+                return true;
+            QThread::msleep(5);
+            settle();
+        }
+        return false;
+    };
+    const auto choose = [&](const QString& name) {
+        QQuickItem* there = item(name);
+        if (there == nullptr)
+            return false;
+        there->forceActiveFocus();
+        press(Qt::Key_Return);
+        return true;
+    };
+
+    QTemporaryDir folder;
+    careers.useFolder(folder.path().toStdString());
+    if (!choose("railCareer") || item("careerScreen") == nullptr)
+        return "Career on the title screen didn't open its screen";
+    if (!on("careerDiscipline0"))
+        return "the career's screen didn't put the cursor on its first discipline";
+    press(Qt::Key_Return);
+    if (!on("careerSeries0"))
+        return "a discipline doesn't ask for its first series";
+    press(Qt::Key_Return);
+    if (careers.save().careers.size() != 1 || careers.career().isEmpty())
+        return "a chosen series began no career";
+    if (!on("careerStart"))
+        return "a new career isn't before its first season";
+    const auto season = [&]() -> const career::Season& { return *careers.save().careers.front().season; };
+
+    // Its settings, and a calendar of the player's own
+    const std::vector<std::string> order = season().settings.circuits;
+    if (!choose("careerCircuits") || !on("careerPickApply"))
+        return "Pick circuits didn't open";
+    if (!choose("careerPick0"))
+        return "the calendar shows no circuits";
+    item("careerPickApply")->forceActiveFocus();
+    press(Qt::Key_Return);
+    if (item("careerPickApply") == nullptr)
+        return "a calendar with a round missing was taken";
+    if (!choose("careerPick0"))
+        return "a circuit can't be put back";
+    item("careerPickApply")->forceActiveFocus();
+    press(Qt::Key_Return);
+    if (!on("careerCircuits") || season().settings.circuits.size() != order.size() ||
+        season().settings.circuits.back() != order.front() || season().settings.circuits.front() != order[1])
+        return "the calendar wasn't kept, or the cursor didn't come back from it";
+
+    if (!choose("careerStart") || !on("careerStartConfirm"))
+        return "Start season didn't ask first";
+    if (season().started)
+        return "a season started before it was confirmed";
+    press(Qt::Key_Return);
+    if (!season().started || !on("careerObjectivesDone"))
+        return "a season's start doesn't tell its objectives";
+    press(Qt::Key_Return);
+    for (int i = 0; i < 100 && item("careerObjectivesDone") != nullptr; i++) {
+        QThread::msleep(5);
+        settle();
+    }
+    QQuickItem* race = item("careerRace");
+    if (race == nullptr)
+        return "a started season doesn't show its next race";
+    // Not one of the career's cars or circuits is here
+    if (race->property("reason").toString().isEmpty())
+        return "a round without its car and circuit can be raced";
+
+    const career::Length length = season().race.length;
+    if (!choose("careerRaceSettings"))
+        return "a started season has no race settings";
+    for (int i = 0; i < 100 && item("careerRaceSettings")->hasActiveFocus(); i++) {
+        QThread::msleep(5);
+        settle();
+    }
+    press(Qt::Key_Right);
+    if (season().race.length == length)
+        return "the race's length can't be changed between rounds";
+    press(Qt::Key_Escape);
+    if (!on("careerRaceSettings"))
+        return "Esc didn't close the race settings onto their button";
+
+    // Its pages, by the views' own keys and the tabs'
+    QQuickItem* views = item("careerViews");
+    views->forceActiveFocus();
+    press(Qt::Key_Right);
+    if (views->property("value") != "schedule" || item("careerRound0") == nullptr)
+        return "the season's schedule doesn't open";
+    press(Qt::Key_Right);
+    press(Qt::Key_Right);
+    if (views->property("value") != "scoring" || item("careerRound0") != nullptr)
+        return "the season's scoring doesn't open";
+    press(Qt::Key_E);
+    if (item("careerTabs")->property("value") != "ladder")
+        return "E didn't step to the career's ladder";
+    const QString series = QString::fromStdString(season().series);
+    if (!on("careerNode_" + series))
+        return "the ladder doesn't put the cursor on the series raced";
+    press(Qt::Key_Return);
+    for (int i = 0; i < 100 && item("careerNode_" + series)->hasActiveFocus(); i++) {
+        QThread::msleep(5);
+        settle();
+    }
+    if (item("careerNode_" + series)->hasActiveFocus())
+        return "a series of the ladder doesn't open";
+    if (item("careerTakeSeries") != nullptr)
+        return "the series raced can be chosen again";
+    press(Qt::Key_Escape);
+    if (!on("careerNode_" + series))
+        return "Esc didn't close the series onto its place on the ladder";
+    press(Qt::Key_E);
+    if (item("careerTabs")->property("value") != "history")
+        return "E didn't step to the career's history";
+
+    // Back to all of them, and out; it is there again once read anew
+    press(Qt::Key_Escape);
+    if (!on("careerContinue0"))
+        return "Esc didn't go back to all careers";
+    press(Qt::Key_Escape);
+    if (item("careerScreen") != nullptr || !on("railCareer"))
+        return "Esc didn't close the career's screen onto its entry";
+    if (careers.status().isEmpty())
+        return "the title screen says nothing of the career under way";
+    careers.useFolder(folder.path().toStdString());
+    if (careers.save().careers.size() != 1 || !season().started)
+        return "a career isn't kept";
+
+    if (!choose("railCareer") || item("careerRaceSettings") == nullptr)
+        return "the career's screen didn't open on the one open last";
+    press(Qt::Key_Escape);
+    if (!on("careerContinue0") || !choose("careerDelete0"))
+        return "the career can't be deleted";
+    auto* question = window_.overlay()->root()->findChild<QObject*>("careerDeleteCard");
+    if (question == nullptr || !question->property("visible").toBool() || careers.save().careers.empty())
+        return "a career was deleted without asking";
+    QMetaObject::invokeMethod(question, "finish", Q_ARG(QVariant, QStringLiteral("confirmed")));
+    settle();
+    if (!careers.save().careers.empty())
+        return "a confirmed delete left the career";
+    if (!on("careerDiscipline0"))
+        return "a delete lost the cursor";
+    press(Qt::Key_Escape);
+    careers.useFolder(std::nullopt);
+    return item("careerScreen") == nullptr ? nullptr : "Esc didn't close the empty career's screen";
+}
+
+namespace {
+
+/// A piece of music: 20 s of one tone
+void writeMusic(const QString& file) {
+    QDir().mkpath(QFileInfo(file).path());
+    QFile out(file);
+    if (!out.open(QIODevice::WriteOnly))
+        return;
+    constexpr quint32 kFrames = 20 * 8000;
+    QDataStream to(&out);
+    to.setByteOrder(QDataStream::LittleEndian);
+    out.write("RIFF");
+    to << quint32(36 + 2 * kFrames);
+    out.write("WAVEfmt ");
+    to << quint32(16) << quint16(1) << quint16(1) << quint32(8000) << quint32(16'000) << quint16(2)
+       << quint16(16);
+    out.write("data");
+    to << quint32(2 * kFrames);
+    for (quint32 i = 0; i < kFrames; i++)
+        to << qint16(6000.0 * std::sin(i * 0.3));
+}
+
+/// Its files are read by a thread of its own
+bool heard(SceneControls& scene, const std::function<bool()>& what) {
+    for (int i = 0; i < 1000; i++) {
+        scene.followMusic();
+        if (what())
+            return true;
+        QThread::msleep(5);
+    }
+    return false;
+}
+
+} // namespace
+
+const char* SelfTest::tryMusic() {
+    SceneControls& scene = window_.scene();
+    Soundtrack& music = scene.music();
+    if (!music.available())
+        return nullptr;
+    QQuickItem* root = window_.overlay()->root();
+    const auto item = [root](const char* name) { return visibleItem(root, name); };
+    const auto press = [&](const char* name) {
+        QQuickItem* button = item(name);
+        if (button == nullptr)
+            return false;
+        QMetaObject::invokeMethod(button, "clicked");
+        window_.overlay()->polish();
+        return true;
+    };
+    const auto name = [&] {
+        const QQuickItem* at = item("titleMusicName");
+        return at != nullptr ? at->property("text").toString() : QString();
+    };
+    scene.followMusic();
+    if (!music.tracks().isEmpty() || !music.title().isEmpty() || item("titleMusic") != nullptr)
+        return "there is music without any";
+    const PlayerSettings before = scene.settings();
+    writeMusic(music.folder() + "/menu/A piece.wav");
+    writeMusic(music.folder() + "/air.wav");
+    music.refresh();
+    if (music.tracks().size() != 2 || !heard(scene, [&] { return !music.title().isEmpty(); }))
+        return "the player's music doesn't play in the menus";
+    window_.overlay()->polish();
+    if (name() != music.title() || !music.announced() || item("musicToast") == nullptr)
+        return "the title screen doesn't say what plays";
+    const QString first = music.title();
+    if (!press("titleNextTrack") || !heard(scene, [&] { return music.title() != first; }) ||
+        music.number() < 2)
+        return "the next piece doesn't come";
+    if (!press("titleMusicSwitch") || !scene.settings().audio.musicMuted || name() != "Music off" ||
+        item("titleNextTrack") != nullptr)
+        return "the title screen doesn't switch the music off";
+    if (!press("titleMusicSwitch") || scene.settings().audio.musicMuted ||
+        !heard(scene, [&] { return !music.title().isEmpty(); }))
+        return "the title screen doesn't switch the music on again";
+    // Without the one that plays, the other
+    const QString last = music.title();
+    const QVariantList tracks = music.tracks();
+    for (const QVariant& it : tracks)
+        if (it.toMap()["title"] == last)
+            music.choose(it.toMap()["id"].toString(), false);
+    if (scene.settings().audio.musicOff.size() != 1 ||
+        !heard(scene, [&] { return !music.title().isEmpty() && music.title() != last; }))
+        return "a piece switched off plays on";
+    scene.changeSettings(before);
+    return nullptr;
+}
+
+const char* SelfTest::tryMusicOnTrack() {
+    SceneControls& scene = window_.scene();
+    Soundtrack& music = scene.music();
+    if (!music.available())
+        return nullptr;
+    QQuickItem* root = window_.overlay()->root();
+    const PlayerSettings before = scene.settings();
+    const auto here = [&](auto&& holds) {
+        return [&scene, holds](const DriveState&) {
+            scene.followMusic();
+            return holds();
+        };
+    };
+    writeMusic(music.folder() + "/race/One.wav");
+    writeMusic(music.folder() + "/race/Two.wav");
+    music.refresh();
+    if (!driveUntil(3.0, here([&] { return music.title().isEmpty(); })))
+        return "music plays while driving with that switched off";
+    scene.setSettings({{"audio.raceMusicOn", true}});
+    const auto ofRace = [&] { return music.title() == "One" || music.title() == "Two"; };
+    if (!driveUntil(5.0, here([&] { return ofRace() && visibleItem(root, "musicNotice") != nullptr; })))
+        return "the music while driving doesn't play, or isn't said";
+    const QString first = music.title();
+    QKeyEvent down(QEvent::KeyPress, Qt::Key_K, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window_, &down);
+    QKeyEvent up(QEvent::KeyRelease, Qt::Key_K, Qt::NoModifier);
+    QCoreApplication::sendEvent(&window_, &up);
+    if (!driveUntil(3.0, here([&] { return ofRace() && music.title() != first; })))
+        return "the key for the next piece does nothing";
+    if (!driveUntil(8.0,
+                    here([&] { return !music.announced() && visibleItem(root, "musicNotice") == nullptr; })))
+        return "the music's notice stays";
+    scene.changeSettings(before);
+    if (!QDir(music.folder()).removeRecursively())
+        return "the self-test's music can't be removed";
+    music.refresh();
+    return music.tracks().isEmpty() ? nullptr : "music that is gone is still listed";
 }
 
 const char* SelfTest::tryMods() {
@@ -536,10 +990,10 @@ const char* SelfTest::tryMods() {
         return pages->property("value").toString() == name;
     };
 
-    if (item("modsImportZip") == nullptr || item("modsImportGame") == nullptr ||
+    if (item("modsImportArchive") == nullptr || item("modsImportGame") == nullptr ||
         item("package-lcd.self-test") != nullptr)
         return "the Mods panel doesn't open on its ways to import";
-    if (!page("installed") || item("modsImportZip") != nullptr)
+    if (!page("installed") || item("modsImportArchive") != nullptr)
         return "the Mods panel's second page doesn't open";
     if (mods.packages().size() != 1 || mods.on() != 1 || !has("lcd.self-test"))
         return "the Mods panel doesn't list the self-test's package";
@@ -607,10 +1061,10 @@ const char* SelfTest::tryMods() {
             return "an imported package isn't the version chosen";
     }
     // Esc goes back from the shelf, not out of the panel
-    item("modsImportZip")->forceActiveFocus();
+    item("modsImportArchive")->forceActiveFocus();
     press(Qt::Key_Return);
     press(Qt::Key_Escape);
-    if (item("packageShelf") != nullptr || !item("modsImportZip")->hasActiveFocus())
+    if (item("packageShelf") != nullptr || !item("modsImportArchive")->hasActiveFocus())
         return "Esc on the shelf didn't go back to the packages";
     mods.importFrom(from.path());
     if (!finished() || mods.note().isEmpty() || item("modsNote") == nullptr)
@@ -855,8 +1309,9 @@ const char* SelfTest::converterStep(int k) {
             good["credit"] != "Self-test, licence: CC0 1.0" ||
             good["warnings"].toStringList().value(0) != "it has no sound")
             return "the converter doesn't say what it made";
+        // The folder is read again beside the frames
         if (!lists())
-            return "a converted circuit isn't installed";
+            return ++listWaits_ < 200 ? nullptr : "a converted circuit isn't installed";
         QFile made(mods.folder() + "/lcd.converted/mod.json");
         if (!made.open(QIODevice::ReadOnly) || !made.readAll().contains("--no-line-opt"))
             return "the converter wasn't told how long to look for racing lines";
@@ -947,6 +1402,27 @@ const char* SelfTest::tryReplayBar() {
         return "Tab didn't follow another car";
     if (model->view() == does)
         return "the followed car's HUD shows the player's car";
+    // It is heard as the player's own while the replay plays, and the player's among the others
+    const std::size_t about = scene.heardCars().count;
+    const double heardAt = player.time();
+    const double heardSpeed = player.speed();
+    player.setSpeed(1.0);
+    if (!player.playing())
+        player.toggle();
+    const std::array<double, 3> listened = draw();
+    player.toggle();
+    player.setSpeed(heardSpeed);
+    player.seek(heardAt);
+    if (player.playing())
+        player.toggle();
+    const HeardCars& heard = scene.heardCars();
+    const auto last = std::span(heard.cars).first(heard.count);
+    if (heard.count != about || !heard.on ||
+        std::ranges::count(last, HeardField::kPlayerId, &HeardCar::id) != 1 ||
+        std::ranges::any_of(last, [&](const HeardCar& car) {
+            return std::hypot(car.position.x - listened[0], car.position.z - listened[2]) < 1.0;
+        }))
+        return "the followed car is still heard beside itself, or the player's isn't heard";
     const Vector3 waiting = scene.liveState()->pose.position;
     if (std::hypot(theirs[0] - waiting.x, theirs[2] - waiting.z) < 0.01)
         return "the picture is at the car that waits, not at the followed one";
@@ -980,6 +1456,29 @@ const char* SelfTest::tryReplayBar() {
     pressKey(Qt::Key_C);
     if (scene.seatName() == replaySeat_ || scene.settings().camera != kept)
         return "the view didn't change in the replay, or was kept";
+    // The free camera from its list: the arrows and Space are its own, and it flies while the replay stands
+    scene.setSeatName("free");
+    const double stands = player.time();
+    const Vec3 from = scene.state().camera.position;
+    for (const int fly : {Qt::Key_Space, Qt::Key_Right}) {
+        QKeyEvent down(QEvent::KeyPress, fly, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &down);
+    }
+    for (int i = 0; i < 10; i++) {
+        QThread::msleep(20);
+        draw();
+    }
+    for (const int fly : {Qt::Key_Space, Qt::Key_Right}) {
+        QKeyEvent up(QEvent::KeyRelease, fly, Qt::NoModifier);
+        QCoreApplication::sendEvent(&window_, &up);
+    }
+    const Vec3 to = scene.state().camera.position;
+    if (player.playing() || player.time() != stands || std::hypot(to[0] - from[0], to[2] - from[2]) < 0.2 ||
+        to[1] < from[1] + 0.2F)
+        return "the free camera doesn't fly in a replay that stands, or its keys moved the replay";
+    pressKey(Qt::Key_F7);
+    if (scene.seatName() == "free" || scene.settings().camera != kept)
+        return "the free camera wasn't left in the replay, or was kept";
     scene.setSeatName("cockpit");
     if (scene.settings().camera != kept)
         return "a view chosen in the replay was kept";
@@ -995,6 +1494,8 @@ const char* SelfTest::tryReplayBar() {
     if (visibleItem(root, "replayControls") != nullptr || visibleItem(root, "replaySmall") == nullptr)
         return "the replay's controls can't be hidden";
     QMetaObject::invokeMethod(visibleItem(root, "replayShow"), "press");
+    if (const char* problem = tryHighlights())
+        return problem;
     // Paused as it plays it stands, and goes on from there, while the car still waits
     const auto drivenFor = [&] { return scene.liveState()->times.now; };
     const double waits = drivenFor();
@@ -1026,6 +1527,89 @@ const char* SelfTest::tryReplayBar() {
     return nullptr;
 }
 
+const char* SelfTest::tryHighlights() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    ReplayPlayer& player = *scene.replay();
+    auto* model = static_cast<ReplayModel*>(scene.replayModel());
+    const auto draw = [&] {
+        scene.state();
+        QCoreApplication::sendPostedEvents();
+    };
+    model->pretendHighlights({});
+    if (visibleItem(root, "replayHighlights") != nullptr)
+        return "a replay without highlights has a button for them";
+    // One of another car, over 1.1 s after the start, and one of the player's in the rest
+    using Kind = ReplayHighlight::Kind;
+    model->pretendHighlights(
+        {{.time = player.start() - 1.9, .kind = Kind::Overtake, .car = 1, .other = ReplayCar::kPlayer},
+         {.time = player.end(), .kind = Kind::Slide, .car = ReplayCar::kPlayer}});
+    const QVariantList list = model->highlights();
+    const auto says = [&](qsizetype i, const QString& what) {
+        const QQuickItem* caption = visibleItem(root, "replayCaption");
+        return caption != nullptr &&
+               caption->property("text").toString() ==
+                   QString("%1/2 · ").arg(i + 1) + list[i].toMap()["car"].toString() + what;
+    };
+    QQuickItem* button = visibleItem(root, "replayHighlights");
+    if (list.size() != 2 || button == nullptr || visibleItem(root, "replayMark1") == nullptr)
+        return "the highlights aren't marked on the replay's bar, or can't be played";
+    // The second is at the very end of the bar
+    const QQuickItem* mark = visibleItem(root, "replayMark1");
+    if (std::abs(mark->x() + mark->width() / 2.0 - visibleItem(root, "replayTimeline")->width()) > 1.0)
+        return "a highlight's mark isn't at its place on the replay's bar";
+    player.seek(player.end());
+    button->forceActiveFocus();
+    pressKey(Qt::Key_Return);
+    if (model->highlight() != 0 || !player.playing() || player.speed() != 1.0 ||
+        player.time() > player.start() + 0.3)
+        return "the highlights didn't play from before the first one";
+    draw();
+    if (!says(0, " passes " + list[1].toMap()["car"].toString()))
+        return "the replay's bar doesn't say what the highlight is";
+    if (visibleItem(root, "replaySkip") == nullptr || !visibleItem(root, "replaySkip")->hasActiveFocus())
+        return "the highlights' button left the focus nowhere";
+    if (model->car()["code"] != list[0].toMap()["car"])
+        return "the highlight's car isn't followed";
+    // By itself from one to the next, from where the last one stopped, and to the end
+    const double next = player.start() + 1.1;
+    player.seek(next - 0.001);
+    QThread::msleep(20);
+    draw();
+    draw();
+    if (model->highlight() != 1 || std::abs(player.time() - next) > 0.2 || !player.playing() ||
+        !says(1, " slides") || model->car()["code"] != list[1].toMap()["car"])
+        return "the next highlight didn't come after the first";
+    player.seek(player.end() - 0.001);
+    QThread::msleep(20);
+    draw();
+    if (model->highlight() >= 0 || player.playing())
+        return "the highlights didn't stop after the last one";
+    if (!visibleItem(root, "replayHighlights")->hasActiveFocus())
+        return "the highlights' end left the focus nowhere";
+    pressKey(Qt::Key_N);
+    if (model->highlight() >= 0 || player.playing())
+        return "N does something without the highlights";
+    model->playHighlights();
+    pressKey(Qt::Key_N);
+    if (model->highlight() != 1)
+        return "N didn't go on to the next highlight";
+    pressKey(Qt::Key_N);
+    if (model->highlight() >= 0 || player.playing())
+        return "N didn't end the highlights";
+    model->playHighlights();
+    pressKey(Qt::Key_Right);
+    if (model->highlight() >= 0)
+        return "looking for another place didn't leave the highlights";
+    model->playHighlights();
+    QMetaObject::invokeMethod(visibleItem(root, "replayStop"), "clicked");
+    if (model->highlight() >= 0 || !player.playing())
+        return "the highlights couldn't be left while they play on";
+    player.stop();
+    draw();
+    return nullptr;
+}
+
 const char* SelfTest::replayStep(int k) {
     SceneControls& scene = window_.scene();
     QQuickItem* hud = visibleItem(window_.overlay()->root(), "hud");
@@ -1038,7 +1622,9 @@ const char* SelfTest::replayStep(int k) {
         return "the replay didn't go on";
     switch (replayStage_) {
     case 0:
-        // Until there is a second of it
+        // Until there is enough of it for two highlights
+        if (scene.live() && scene.replayLength() < 2.4)
+            return nullptr;
         if (!scene.openReplay(true))
             return nullptr;
         if (scene.openReplay(true, true) || !scene.replaying() ||
@@ -1060,6 +1646,8 @@ const char* SelfTest::replayStep(int k) {
         const auto [whole, plainer, far] = window_.renderer()->othersShown();
         if (whole + plainer + far == 0)
             return "the other cars weren't drawn in the replay";
+        if (scene.heardCars().count != 3 || !scene.heardCars().on)
+            return "the other cars aren't heard in the replay";
         if (hud != nullptr)
             return "the HUD of the car that waits showed over the replay";
         player->setSpeed(-2.0);
@@ -1075,7 +1663,74 @@ const char* SelfTest::replayStep(int k) {
         if (const char* problem = tryReplayBar())
             return problem;
         break;
-    case 3:
+    case 3: {
+        // The last second of it as a video, by its dialog and with the keys
+        ClipModel& clip = scene.clip();
+        if (player == nullptr)
+            return "the replay closed by itself";
+        if (!clip.available())
+            break;
+        // The dialog lies over the page
+        QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+        const auto shown = [root](const char* name) { return visibleItem(root, name) != nullptr; };
+        if (!clip.opened()) {
+            if (!shown("replayClip"))
+                return "the replay offers no video";
+            clip.useFolder(clipFolder_.path());
+            player->seek(player->start() + 1.6);
+            clipFrom_ = player->time();
+            QMetaObject::invokeMethod(visibleItem(root, "replayClip"), "clicked");
+            QCoreApplication::sendPostedEvents();
+            return clip.opened() ? nullptr : "the button didn't open the clip's dialog";
+        }
+        if (clip.stage() == "setup") {
+            const QQuickItem* start = visibleItem(root, "clipStart");
+            if (start == nullptr || !start->hasActiveFocus())
+                return nullptr;
+            if (clip.lengths().size() != 1 || scene.fliesCamera())
+                return "the clip's dialog doesn't offer the whole of a short replay";
+            if (!visibleItem(root, "clipQuality")->property("text").toString().endsWith(" · about 1 MB"))
+                return "the clip's dialog doesn't say how large it will be";
+            pressKey(Qt::Key_Comma);
+            if (player->time() != clipFrom_)
+                return "the replay's keys work behind the clip's dialog";
+            pressKey(Qt::Key_Return);
+            return clip.busy() ? nullptr : "Export didn't start the clip";
+        }
+        if (clip.busy()) {
+            clipSeen_ = clipSeen_ || shown("clipProgress");
+            // Its pictures are evenly apart, however long each takes
+            const double at = (player->time() - player->start()) * clip.fps();
+            if (clip.running() && std::abs(at - std::round(at)) > 1e-4)
+                return "the clip's pictures aren't evenly apart";
+            // The first one is given up on the way
+            if (!clipCancelled_ && clip.running() && clip.progress() > 0.3) {
+                clipCancelled_ = true;
+                pressKey(Qt::Key_Escape);
+                if (clip.opened() || clip.busy() || player->time() != clipFrom_ || player->playing())
+                    return "Esc didn't give the clip up, and put the replay back";
+            }
+            return nullptr;
+        }
+        const QFileInfo file(clip.folder() + '/' + clip.file());
+        if (clip.stage() != "ready" || file.size() < 20'000)
+            return "the clip wasn't written";
+        // An encoder may miss it by a lot in a second, but not by hundreds of times
+        if (static_cast<double>(file.size()) > 4.0 * clip.bytes(1.0))
+            return "the clip is far larger than was said";
+        if (!clipSeen_ || !shown("clipResult") || !shown("clipFolder"))
+            return "the clip's dialog doesn't say how far it is";
+        if (player->time() != clipFrom_ || player->playing())
+            return "the replay isn't where it was before the clip";
+        if (QDir(clipFolder_.path()).entryList(QDir::Files).size() != 1)
+            return "a clip that was given up is still there";
+        pressKey(Qt::Key_Escape);
+        if (visibleItem(root, "clipSheet") != nullptr || !file.exists())
+            return "Esc didn't close the clip's dialog";
+        player->seek(player->start());
+        break;
+    }
+    case 4:
         // Another car from its driver's eyes, for some frames
         if (player == nullptr)
             return "the replay closed by itself";
@@ -1087,9 +1742,56 @@ const char* SelfTest::replayStep(int k) {
             return "the replay's key didn't go back to the driver's own view";
         replayedFrom_ = scene.state().carPlace;
         break;
-    case 4:
-        if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5)
+    case 5: {
+        if (hud == nullptr || scene.state().frozen || away(replayedFrom_) < 0.5 ||
+            std::abs(scene.liveState()->place.forwards) < 6.0)
             return nullptr;
+        // Somebody comes up beside it, and is gone again
+        const auto said = [&](std::optional<double> left) {
+            scene.pretendBeside(left);
+            scene.state();
+            return scene.spotterSaid();
+        };
+        const std::optional<SpotterCall> before = said(2.0);
+        scene.setSettings({{"audio.spotter", true}});
+        const std::optional<SpotterCall> came = said(2.0);
+        const std::optional<SpotterCall> went = said(std::nullopt);
+        scene.setSettings({{"audio.spotter", false}});
+        if (before || came != SpotterCall::CarLeft || went != SpotterCall::ClearLeft)
+            return "the spotter doesn't call a car beside the player's, or does while it is off";
+        if (const char* problem = tryMusicOnTrack())
+            return problem;
+        break;
+    }
+    case 6: {
+        // Drives on from a moment of it
+        if (scene.live() && scene.replayLength() < 2.0)
+            return nullptr;
+        flewBackWith_ = scene.autopilot();
+        scene.setAutopilot(true);
+        if (!scene.openReplay(true))
+            return nullptr;
+        ReplayPlayer& at = *scene.replay();
+        at.seek(at.start() + 0.8);
+        replayedFrom_ = scene.state().carPlace;
+        QCoreApplication::sendPostedEvents();
+        if (!scene.canFlashback() || visibleItem(window_.overlay()->root(), "replayFlashback") == nullptr)
+            return "the replay of a practice drive offers no flashback";
+        pressKey(Qt::Key_F);
+        if (scene.replaying() || scene.autopilot())
+            return "F didn't take the player back to the wheel at the replay's moment";
+        replayDrawn_ = 0;
+        break;
+    }
+    case 7:
+        // Until the drive has taken it, and a little more is recorded
+        if (++replayDrawn_ < 6 || scene.liveState()->times.counts)
+            return replayDrawn_ > 300 ? "a flashback's lap still counts" : nullptr;
+        if (away(replayedFrom_) > 30.0 || scene.liveState()->autopilot)
+            return "the car didn't go back to the replay's moment";
+        if (scene.replayLength() > 2.0)
+            return "the replay kept what came after the flashback";
+        scene.setAutopilot(flewBackWith_);
         break;
     default:
         break;
@@ -1200,7 +1902,19 @@ const char* SelfTest::contentStep(int k) {
         static_cast<BrowserModel*>(scene.carBrowser())->wear(kCopiedCar, kCopiedCarSkin);
         next();
         return nullptr;
-    case 2:
+    case 2: {
+        if (onlineStep_ > 0) {
+            bool done = false;
+            if (const char* problem = tryOnline(done))
+                return problem;
+            if (!done)
+                return nullptr;
+            scene.setLive(false);
+            if (!scene.chooseCar(kDefaultCarId))
+                return "the first car couldn't be chosen again";
+            next();
+            return nullptr;
+        }
         if (since < 10)
             return nullptr;
         if (const auto stats = scene.driveStats(); !stats || stats->steps == 0)
@@ -1239,6 +1953,23 @@ const char* SelfTest::contentStep(int k) {
                        });
             }))
             return "the seam between the circuit's drawn road and its terrain wasn't filled";
+        // In the terrain's own colours
+        for (const Mesh& mesh : window_.loadedTrack().scenery.meshes)
+            if (mesh.name.starts_with("Terrain")) {
+                const MeshPart& part = mesh.parts.front();
+                VertexColour wanted{};
+                std::ranges::transform(kCopiedTerrainColour, wanted.begin(),
+                                       [](std::uint8_t v) { return static_cast<std::uint16_t>(v * 257); });
+                if (part.colours.size() != part.vertices.size() ||
+                    std::ranges::count(part.colours, wanted) != std::ssize(part.colours))
+                    return "the circuit's terrain or its strip lost its vertices' colours";
+            }
+        // Beside it stand the trees of its scenery's file, in both tiles, and throw shadows
+        if (window_.loadedTrack().beside.size() != 1 ||
+            window_.loadedTrack().beside.front().tiles.size() != 2)
+            return "the copied circuit's scenery wasn't read";
+        if (const auto [shown, casting] = window_.renderer()->sceneryShown(); shown < 12 || casting < 12)
+            return "the copied circuit's trees weren't drawn, or without shadows";
         if (pitFrames_ == 0) {
             if (const char* problem = tryDamage())
                 return problem;
@@ -1258,11 +1989,10 @@ const char* SelfTest::contentStep(int k) {
         if (pitFrames_++ < 10)
             return nullptr;
         scene.setShownFlag({});
-        scene.setLive(false);
-        if (!scene.chooseCar(kDefaultCarId))
-            return "the first car couldn't be chosen again";
-        next();
-        return nullptr;
+        // Then the other players: above, from the next picture on
+        bool done = false;
+        return tryOnline(done);
+    }
     case 3:
         if (!scene.loadProblem().isEmpty())
             return "the first car couldn't be loaded again";
@@ -1325,15 +2055,420 @@ const char* SelfTest::contentStep(int k) {
         scene.drive();
         next();
         return nullptr;
-    default:
+    case 8:
         if (since < 5)
             return nullptr;
         if (!scene.live() || scene.racing() || scene.liveState()->race || scene.othersMoving() > 0)
             return "a race's cars stayed for the drive after it";
         scene.toTitle();
+        if (!scene.chooseCircuit(kCopiedTrack))
+            return "a circuit couldn't be chosen after a race";
+        next();
+        return nullptr;
+    case 9:
+        if (!shows(kDefaultCarId, kCopiedTrack))
+            return since > kLoadFrames ? "the circuit chosen after a race didn't come" : nullptr;
+        if (const char* problem = askForRound())
+            return problem;
+        next();
+        return nullptr;
+    case 10:
+        if (!scene.careers().trouble().isEmpty())
+            return "a career's round couldn't be loaded";
+        if (!scene.racing())
+            return since > kLoadFrames ? "a career's round never started" : nullptr;
+        if (const char* problem = tryRound())
+            return problem;
+        next();
+        return nullptr;
+    case 11:
+        // The player's own car comes back, the circuit stays
+        if (!shows(kDefaultCarId, kDefaultTrackId))
+            return since > kLoadFrames ? "the player's car didn't come back after a career's round" : nullptr;
+        if (const PlayerSettings& kept = scene.settings();
+            kept.car == kCopiedCar || kept.track == kDefaultTrackId ||
+            std::ranges::find(kept.library.recentCars, kCopiedCar) != kept.library.recentCars.end())
+            return "a career's car or circuit was kept as the player's choice";
+        scene.careers().race();
+        next();
+        return nullptr;
+    case 12:
+        if (!scene.racing())
+            return since > kLoadFrames ? "a career's round never started again" : nullptr;
+        if (const char* problem = tryRoundsEnd())
+            return problem;
+        next();
+        return nullptr;
+    case 13:
+        if (!shows(kDefaultCarId, kDefaultTrackId))
+            return since > kLoadFrames ? "the player's car didn't come back after a career's result"
+                                       : nullptr;
+        scene.careers().testDay();
+        next();
+        return nullptr;
+    case 14:
+        if (!scene.live())
+            return since > kLoadFrames ? "a test day never started" : nullptr;
+        if (const char* problem = tryTestDay())
+            return problem;
+        next();
+        return nullptr;
+    default:
+        if (!shows(kDefaultCarId, kDefaultTrackId))
+            return since > kLoadFrames ? "the player's car didn't come back after a test day" : nullptr;
+        scene.careers().useFolder(std::nullopt);
         contentDone_ = true;
         return nullptr;
     }
+}
+
+const char* SelfTest::askForRound() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    scene.useSettings(
+        SettingsFile(std::filesystem::path(careerFolder_.path().toStdString()) / "settings.json"));
+    careers.useFolder(careerFolder_.path().toStdString());
+    if (!careers.begin(0, careers.starts(0).first().toMap().value("id").toString()) || !careers.startSeason())
+        return "a career's season couldn't be started";
+    const career::Season& season = *careers.save().careers.front().season;
+    careers.changeRace({{"qualifying", 0}, {"adaptive", true}});
+    if (careers.career().value("drivable").toBool())
+        return "a round can be driven without its car and circuit";
+    QJsonObject circuits;
+    for (const std::string& circuit : season.settings.circuits)
+        circuits[QString::fromStdString(circuit)] = kDefaultTrackId;
+    const QJsonObject others{{"cars", QJsonObject{{QString::fromStdString(season.settings.car), kCopiedCar}}},
+                             {"circuits", circuits}};
+    if (!scene.standInCareers(QJsonDocument(others).toJson().toStdString()).empty() ||
+        !careers.career().value("drivable").toBool())
+        return "a round can't be driven with others in the places of its car and circuit";
+    careers.askScreen();
+    if (!soon([&] { return visibleItem(root, "careerRace") != nullptr; }))
+        return "the career's screen doesn't show its next round";
+    QMetaObject::invokeMethod(visibleItem(root, "careerRace"), "press");
+    if (!careers.loading() || !scene.loading() ||
+        visibleItem(root, "careerRace")->property("text") != "Loading…")
+        return "a round didn't load its car and circuit";
+    return nullptr;
+}
+
+const char* SelfTest::tryPreRace() {
+    SceneControls& scene = window_.scene();
+    ShowModel& show = *scene.preRaceShow();
+    QQuickItem* root = window_.overlay()->root();
+    const auto scenes = [&](const char* name) { return soon([&] { return show.scene() == name; }); };
+    const auto text = [&](const char* name) {
+        const QQuickItem* item = visibleItem(root, name);
+        return item != nullptr ? item->property("text").toString() : QString();
+    };
+    const auto pad = [&](std::initializer_list<std::size_t> buttons) {
+        PadReading reading;
+        for (const std::size_t button : buttons)
+            reading.buttons[button] = true;
+        scene.setGamepad(reading);
+        scene.state();
+    };
+    if (!scenes("title") || !soon([&] { return !text("showTitle").isEmpty(); }))
+        return "a round has no show before it";
+    const career::Season& season = *scene.careers().save().careers.front().season;
+    if (!show.roundLine().endsWith(QStringLiteral("Round 1 of %1").arg(season.rounds.size())) ||
+        show.card().value("ribbon") != show.roundLine())
+        return "the show doesn't say which round it is";
+    // The drive waits under it, and nothing of it shows
+    const std::uint64_t steps = scene.liveState()->steps;
+    if (!soon([frames = 0]() mutable { return ++frames > 20; }) || scene.liveState()->steps != steps)
+        return "the drive goes on under the show";
+    const double stood = scene.liveState()->place.s;
+    const int lit = scene.liveState()->race->lights;
+    if (visibleItem(root, "hudRaceLap") != nullptr || visibleItem(root, "startLights") != nullptr ||
+        scene.canReplay() || !scene.takesKeys())
+        return "the HUD stays under the show, or its keys are another's";
+    // Only its own keys do anything
+    pressKey(Qt::Key_W);
+    pressKey(Qt::Key_C);
+    if (show.scene() != "title" || scene.paused())
+        return "a key of the car's goes on with the show";
+    pressKey(Qt::Key_Escape);
+    const double stands = show.time();
+    if (!scene.paused() || visibleItem(root, "showTitle") != nullptr ||
+        !soon([&, frames = 0]() mutable { return ++frames > 20; }) || show.time() != stands)
+        return "the show doesn't stand still in a pause";
+    pressKey(Qt::Key_Escape);
+    if (scene.paused() || !soon([&] { return show.time() > stands; }))
+        return "the show doesn't go on after a pause";
+    pressKey(Qt::Key_Space);
+    if (!scenes("circuit") || !soon([&] { return visibleItem(root, "circuitStage") != nullptr; }) ||
+        !soon([&] { return !text("showSpec").isEmpty(); }))
+        return "the show doesn't draw the circuit";
+    show.next();
+    if (!scenes("aerial") || !soon([&] { return !text("showFact").isEmpty(); }))
+        return "the show doesn't fly over the circuit";
+    const Vec3 above = scene.state().camera.position;
+    if (above[1] < scene.state().car.front()[13] + 5.0F)
+        return "the show's flight isn't from the air";
+    if (show.card().value("items").toList().size() != 6 || !show.card().value("standings").toList().isEmpty())
+        return "the show's weather isn't whole, or the first round has a championship already";
+    show.next();
+    if (!scenes("tyres") || !soon([&] { return visibleItem(root, "showFitted") != nullptr; }))
+        return "the show doesn't have the tyres";
+    show.next();
+    if (!scenes("gridIntro"))
+        return "the show doesn't come to the grid";
+    show.next();
+    if (!scenes("gridPair") || !soon([&] { return visibleItem(root, "showGridName") != nullptr; }))
+        return "the show doesn't go down the grid";
+    // From its end, where the player stands, by the careers' names
+    const QVariantList cards = show.card().value("cards").toList();
+    if (cards.isEmpty() || !cards.last().toMap().value("player").toBool() ||
+        cards.last().toMap().value("place").toInt() != season.race.grid ||
+        text("showGridName") != cards.first().toMap().value("last").toString() ||
+        (cards.size() > 1 && cards.first().toMap().value("first").toString().isEmpty()))
+        return "the show's grid isn't the race's";
+    // A gamepad: its menu pauses, two presses soon after each other pass over the rest, and one there starts
+    scene.setGamepad(PadReading{});
+    scene.state();
+    pad({9});
+    if (!scene.paused())
+        return "the gamepad's menu doesn't pause the show";
+    pad({});
+    pad({9});
+    pad({});
+    if (scene.paused())
+        return "the gamepad's menu doesn't let the show go on";
+    pad({2});
+    pad({});
+    pad({2});
+    pad({});
+    if (!scenes("ready") || !soon([&] { return visibleItem(root, "showGo") != nullptr; }))
+        return "two presses don't pass over the show";
+    if (std::abs(scene.liveState()->place.s - stood) > 0.01 || scene.liveState()->race->lights != lit)
+        return "the race went on under the show";
+    scene.setGamepad(std::nullopt);
+    pressKey(Qt::Key_Return);
+    if (show.playing() || !soon([&] { return visibleItem(root, "hudRaceLap") != nullptr; }) ||
+        visibleItem(root, "showGo") != nullptr)
+        return "Enter doesn't start the race from the show";
+    if (scene.paused())
+        return "the drive still waits after the show";
+    return nullptr;
+}
+
+const char* SelfTest::tryRound() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    const auto season = [&]() -> const career::Season& { return *careers.save().careers.front().season; };
+    if (scene.carId() != kCopiedCar || scene.trackId() != kDefaultTrackId)
+        return "a career's round isn't in its car, on its circuit";
+    if (season().racing != 0)
+        return "a round under way isn't kept as such";
+    if (!soon([&] { return visibleItem(root, "careerScreen") == nullptr; }))
+        return "the career's screen stayed over its round";
+    if (const char* problem = tryPreRace())
+        return problem;
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }))
+        return "a round's lights didn't come on";
+    const RaceState& race = *scene.liveState()->race;
+    if (static_cast<int>(race.order.size()) != season().race.grid || !race.order.back().player ||
+        !race.laps || *race.laps < 3)
+        return "a round isn't raced on its own terms";
+    // Its rivals, not the regular drivers
+    const auto* model = static_cast<RaceModel*>(scene.race());
+    const QString first = model->order().first().toMap().value("code").toString();
+    if (std::ranges::none_of(careers.save().careers.front().rivals, [&](const career::Rival& it) {
+            return it.code == first.toStdString() || it.otherCode == first.toStdString();
+        }))
+        return "a round isn't raced against the career's rivals";
+    if (scene.canFlashback())
+        return "a round can be driven again from a moment of it";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race->phase == RaceState::Phase::Racing; }))
+        return "a round didn't start";
+
+    // Its place in the championship beside the menu, which has nothing of the round's terms
+    pressKey(Qt::Key_Escape);
+    const QQuickItem* panel = nullptr;
+    if (!soon([&] { return (panel = visibleItem(root, "careerPausePanel")) != nullptr; }) ||
+        visibleItem(root, "careerPauseTitle")->property("text").toString().left(10) != "Round 1 of")
+        return "a round's pause doesn't show the championship";
+    if (scene.menuItems().contains("Race settings") || scene.menuItems().contains("Conditions") ||
+        scene.menuItems().last() != "Back to career" || scene.menuItems()[1] != "Restart race")
+        return "a round's pause menu isn't a round's";
+    pressKey(Qt::Key_Escape);
+
+    // Once more for a mulligan, and never without a question
+    const int mulligans = season().settings.mulligans;
+    const auto* card = window_.overlay()->root()->findChild<QObject*>("restartCard");
+    pressKey(Qt::Key_Backspace);
+    if (!scene.paused() || !soon([&] { return card->property("opened").toBool(); }) ||
+        season().mulligansUsed != 0)
+        return "restarting a round didn't ask first";
+    if (!card->property("text").toString().endsWith(
+            QStringLiteral("Uses a mulligan: %1 left.").arg(mulligans)))
+        return "restarting a round doesn't say what it costs";
+    pressKey(Qt::Key_Right);
+    pressKey(Qt::Key_Return);
+    if (!soon([&] { return !card->property("visible").toBool(); }) || scene.paused() ||
+        season().mulligansUsed != 1 || season().racing != 0)
+        return "a round raced again took no mulligan";
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }))
+        return "a round didn't start again";
+    if (scene.preRaceShow()->playing())
+        return "a round raced again has its show again";
+
+    // Left half way: it has to be settled, here with another mulligan
+    scene.toTitle();
+    const bool more = mulligans > 1;
+    const char* way = more ? "careerMulligan" : "careerRetire";
+    if (!soon([&] { return visibleItem(root, way) != nullptr; }))
+        return "a round left half way isn't asked about";
+    if (season().racing != 0)
+        return "a round left half way was settled by itself";
+    careers.settle(more);
+    if (more && (season().mulligansUsed != 2 || season().nextRound() != 0))
+        return "a round left half way can't be raced again";
+    return nullptr;
+}
+
+const char* SelfTest::tryRoundsEnd() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    const auto season = [&]() -> const career::Season& { return *careers.save().careers.front().season; };
+    const int round = season().nextRound().value_or(-1);
+    // Whoever doesn't want the show has none; it isn't there later, either
+    scene.setSettings({{"hud.preRaceShow", false}});
+    if (!driveUntil(20.0, [](const DriveState& car) { return car.race && car.race->lights > 0; }) ||
+        scene.preRaceShow()->playing())
+        return "a round has its show though it is switched off";
+    scene.setSettings({{"hud.preRaceShow", true}});
+    if (!driveUntil(30.0, [](const DriveState& car) {
+            return car.race && car.race->phase == RaceState::Phase::Racing;
+        }))
+        return "a round's race didn't start";
+    const DriverProfile& rival = scene.driverOf(0);
+    if (std::ranges::none_of(careers.save().careers.front().rivals, [&](const career::Rival& it) {
+            return it.codeAgainst(scene.settings().driverCode) == rival.code && it.pace() == rival.pace &&
+                   it.consistency == rival.steadiness;
+        }))
+        return "a round's rivals don't drive as they are";
+    if (!scene.openReplay())
+        return "a round's race couldn't be watched again";
+    if (scene.canFlashback())
+        return "a round can go on from a moment of its replay";
+    scene.closeReplay();
+    // As if it were over: the player second, and the results still open
+    auto over = std::make_shared<RaceState>(*scene.liveState()->race);
+    const std::size_t player = over->order.size() - 1;
+    for (std::size_t place = 0; place < over->order.size(); place++) {
+        const std::size_t car = place == 1 ? player : place > 1 ? place - 1 : place;
+        const auto behind = static_cast<double>(place);
+        over->results.push_back({.car = car,
+                                 .player = car == player,
+                                 .time = 300.0 + behind,
+                                 .gap = place > 0 ? std::optional(behind) : std::nullopt,
+                                 .laps = *over->laps,
+                                 .best = 80000.0 + behind});
+    }
+    over->phase = RaceState::Phase::Finished;
+    over->position = 2;
+    auto open = std::make_shared<RaceState>(*over);
+    open->closed = false;
+    open->results.back().time.reset();
+    scene.pretendRace(open);
+    scene.state();
+    if (season().rounds[static_cast<std::size_t>(round)] || !scene.careerRound().value("restarts").toBool())
+        return "a round's result was filed while others still drive";
+    over->closed = true;
+    scene.pretendRace(over);
+    scene.state();
+    const auto& filed = season().rounds[static_cast<std::size_t>(round)];
+    if (!filed || season().racing)
+        return "a round's result wasn't filed";
+    if (scene.careerRound().value("restarts").toBool() || scene.menuItems().contains("Restart race"))
+        return "a round with its result can be raced again from the car";
+
+    // The championship on its podium
+    const auto* show = static_cast<RaceShow*>(scene.raceShow());
+    if (!soon([&] { return show->podiumStage() == "cars"; }))
+        return "a round has no podium";
+    pressKey(Qt::Key_Space);
+    if (!soon([&] { return visibleItem(root, "podiumChampionship") != nullptr; }))
+        return "a round's podium doesn't show the championship";
+    if (show->board().value("championship").toMap().value("scored") != "+18 pts")
+        return "a round's podium doesn't say what it scored";
+    // Who they are, by their own names
+    const QQuickItem* named = nullptr;
+    if (!soon([&] { return (named = visibleItem(root, "podiumBug")) != nullptr; }) ||
+        named->property("text").toString() != scene.preRaceShow()->roundLine())
+        return "a round's podium doesn't say which round it is";
+    if (!soon([&] { return visibleItem(root, "podiumNumber") != nullptr; }) ||
+        show->board().value("podium").toList().first().toMap().value("first").toString().isEmpty())
+        return "a round's podium doesn't name its drivers";
+    QQuickItem* go = nullptr;
+    if (!soon([&] { return (go = visibleItem(root, "podiumContinue")) != nullptr; }))
+        return "a round's podium has no button to go on";
+    QMetaObject::invokeMethod(go, "press");
+    // Its page, which a race that only pretends to be over doesn't open
+    const auto* page = window_.overlay()->root()->findChild<QQuickItem*>("raceResults");
+    if (page->property("restarts").toBool())
+        return "a round's result offers its race again";
+    scene.toTitle();
+    scene.pretendRace(nullptr);
+    if (!soon([&] { return visibleItem(root, "careerAdvance") != nullptr; }))
+        return "the career doesn't say what a round did to it";
+    careers.closeSummary();
+    if (season().nextRound() != round + 1)
+        return "the season didn't go on to its next round";
+    return nullptr;
+}
+
+const char* SelfTest::tryTestDay() {
+    SceneControls& scene = window_.scene();
+    CareerModel& careers = scene.careers();
+    QQuickItem* root = window_.overlay()->root()->window()->contentItem();
+    if (scene.racing() || scene.carId() != kCopiedCar || !scene.careerRound().value("driven").toBool() ||
+        scene.careerRound().contains("title"))
+        return "a test day isn't alone in the season's car";
+    ShowModel& before = *scene.preRaceShow();
+    if (!soon([&] { return before.scene() == "title" && visibleItem(root, "showTitle") != nullptr; }) ||
+        before.card().value("heading") != "Test day")
+        return "a test day has no show before it";
+    for (const char* scenes : {"circuit", "aerial", "tyres", "car"}) {
+        before.next();
+        if (before.scene() != scenes)
+            return "a test day's show isn't about its car";
+    }
+    if (!soon([&] { return visibleItem(root, "showCar") != nullptr; }) ||
+        before.card().value("specs").toList().size() != 4)
+        return "a test day's show doesn't say what its car is";
+    // It is worked out meanwhile
+    if (!driveUntil(60.0, [](const DriveState& car) { return car.usualLap.has_value(); }) ||
+        !soon([&] { return before.card().value("target").toString().startsWith("Target "); }))
+        return "a test day's show doesn't say which lap to beat";
+    before.skip();
+    QQuickItem* go = nullptr;
+    if (!soon([&] { return (go = visibleItem(root, "showGo")) != nullptr; }))
+        return "a test day's show has no button to start";
+    QMetaObject::invokeMethod(go, "clicked");
+    if (before.playing() || !soon([&] { return visibleItem(root, "calibrationChip") != nullptr; }))
+        return "a test day doesn't say how far it is";
+    if (!driveUntil(60.0, [](const DriveState& car) { return car.usualLap.has_value(); }))
+        return "a test day never knew its lap to beat";
+    scene.state();
+    if (scene.menuItems().contains("Conditions") || scene.menuItems().last() != "Back to career")
+        return "a test day's pause menu isn't a test day's";
+    scene.toTitle();
+    if (!soon([&] { return visibleItem(root, "careerTestDay") != nullptr; }) ||
+        careers.save().careers.empty())
+        return "a test day didn't lead back to the career";
+    if (visibleItem(root, "calibrationChip") != nullptr)
+        return "a test day's progress stayed on the screen";
+    pressKey(Qt::Key_Escape);
+    pressKey(Qt::Key_Escape);
+    if (!soon([&] { return visibleItem(root, "careerScreen") == nullptr; }))
+        return "Esc didn't close the career's screen after a test day";
+    return nullptr;
 }
 
 const char* SelfTest::askForRace() {
@@ -1585,7 +2720,15 @@ const char* SelfTest::tryFlagNotices() {
         return QVariantMap{{"flag", flag}, {"tone", tone},    {"badge", "Badge"}, {"text", "What to do"},
                            {"ring", tone}, {"urgent", false}, {"big", big}};
     };
+    QVariantMap red = plate;
+    red["flag"] = "red";
+    QVariantMap serve = plate;
+    serve["flag"] = "";
+    serve["icon"] = "pitLane";
+    serve["spare"] = "";
     for (const Case& it : {Case{"safetyCarPlate", "hud.race.safetyCar", plate, 36.0},
+                           Case{"directorFlag", "hud.race.director", red, 36.0},
+                           Case{"toServe", "hud.race.toServe", serve, 36.0},
                            Case{"flagNotice", "hud.race.flag", chip("yellow", "warn", false), 32.0},
                            Case{"flagNotice", "hud.race.flag", chip("blue", "info", true), 48.0}}) {
         auto* item = root->findChild<QQuickItem*>(it.name);
@@ -2167,6 +3310,19 @@ const char* SelfTest::tryInput() {
         // There if the car has been there for a second
         if (scene.menuChoice() == menuPlace("Watch replay"))
             press(Qt::Key_Down);
+        if (scene.menuChoice() == menuPlace("Multiplayer")) {
+            press(Qt::Key_Return);
+            QCoreApplication::processEvents();
+            auto* page = window_.overlay()->root()->findChild<QQuickItem*>("multiplayerScreen");
+            if (page == nullptr || !page->isVisible() || visibleItem(page, "roomHost") == nullptr)
+                return "the pause menu's Multiplayer didn't open its page";
+            press(Qt::Key_Escape);
+            if (page->isVisible() || !scene.paused() || scene.menuChoice() != menuPlace("Multiplayer"))
+                return "Esc didn't close Multiplayer onto the pause menu";
+            press(Qt::Key_Down);
+        } else if (scene.room().possible()) {
+            return "the pause menu has no Multiplayer";
+        }
         press(Qt::Key_Return);
         QCoreApplication::processEvents();
         const auto* settingsScreen = window_.overlay()->root()->findChild<QQuickItem*>("settingsScreen");
@@ -2238,6 +3394,8 @@ const char* SelfTest::tryInput() {
             return "clicking Drive didn't start the car";
         if (const char* problem = trySeat())
             return problem;
+        if (const char* problem = tryFlight())
+            return problem;
         if (const char* problem = tryMfd())
             return problem;
         if (!quitToTitle())
@@ -2261,8 +3419,11 @@ const char* SelfTest::tryInput() {
         if (item("railRace") == nullptr || !item("railRace")->hasActiveFocus())
             return "Down from Drive didn't reach Race AI";
         press(Qt::Key_Down);
+        if (!item("railMultiplayer")->hasActiveFocus())
+            return "Down from Race AI didn't reach Multiplayer";
+        press(Qt::Key_Down);
         if (!item("railCircuit")->hasActiveFocus())
-            return "Down from Race AI didn't reach Circuit";
+            return "Down from Multiplayer didn't reach Circuit";
         press(Qt::Key_Return);
         if (!panelArea->isVisible())
             return "Enter on Circuit didn't open its panel";
@@ -2282,6 +3443,12 @@ const char* SelfTest::tryInput() {
         press(Qt::Key_Escape);
         if (panelArea->isVisible())
             return "Esc didn't close Mods";
+        if (const char* problem = tryRoomPage())
+            return problem;
+        if (const char* problem = tryMusic())
+            return problem;
+        if (const char* problem = tryCareer())
+            return problem;
 
         // The menus' sounds, each apart from the last: none while they are off, then what each press did
         UiCues& cues = UiCues::instance();
@@ -3173,6 +4340,181 @@ const char* SelfTest::trySeat() {
         if (!std::isfinite(at[0] + at[1] + at[2]))
             return "the helmet camera has no place";
     }
+    scene.setSeatName(first);
+    scene.changeSettings(before);
+    return nullptr;
+}
+
+const char* SelfTest::tryFlight() {
+    SceneControls& scene = window_.scene();
+    const auto key = [&](QEvent::Type type, int which, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        QKeyEvent event(type, which, with);
+        QCoreApplication::sendEvent(&window_, &event);
+        scene.state();
+    };
+    const auto press = [&](int which, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        key(QEvent::KeyPress, which, with);
+        key(QEvent::KeyRelease, which, with);
+    };
+    const auto away = [](const Vec3& a, const Vec3& b) {
+        return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    };
+    /// Some frames later
+    const auto fly = [&](int frames = 10) {
+        for (int i = 0; i < frames; i++) {
+            QThread::msleep(20);
+            scene.state();
+        }
+        return scene.state().camera.position;
+    };
+    const auto shows = [&](const char* name) {
+        return shownItem(window_.overlay()->root(), name) != nullptr;
+    };
+    const PlayerSettings before = scene.settings();
+    const QString first = scene.seatName();
+    scene.setAutopilot(false);
+    scene.setSeatName("chase");
+
+    const std::optional<std::string> kept = scene.settings().camera;
+    // Beside the track, and back, by its key and by the camera's; neither is kept
+    press(Qt::Key_F8);
+    const Vec3 post = scene.state().camera.position;
+    const std::array<double, 3> car = scene.state().carPlace;
+    if (scene.seatName() != "tv_side" || std::hypot(post[0] - car[0], post[2] - car[2]) < 6.0)
+        return "F8 didn't go to a camera beside the track";
+    press(Qt::Key_F8);
+    if (scene.seatName() != "chase")
+        return "F8 didn't go back to the view before";
+    press(Qt::Key_F8);
+    press(Qt::Key_C);
+    if (scene.seatName() != "chase" || scene.settings().camera != kept)
+        return "the camera key didn't go back from the trackside camera, or that was kept";
+
+    press(Qt::Key_F7);
+    if (scene.seatName() != "free" || !scene.fliesCamera() || scene.settings().camera != kept)
+        return "F7 didn't start the free camera, or it was kept";
+    if (!shows("viewHint"))
+        return "the free camera's keys aren't said";
+    const Vec3 start = fly(3);
+    // W flies it, and doesn't touch the car
+    key(QEvent::KeyPress, Qt::Key_W);
+    const Vec3 ahead = fly();
+    if (away(ahead, start) < 0.3 || scene.liveState()->throttle > 0.05)
+        return "W doesn't fly the free camera, or drives the car too";
+    key(QEvent::KeyRelease, Qt::Key_W);
+    fly(25);
+    const float low = scene.state().camera.position[1];
+    key(QEvent::KeyPress, Qt::Key_Space);
+    if (fly()[1] < low + 0.2F)
+        return "Space doesn't lift the free camera";
+    key(QEvent::KeyRelease, Qt::Key_Space);
+    const auto* hud = static_cast<HudModel*>(scene.hud());
+    if (hud->inputOff().value("title") != "Free camera" || hud->inputOff().value("how") != "F7 to return")
+        return "the HUD doesn't say that the free camera has the controls";
+    // Down as far as the ground
+    key(QEvent::KeyPress, Qt::Key_Q);
+    key(QEvent::KeyPress, Qt::Key_Shift);
+    fly(40);
+    key(QEvent::KeyRelease, Qt::Key_Shift);
+    key(QEvent::KeyRelease, Qt::Key_Q);
+    if (const Vec3 at = fly(25); at[1] < scene.state().carPlace[1] - 3.0)
+        return "the free camera went through the ground";
+    // The mouse: a drag turns it, the wheel its speed, with Alt how wide it sees
+    const auto mouse = [&](QEvent::Type type, QPointF at) {
+        QMouseEvent event(type, at, window_.mapToGlobal(at), Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        scene.handle(&event);
+    };
+    const Vec3 back = scene.state().camera.axes.back;
+    mouse(QEvent::MouseButtonPress, {100, 100});
+    mouse(QEvent::MouseMove, {200, 100});
+    mouse(QEvent::MouseButtonRelease, {200, 100});
+    const Vec3 turned = scene.state().camera.axes.back;
+    const double angle = std::acos(std::clamp(back[0] * turned[0] + back[2] * turned[2], -1.0F, 1.0F) /
+                                   (std::hypot(back[0], back[2]) * std::hypot(turned[0], turned[2])));
+    if (std::abs(angle - 0.42) > 0.02)
+        return "a drag doesn't turn the free camera";
+    const auto roll = [&](int by, Qt::KeyboardModifiers with) {
+        QWheelEvent event({100, 100}, window_.mapToGlobal(QPointF(100, 100)), {}, {0, by}, Qt::NoButton, with,
+                          Qt::NoScrollPhase, false);
+        scene.handle(&event);
+    };
+    const double speed = scene.freeCamera().speed();
+    roll(120, Qt::NoModifier);
+    if (std::abs(scene.freeCamera().speed() / speed - 1.18) > 1e-9)
+        return "the wheel doesn't change the free camera's speed";
+    const float wide = scene.state().camera.fieldOfView;
+    roll(-120, Qt::AltModifier);
+    press(Qt::Key_BracketRight);
+    if (std::abs(scene.state().camera.fieldOfView - wide - 4.0F * 3.14159F / 180.0F) > 1e-3F)
+        return "Alt and the wheel, or ], don't widen the free camera's view";
+    // A gamepad's sticks and triggers
+    PadReading pad;
+    pad.leftY = -1.0;
+    pad.rightTrigger = 1.0;
+    const Vec3 stood = fly(5);
+    scene.setGamepad(pad);
+    const Vec3 flown = fly();
+    if (std::hypot(flown[0] - stood[0], flown[2] - stood[2]) < 0.3 || flown[1] < stood[1] + 0.2F ||
+        scene.liveState()->throttle > 0.05)
+        return "the gamepad doesn't fly the free camera, or drives the car too";
+    pad = {};
+    // Up on this stick is the throttle otherwise
+    pad.rightX = 1.0;
+    pad.rightY = -1.0;
+    scene.setGamepad(pad);
+    const Vec3 before4 = scene.state().camera.axes.back;
+    fly();
+    const Vec3 after4 = scene.state().camera.axes.back;
+    scene.setGamepad(std::nullopt);
+    if (away(before4, after4) < 0.1 || scene.liveState()->throttle > 0.05)
+        return "the right stick doesn't turn the free camera, or drives the car too";
+    // R beside the car again; the pause menu has the keys; straight over to the trackside, and back at once
+    const Vec3 far = scene.state().camera.position;
+    press(Qt::Key_R);
+    if (away(far, start) < 1.0 || away(scene.state().camera.position, start) > 1.0)
+        return "R didn't bring the free camera back to the car";
+    scene.setPaused(true);
+    if (scene.fliesCamera())
+        return "the free camera flies on under the pause menu";
+    scene.setPaused(false);
+    press(Qt::Key_F8);
+    if (scene.seatName() != "tv_side")
+        return "F8 doesn't go from the free camera to the trackside";
+    press(Qt::Key_F7);
+    press(Qt::Key_F7);
+    if (scene.seatName() != "chase")
+        return "the view before both cameras didn't come back";
+    // Once left the keys are the car's again
+    key(QEvent::KeyPress, Qt::Key_W);
+    fly();
+    const bool drives = scene.liveState()->throttle > 0.05;
+    key(QEvent::KeyRelease, Qt::Key_W);
+    if (!drives || !hud->inputOff().isEmpty())
+        return "after the free camera W doesn't drive, or the HUD still speaks of it";
+    // Kept once chosen as the player's view; then its key has nowhere to go back to
+    scene.setSeatName("tv_side");
+    press(Qt::Key_F8);
+    if (scene.seatName() != "tv_side" || scene.settings().camera != "tv_side")
+        return "the trackside camera can't be the player's view";
+    press(Qt::Key_F7);
+    press(Qt::Key_F8);
+    press(Qt::Key_C);
+    if (scene.seatName() == "tv_side")
+        return "back at the player's own trackside view by its key, the camera key changes nothing";
+    scene.setSeatName("tv_side");
+    // It flies on in a replay, but not after it
+    press(Qt::Key_F7);
+    if (!scene.openReplay() || scene.seatName() != "free")
+        return "a replay doesn't open in the free camera";
+    scene.closeReplay();
+    if (scene.seatName() != "tv_side")
+        return "the free camera is still there after the replay";
+    // A new run starts in the player's own view
+    press(Qt::Key_F7);
+    scene.restart();
+    if (scene.seatName() != "tv_side")
+        return "a new run began in the free camera";
     scene.setSeatName(first);
     scene.changeSettings(before);
     return nullptr;
@@ -4197,6 +5539,606 @@ const char* SelfTest::tryCarsAbout() {
     if (hud->radarOpacity() != 1.0 || !hud->radar().right)
         return "the radar doesn't show a car beside";
     return nullptr;
+}
+
+const char* SelfTest::tryRoomPage() {
+    SceneControls& scene = window_.scene();
+    RoomModel& room = scene.room();
+    if (!room.possible())
+        return nullptr;
+    QQuickItem* root = window_.overlay()->root();
+    const PlayerSettings before = scene.settings();
+    const auto item = [root](const char* name) { return visibleItem(root, name); };
+    const auto text = [&](const char* name) {
+        const QQuickItem* there = item(name);
+        return there != nullptr ? there->property("text").toString() : QStringLiteral("(not there)");
+    };
+    const auto push = [&](const char* name) {
+        QQuickItem* there = item(name);
+        if (there == nullptr || !there->isEnabled())
+            return false;
+        there->forceActiveFocus();
+        pressKey(Qt::Key_Return);
+        return true;
+    };
+    const auto status = [&](const char* what) { return room.status()[what]; };
+    test::MadeUpWire* wire = nullptr;
+    OnlineSession::setWires([&wire] {
+        auto made = std::make_unique<test::MadeUpWire>();
+        wire = made.get();
+        return made;
+    });
+    // What was said is heard as a picture is made
+    const auto hear = [&] {
+        scene.state();
+        QCoreApplication::sendPostedEvents();
+    };
+    const auto end = [&](const char* problem) {
+        scene.leaveRoom();
+        OnlineSession::setWires({});
+        scene.changeSettings(before);
+        return problem;
+    };
+
+    PlayerSettings unnamed = before;
+    unnamed.driverName = "Apex Falcon 100";
+    unnamed.driverNameMadeUp = true;
+    unnamed.driverNameAsked = false;
+    unnamed.hideRoomCode = false;
+    scene.changeSettings(unnamed);
+    if (!push("railMultiplayer") || item("roomHost") == nullptr)
+        return end("Multiplayer on the title screen didn't open the room's page");
+    if (item("lobbySettings") != nullptr || item("roomCode") != nullptr)
+        return end("the room's page shows a room before there is one");
+    if (!push("roomHost") || !room.asksName() || scene.online() != nullptr)
+        return end("the first room doesn't ask for the player's name");
+    room.giveName(" Ana Lima ");
+    if (scene.settings().driverName != "Ana Lima" || !scene.settings().driverNameAsked ||
+        scene.online() == nullptr || wire == nullptr || wire->opened.size() != 1)
+        return end("the name that was given isn't kept, or no room is opened after it");
+    wire->server(R"({"t":"welcome","iceServers":[]})");
+    hear();
+    if (status("state") != "waiting" || text("roomCode").size() != 6 || item("roomStart") == nullptr ||
+        item("lobbySettings") == nullptr || item("roomHost") != nullptr)
+        return end("an open room isn't shown with its code and settings");
+
+    // Somebody comes
+    const auto come = [&](const std::string& id, const char* name, const char* peer) {
+        const std::string link = "room_guest_" + id;
+        wire->server(R"({"t":"signal","from":")" + id + R"(","data":{"sdp":{"type":"offer","sdp":"x"}}})");
+        hear();
+        wire->link(link);
+        hear();
+        net::Hello hello;
+        hello.name = name;
+        hello.code = "BOB";
+        hello.vehicle = "vw-scirocco-gtx";
+        hello.track = scene.trackId().toStdString();
+        hello.protocol = net::kProtocol;
+        hello.physics = 539;
+        hello.knowsTimedRaces = hello.knowsComputerDrivers = true;
+        wire->say(net::wire::PeerText{link, net::writeEnvelope({hello, peer, {}})});
+        hear();
+    };
+    come("0123456789ab", "Bob", "peer_bob");
+    if (room.players().size() != 2 || room.players()[1].toMap()["name"] != "Bob")
+        return end("a player who came isn't in the room");
+    if (item("roomKick1") == nullptr || item("roomKick0") != nullptr)
+        return end("a player who came isn't on the page");
+
+    // A number and a team for them, and race control's word
+    {
+        const auto inCard = [root](const char* name) {
+            return visibleItem(root->window()->contentItem(), name);
+        };
+        const auto give = [&](const char* button, const char* number, const char* team) {
+            if (!push(button))
+                return false;
+            QCoreApplication::sendPostedEvents();
+            QQuickItem* field = inCard("entryNumber");
+            QQuickItem* name = inCard("entryTeam");
+            QQuickItem* save = inCard("entrySave");
+            if (field == nullptr || name == nullptr || save == nullptr)
+                return false;
+            field->setProperty("text", number);
+            name->setProperty("text", team);
+            QMetaObject::invokeMethod(save, "clicked");
+            hear();
+            return true;
+        };
+        const auto driver = [&](int i) { return room.players()[i].toMap(); };
+        if (!give("roomEntry1", "07", " Blue  Racing ") || driver(1)["number"] != "07" ||
+            driver(1)["team"] != "Blue Racing")
+            return end("a driver isn't given their number and team");
+        if (!give("roomEntry0", "07", "") || driver(0)["number"].toString() == "07" ||
+            inCard("entryNumber")->property("error").toString().isEmpty())
+            return end("two drivers may have one number, or the card doesn't say why not");
+        if (auto* card = root->findChild<QObject*>("roomEntryCard"))
+            QMetaObject::invokeMethod(card, "close");
+        QCoreApplication::sendPostedEvents();
+        if (driver(1)["director"].toBool() || !push("roomDirector1"))
+            return end("a guest directs the race unasked, or can't be made its director");
+        hear();
+        if (!driver(1)["director"].toBool() || item("roomDirector0") != nullptr)
+            return end("a guest isn't made the race's director");
+        if (item("raceControlCard") != nullptr || item("roomCalls1") != nullptr)
+            return end("race control is there without a race");
+    }
+
+    // The host's choices, on the page and to the others
+    wire->messages.clear();
+    room.set("laps", "7");
+    room.set("weather", "heavy_rain");
+    room.set("timeOfDay", "night");
+    hear();
+    QQuickItem* laps = item("room-laps");
+    if (laps == nullptr || laps->property("value").toInt() != 7 ||
+        std::ranges::none_of(wire->messages, [](const auto& said) {
+            return said.second.find("\"laps\":7") != std::string::npos;
+        }))
+        return end("the host's laps aren't on the page, or the others aren't told");
+    if (!scene.raining() || scene.settings().weather != before.weather)
+        return end("the room's weather isn't over the host's circuit, or became the player's own");
+    // The computer's drivers, after everybody else and without what only players have
+    if (item("room-computerSkill") != nullptr)
+        return end("the computer's drivers have a level while there are none");
+    room.set("computers", "2");
+    hear();
+    if (room.players().size() != 4 || !room.players()[3].toMap()["computer"].toBool() ||
+        room.players()[3].toMap()["name"].toString().isEmpty() ||
+        room.players()[3].toMap()["car"] != room.players()[0].toMap()["car"] ||
+        room.players()[1].toMap()["computer"].toBool() || item("roomKick2") != nullptr)
+        return end("the computer's drivers aren't in the room as such");
+    QQuickItem* level = item("room-computerSkill");
+    if (level == nullptr || level->property("value").toInt() != 100)
+        return end("the computer's drivers have no level, or not the usual one");
+    level->forceActiveFocus();
+    pressKey(Qt::Key_Left);
+    hear();
+    if (scene.online()->room().settings().computerSkill != 99)
+        return end("Left on the computer drivers' level doesn't lower it");
+    room.set("computers", "0");
+    hear();
+    if (room.players().size() != 2 || item("room-computerSkill") != nullptr)
+        return end("the computer's drivers stay in the room without any");
+    room.set("carClass", "f1");
+    hear();
+    if (room.warnings()["car"].toString().isEmpty() || item("roomCarWarning") == nullptr)
+        return end("a car of another class isn't told that it is one");
+    // Greyed out with its reason, it can still be reached
+    if (item("roomStart")->property("reason").toString().isEmpty() || !push("roomStart") ||
+        scene.online()->room().starting())
+        return end("a car of another class may start the room's race");
+    room.set("carClass", "any");
+    hear();
+    if (!item("roomStart")->property("reason").toString().isEmpty())
+        return end("the race can't be started with a car that is let in");
+    scene.setSettings({{"desktop.hideRoomCode", true}});
+    hear();
+    if (text("roomCode").contains(QRegularExpression("[A-Z0-9]")))
+        return end("streamer mode shows the room's code");
+    scene.setSettings({{"desktop.hideRoomCode", false}});
+    // While the countdown runs nothing changes any more
+    if (!push("roomStart") || !scene.online()->room().starting())
+        return end("Start race doesn't start the countdown");
+    room.set("laps", "9");
+    hear();
+    if (scene.online()->room().settings().laps != 7)
+        return end("the race's laps change while it begins");
+    room.callOff();
+    hear();
+    // Out with somebody, once it was asked
+    if (!push("roomKick1") || room.players().size() != 2)
+        return end("Kick doesn't ask first");
+    if (auto* card = root->findChild<QObject*>("roomKickCard"))
+        QMetaObject::invokeMethod(card, "finish", Q_ARG(QVariant, QVariant("confirmed")));
+    hear();
+    if (room.players().size() != 1)
+        return end("a player who was kicked is still there");
+    come("0123456789ac", "Cara", "peer_cara");
+    if (room.players().size() != 2)
+        return end("nobody can come after somebody was kicked");
+    // Leaving somebody asks first
+    if (!push("roomLeave") || scene.online() == nullptr)
+        return end("closing a room with somebody in it doesn't ask");
+    if (auto* card = root->findChild<QObject*>("roomLeaveCard"))
+        QMetaObject::invokeMethod(card, "finish", Q_ARG(QVariant, QVariant("confirmed")));
+    hear();
+    if (scene.online() != nullptr || status("state") != "idle" || item("roomHost") == nullptr)
+        return end("the room isn't closed after its question");
+    if (scene.raining())
+        return end("the room's rain stays after it");
+
+    // Into somebody else's, on a circuit that isn't here
+    QQuickItem* code = item("roomJoinCode");
+    if (code == nullptr)
+        return end("there is nowhere to type a room's code");
+    code->setProperty("text", "abc");
+    if (!push("roomJoin") || wire->opened.size() != 1 || code->property("text") != "ABC")
+        return end("Join doesn't go into the room of that code");
+    wire->server(R"({"t":"password","wrong":false})");
+    hear();
+    if (item("roomJoinPassword") == nullptr || code->property("error").toString().isEmpty())
+        return end("a room's password isn't asked for");
+    item("roomJoinPassword")->setProperty("text", "pw");
+    if (!push("roomJoin"))
+        return end("a room can't be joined again with its password");
+    wire->server(R"({"t":"welcome","iceServers":[]})");
+    hear();
+    wire->server(R"({"t":"signal","data":{"sdp":{"type":"answer","sdp":"x"}}})");
+    wire->link("room_host");
+    hear();
+    net::Lobby lobby;
+    lobby.host = "peer_carl";
+    lobby.protocol = net::kProtocol;
+    lobby.physics = 539;
+    lobby.settings.track = "a-circuit-from-later";
+    lobby.settings.laps = 12;
+    lobby.players.resize(2);
+    lobby.players[0].peer = "peer_carl";
+    lobby.players[0].name = "Carl";
+    lobby.players[1].peer = scene.online()->room().peer();
+    lobby.players[1].name = "Ana Lima";
+    wire->say(net::wire::PeerText{"room_host", net::writeEnvelope({lobby, "peer_carl", {}})});
+    hear();
+    if (room.players().size() != 2 || item("roomReady") == nullptr || item("roomStart") != nullptr ||
+        item("room-laps") != nullptr)
+        return end("a guest doesn't see the host's room as such");
+    if (room.choices()["laps"] != "12" || item("roomReady")->isEnabled() ||
+        item("roomCircuitWarning") == nullptr || item("roomSwitchCircuit") != nullptr)
+        return end("a guest without the room's circuit isn't told, or may be ready");
+    lobby.settings.track = scene.trackId().toStdString();
+    wire->say(net::wire::PeerText{"room_host", net::writeEnvelope({lobby, "peer_carl", {}})});
+    hear();
+    if (item("roomCircuitWarning") != nullptr || !push("roomReady") ||
+        std::ranges::none_of(wire->messages,
+                             [](const auto& said) { return said.second.find("ready") != std::string::npos; }))
+        return end("a guest can't say that they are ready");
+    // Put out by the host: told why, until it is read
+    wire->say(net::wire::PeerText{
+        "room_host", net::writeEnvelope({net::Refused{net::Refused::Why::Kicked, {}, {}}, "peer_carl", {}})});
+    hear();
+    if (scene.online() != nullptr || room.left()["title"].toString().isEmpty() ||
+        item("roomJoinCode") == nullptr)
+        return end("a guest who was put out isn't told so");
+    room.dismissLeft();
+    if (auto* card = root->findChild<QObject*>("roomLeftCard"))
+        QMetaObject::invokeMethod(card, "close");
+    QCoreApplication::sendPostedEvents();
+    if (!room.left().isEmpty())
+        return end("what was read is told again");
+    pressKey(Qt::Key_Escape);
+    if (item("railMultiplayer") == nullptr)
+        return end("Esc didn't close the room's page");
+    return end(nullptr);
+}
+
+const char* SelfTest::tryRaceControl() {
+    SceneControls& scene = window_.scene();
+    RoomModel& room = scene.room();
+    QQuickItem* root = window_.overlay()->root();
+    auto* race = qobject_cast<RaceModel*>(scene.race());
+    const auto item = [root](const char* name) { return visibleItem(root->window()->contentItem(), name); };
+    const auto click = [&](const char* name) {
+        QQuickItem* there = item(name);
+        if (there == nullptr || !there->isEnabled())
+            return false;
+        QMetaObject::invokeMethod(there, "clicked");
+        scene.state();
+        QCoreApplication::sendPostedEvents();
+        return true;
+    };
+    const auto confirm = [root](const char* name) {
+        if (auto* card = root->findChild<QObject*>(name))
+            QMetaObject::invokeMethod(card, "finish", Q_ARG(QVariant, QVariant("confirmed")));
+    };
+    const auto driver = [&room] { return room.players()[0].toMap(); };
+    // The HUD hears it from the drive, a few steps later
+    const auto comes = [&](const auto& there) {
+        for (int i = 0; i < 200 && !there(); i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            scene.state();
+        }
+        return there();
+    };
+    const auto back = [&](const char* problem) {
+        scene.setPaused(false);
+        return problem;
+    };
+
+    scene.setPaused(true);
+    scene.setMenuChoice(static_cast<int>(scene.menuItems().indexOf("Multiplayer")));
+    pressKey(Qt::Key_Return);
+    QCoreApplication::sendPostedEvents();
+    if (item("raceControlCard") == nullptr || item("roomCalls0") == nullptr)
+        return back("the host of a room's race has no race control on its page");
+    if (item("controlGreen")->isEnabled() || !click("controlFcy") || room.control()["kind"] != "fcy" ||
+        !item("controlGreen")->isEnabled())
+        return back("the race's yellow doesn't come out at race control's word");
+    if (race == nullptr || !comes([race] { return !race->director().isEmpty(); }))
+        return back("the race's yellow isn't on the HUD");
+    if (!click("controlGreen") || !room.control()["ending"].toBool())
+        return back("the race's yellow doesn't end");
+
+    if (!click("roomCalls0") || item("directorPlus5") == nullptr)
+        return back("a driver's calls don't open");
+    if (!click("directorPlus5") || !click("directorDriveThrough") || driver()["calls"].toList().size() != 2 ||
+        driver()["penalty"].toInt() != 5 || driver()["owes"].toString().isEmpty())
+        return back("the director's penalties aren't the driver's");
+    if (!comes([race] { return !race->toServe().isEmpty(); }))
+        return back("the penalty to be served isn't on the HUD");
+    if (!click("directorRescindAll") || driver()["penalty"].toInt() != 0 ||
+        !driver()["owes"].toString().isEmpty() || !comes([race] { return race->toServe().isEmpty(); }))
+        return back("penalties that were taken back stay");
+    if (auto* card = root->findChild<QObject*>("directorCard"))
+        QMetaObject::invokeMethod(card, "close");
+    QCoreApplication::sendPostedEvents();
+    // Asked first
+    if (!click("controlRed") || room.control()["kind"] == "red")
+        return back("the race is stopped without a question");
+    confirm("controlQuestion");
+    scene.state();
+    if (room.control()["kind"] != "red")
+        return back("the race isn't stopped after its question");
+    pressKey(Qt::Key_Escape);
+    return back(nullptr);
+}
+
+const char* SelfTest::tryWatching() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    auto* watch = qobject_cast<WatchModel*>(scene.watchObject());
+    const auto item = [root](const char* name) { return visibleItem(root->window()->contentItem(), name); };
+    const auto words = [&item](const char* name) {
+        const QQuickItem* there = item(name);
+        return there != nullptr ? there->property("text").toString() : QString();
+    };
+    const auto next = [&] {
+        onlineStep_++;
+        onlineFrames_ = 0;
+        return nullptr;
+    };
+    if (onlineStep_ == 11) {
+        // A car of one's own again
+        if (onlineFrames_ == 1)
+            scene.leaveRoom();
+        if (scene.watching() || scene.online() != nullptr)
+            return "the room is watched after it was left";
+        if (item("watchHud") != nullptr || !scene.live() || scene.paused())
+            return "the drive doesn't go on after the room";
+        return onlineFrames_ < 10 ? nullptr : next();
+    }
+    if (onlineStep_ == 9 && onlineFrames_ == 1) {
+        scene.setLive(false);
+        scene.setLive(true);
+        auto session = std::make_unique<OnlineSession>();
+        scene.enterRoom(std::move(session));
+        scene.online()->offerByHand();
+        scene.room().setWatching(true);
+    }
+    // Two that drive round, 14 m and 60 m along from the line
+    const Track& track = scene.track();
+    std::vector<net::RemoteCar> cars(2);
+    for (std::size_t i = 0; i < 2; i++) {
+        const TrackSample at = track.sampleAt(i == 0 ? 60.0 : 14.0);
+        net::RemoteCar& car = cars[i];
+        car.peer = i == 0 ? "one" : "two";
+        car.info.code = i == 0 ? "ONE" : "TWO";
+        car.info.name = i == 0 ? "First Driver" : "Second Driver";
+        car.info.colour = "#12AB34";
+        car.info.livery = net::liveryWord({net::signOf(kDefaultCarId), 0});
+        car.position = {at.position.x, at.position.y + 0.5, at.position.z};
+        const double half = 0.5 * std::atan2(at.tangent.x, at.tangent.z);
+        car.turn = {0.0, std::sin(half), 0.0, std::cos(half)};
+        car.along = i == 0 ? 60.0 : 14.0;
+        car.info.race.emplace().race = "practice";
+        car.info.race->distance = car.along;
+        car.speedKmh = 72.0;
+        car.throttle = 1.0;
+        car.solid = true;
+    }
+    scene.online()->pretend(cars);
+    const SceneState seen = scene.state();
+    const Vector3 eye{seen.camera.position[0], seen.camera.position[1], seen.camera.position[2]};
+    if (onlineStep_ == 9) {
+        if (!scene.watching() || seen.others.size() != 2)
+            return "a room can't be watched";
+        if (watch->car()["peer"] != "one" || !watch->chooses())
+            return "the camera doesn't follow the leader by itself";
+        // (Its matrix's last column is its place)
+        if (seen.car.empty() || distance({seen.car[0][12], seen.car[0][13], seen.car[0][14]},
+                                         scene.liveState()->pose.position) < 50.0)
+            return "the car of somebody who watches is seen";
+        if (distance(eye, cars[0].position) > 30.0)
+            return "the camera isn't by the car that is watched";
+        if (words("watchName") != "First Driver" || words("watchSpeed") != "72" ||
+            words("watchState") != "Watching the room")
+            return "who is watched isn't on the screen";
+        if (const auto* hud = root->findChild<QQuickItem*>("hud"); hud != nullptr && hud->isVisible())
+            return "the HUD of one's own car lies over the others'";
+        if (scene.menuItems().contains("Garage"))
+            return "the menu has a garage for no car";
+        pressKey(Qt::Key_Right);
+        return next();
+    }
+    if (watch->car()["peer"] != "two" || watch->chooses() || distance(eye, cars[1].position) > 30.0)
+        return "the next car isn't watched at its key";
+    if (words("watchName") != "Second Driver")
+        return "the next car's driver isn't on the screen";
+    if (onlineFrames_ < 20)
+        return "";
+    pressKey(Qt::Key_Space);
+    if (!scene.online()->focus().isAuto())
+        return "the camera doesn't choose again at its key";
+    scene.setPaused(true);
+    if (item("watchHud") != nullptr)
+        return "the pause menu lies under the watcher's screen";
+    scene.setPaused(false);
+    return next();
+}
+
+const char* SelfTest::tryOnline(bool& done) {
+    SceneControls& scene = window_.scene();
+    const auto live = scene.liveState();
+    if (!live)
+        return "nobody drives as the other players come";
+    const auto next = [&] {
+        onlineStep_++;
+        onlineFrames_ = 0;
+        return nullptr;
+    };
+    constexpr int kLoads = 1500;
+    const auto late = [&](const char* problem) { return onlineFrames_ > kLoads ? problem : nullptr; };
+    onlineFrames_++;
+    if (onlineStep_ == 0) {
+        // Out of the box, where everybody is let through, and driven: so they are by a car nobody drives
+        scene.setLive(false);
+        scene.setLive(true);
+        scene.setAutopilot(true);
+        scene.enterRoom(std::make_unique<OnlineSession>());
+        if (!scene.live() || !scene.autopilot())
+            return "the drive ended on the way into a room, or lost its autopilot";
+        return next();
+    }
+    if (onlineStep_ >= 9 && onlineStep_ < 12) {
+        const char* const problem = tryWatching();
+        return problem != nullptr && onlineFrames_ > 300 ? problem : nullptr;
+    }
+    if (onlineStep_ == 12) {
+        scene.setAutopilot(false);
+        done = true;
+        return nullptr;
+    }
+    // One drives the other listed car and is raced against, the other a car that isn't here and is let
+    // through
+    const auto beside = [&](double ahead, double right) {
+        const Vector3 off = rotated({-right, 0.0, ahead}, live->pose.orientation);
+        return Vector3{live->pose.position.x + off.x, live->pose.position.y, live->pose.position.z + off.z};
+    };
+    std::vector<net::RemoteCar> cars(2);
+    cars[0].peer = "one";
+    cars[0].info.code = "ONE";
+    cars[0].info.colour = "#12AB34";
+    cars[0].info.livery = net::liveryWord({net::signOf(kDefaultCarId), 0});
+    cars[0].position = onlineStep_ == 2 ? beside(3.0, 0.3) : beside(14.0, 0.0);
+    cars[1].peer = "two";
+    cars[1].info.code = "TWO";
+    cars[1].info.vehicle = "a-car-from-later";
+    cars[1].position = beside(12.0, -4.0);
+    cars[1].hazard = true;
+    for (net::RemoteCar& car : cars) {
+        car.turn = live->pose.orientation;
+        car.along = live->place.s;
+        car.velocity = live->pose.velocity;
+        car.speedKmh = live->place.forwards * 3.6;
+        car.solid = true;
+    }
+    if (onlineStep_ < 4)
+        scene.online()->pretend(cars);
+    const SceneState seen = scene.state();
+    const auto ghosts =
+        std::ranges::count_if(seen.others, [](const FieldCar& car) { return car.ghost.has_value(); });
+    auto* hud = qobject_cast<HudModel*>(scene.hud());
+    switch (onlineStep_) {
+    case 1: {
+        if (seen.others.size() != 2)
+            return late("the other players' cars aren't drawn");
+        if (ghosts != 1 || seen.others[1].ghost.value_or(1.0F) > 0.31F)
+            return late("a car that is let through isn't drawn see-through, or another is");
+        if (seen.others[0].kind == seen.others[1].kind)
+            return "another player's mod car isn't drawn as itself";
+        if (std::ranges::none_of(hud->names(), [](const QVariant& name) {
+                return name.toMap()["label"].toString().contains("ONE");
+            }))
+            return late("another player's name isn't over their car");
+        if (live->touched.times != 0)
+            return "another player's car was touched from afar";
+        return next();
+    }
+    case 2:
+        if (live->touched.times == 0)
+            return late("another player's car isn't felt");
+        if (live->touched.car != 1)
+            return "a car that is let through was felt";
+        return onlineFrames_ < 30 ? nullptr : next();
+    case 3:
+        // They are in the replay too, where nobody sends anything
+        if (!scene.openReplay(false, false))
+            return late("there is no replay of a drive in a room");
+        // It opens some seconds back, before they came
+        scene.replay()->seek(1e9);
+        if (scene.state().others.empty())
+            return "the other players aren't in the replay";
+        // Left open: leaving the room closes it
+        return next();
+    case 4:
+        if (onlineFrames_ == 1)
+            scene.leaveRoom();
+        if (scene.replaying())
+            return "a replay stays open after its room is left";
+        if (scene.online() != nullptr || !scene.state().others.empty())
+            return "the other players stay after the room is left";
+        if (!scene.live())
+            return "leaving the room ended the drive";
+        return onlineFrames_ < 10 ? nullptr : next();
+    case 5: {
+        // A race in a room of one's own, on the way to its lights
+        if (onlineFrames_ == 1) {
+            scene.setLive(false);
+            scene.setLive(true);
+            scene.setAutopilot(true);
+            scene.enterRoom(std::make_unique<OnlineSession>());
+            scene.online()->offerByHand();
+            scene.raceInRoom(1, 2, false, 0);
+        }
+        if (!scene.racing() || live->race == nullptr)
+            return late("a room's race doesn't begin");
+        if (!scene.autopilot() || !live->race->online || live->race->phase != RaceState::Phase::Lights ||
+            !live->ownRace || live->ownRace->started || live->race->order.size() != 1 ||
+            live->race->order[0].car != OnlineSession::kNumbers - 1)
+            return "a room's race begins otherwise than on its grid";
+        if (std::abs(live->place.forwards) > 0.1)
+            return "the car doesn't wait for a room's lights";
+        const QStringList menu = scene.menuItems();
+        if (!menu.contains("Leave race") || !menu.contains("Restart race") ||
+            menu.contains("Race settings") || !scene.canRestart())
+            return "the menu isn't that of a room's race";
+        if (scene.raceDrivers().codes.size() != OnlineSession::kNumbers ||
+            scene.raceDrivers().codes.back().empty())
+            return "a room's race doesn't know this player";
+        return onlineFrames_ < 20 ? nullptr : next();
+    }
+    case 6:
+        // Asked for anew, it is another one: a rolling one, which comes sooner; then out of it
+        if (onlineFrames_ == 1) {
+            onlineRun_ = live->ownRace ? live->ownRace->run : 0;
+            net::RoomSettings rolling = scene.online()->room().settings();
+            rolling.start = net::StartKind::Rolling;
+            scene.online()->room().settle(rolling, true);
+            scene.restartRace();
+        }
+        if (onlineFrames_ < 20 || !live->ownRace || live->ownRace->run == onlineRun_)
+            return late("a room's race can't be started again");
+        return next();
+    case 7: {
+        // Race control, once it is on its way
+        if (!live->ownRace || !live->ownRace->started)
+            return late("a room's race doesn't start");
+        if (const char* problem = tryRaceControl())
+            return problem;
+        scene.leaveRoomRace();
+        return next();
+    }
+    case 8:
+        if (scene.racing() || live->ownRace || live->race)
+            return late("a room's race goes on without this player");
+        if (scene.online() == nullptr || !scene.live() || scene.menuItems().contains("Leave race"))
+            return "leaving a room's race left the room, or ended the drive";
+        scene.leaveRoom();
+        return next();
+    default:
+        return nullptr;
+    }
 }
 
 const char* SelfTest::tryDamage() {

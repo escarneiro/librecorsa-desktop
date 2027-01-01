@@ -8,10 +8,12 @@ import "../ui" as Ui
 
 // Black windows in heavy figures. Top left the standings, or in practice the laps; top centre a pill with the gear, ten rev
 // lights, speed, revs and delta; top right the weather; a square radar; bottom left the pedals' graph; bottom right the cars
-// around on the road, with the in-car menu over them. No battery and no moving wing: no car here has them.
+// around on the road, with the in-car menu over them.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     /// The car's class, by its id
     property string className
     readonly property QtObject others: model.others
@@ -289,7 +291,17 @@ HudLayout {
                     Cell { objectName: "visionSpeed"; word: hud.model.speedUnit.toUpperCase(); value: hud.model.speed }
                     Cell { visible: !hud.narrow; word: "RPM"; value: hud.model.rpm }
                     Cell { visible: hud.settings["hud.deltaBar"] ?? true; word: "DELTA"; value: hud.model.delta; ink: hud.model.deltaColor }
+                    Cell { visible: hud.powered; word: "ERS"; value: Math.round(hud.power.charge ?? 0) + "%"; ink: hud.power.kw > 0 ? Ui.Theme.info : "white" }
                 }
+            }
+            Cell {
+                readonly property var flaps: hud.model.flaps
+                objectName: "visionFlaps"
+                visible: flaps.label !== undefined
+                anchors.verticalCenter: parent.verticalCenter
+                word: flaps.onStraights ? "AERO" : "DRS"
+                value: flaps.open ? "OPEN" : flaps.queued ? "QUEUED" : flaps.armed ? "ARMED" : "SHUT"
+                ink: flaps.open ? Ui.Theme.info : flaps.armed || flaps.queued ? "white" : Ui.Theme.slate
             }
             Aid { visible: !hud.model.electronics[0].off; anchors.verticalCenter: parent.verticalCenter; word: "TC"; works: hud.model.electronics[0].working }
             Aid { visible: !hud.model.electronics[1].off; anchors.verticalCenter: parent.verticalCenter; word: "ABS"; works: hud.model.electronics[1].working }

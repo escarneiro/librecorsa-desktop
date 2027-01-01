@@ -307,7 +307,10 @@ void HudGames::updateOrder(const RaceState* race, const About& about) {
                                               : *trend == Trend::Closing ? "closing"
                                               : *trend == Trend::Opening ? "opening"
                                                                          : "steady"},
-                                    {"good", good}});
+                                    {"good", good},
+                                    {"net", static_cast<std::size_t>(other.car) < connections_.size()
+                                                ? connections_[static_cast<std::size_t>(other.car)]
+                                                : -1}});
         }
     }
     if (renew(order_, std::move(rows)))

@@ -66,6 +66,8 @@ struct HeldKeys {
     bool clutch = false;
     /// Changes no gear while held, but says that the keyboard drives
     bool gearUp = false;
+    /// All that the battery gives
+    bool boost = false;
 };
 
 /// Keys pressed since the last frame
@@ -73,6 +75,8 @@ struct KeyPresses {
     bool shiftUp = false;
     bool shiftDown = false;
     bool neutral = false;
+    bool flaps = false;
+    bool overtake = false;
 };
 
 /// As the web version's defaults

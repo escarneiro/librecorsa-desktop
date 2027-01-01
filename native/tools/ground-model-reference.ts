@@ -19,6 +19,9 @@
  * From the repository's root:
  *   npx tsx native/tools/ground-model-reference.ts > native/tests/circuit_ground_reference.json
  *
+ * With LCTG=1 each ground also carries its collider as the game sends it to physics V4 (`encodeTrackCollider`, upstream's
+ * newer code only), for `tools/v4-reference`'s `ground`.
+ *
  * A circuit's own model instead, to check locally (`LCD_GROUND_REFERENCE=that.json` makes the test read it; never commit
  * one made of a mod): MODEL=path/to.glb FITTED=1 [SCAN_RUNOFF=1] npx tsx native/tools/ground-model-reference.ts > that.json
  */
@@ -80,6 +83,9 @@ const SURFACE_EXTRAS: unknown[] = [
   { surface: "grass", uvScaleM: 3 },
   { surface: "gravel" },
   { surface: "gravel", grip: 0.4, uvScaleM: 1.5 },
+  // Lengths a 32-bit float doesn't hold, as physics V4 gets them
+  { surface: "kerb", uvScaleM: 0.65 },
+  { surface: "grass", uvScaleM: 2.37 },
   { surface: "pitlane", overrideGround: true },
   { surface: "pitlane" },
   { surface: "road", fallbackGround: true },
@@ -541,7 +547,10 @@ async function run(built: Built) {
     const hit = createGroundHit();
     base.push({ at, hit: hitOf(ground.queryBase(at[0], at[1], at[2], hit), hit) });
   }
-  return { ground: { layers, hits, many, base } };
+  if (process.env.LCTG !== "1") return { ground: { layers, hits, many, base } };
+  const codec = "../../src/lib/sim/transport/track-codec";
+  const { encodeTrackCollider } = (await import(codec)) as { encodeTrackCollider: (b: typeof buffers) => Uint8Array };
+  return { ground: { layers, hits, many, base, lctg: Buffer.from(encodeTrackCollider(buffers)).toString("base64") } };
 }
 
 async function main(): Promise<void> {

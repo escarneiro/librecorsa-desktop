@@ -27,7 +27,8 @@ function(lcd_add_shaders target)
     target_include_directories(${target} PRIVATE ${out_dir})
 endfunction()
 
-# lcd_add_shader_variant(<target> <name> <file> <DEFINE>): the same file once more, with that defined, as `name`
-function(lcd_add_shader_variant target name shader define)
-    lcd_compile_shader(${target} ${shader} ${name} -D${define})
+# lcd_add_shader_variant(<target> <name> <file> <DEFINE>...): the same file once more, with those defined, as `name`
+function(lcd_add_shader_variant target name shader)
+    list(TRANSFORM ARGN PREPEND -D OUTPUT_VARIABLE defines)
+    lcd_compile_shader(${target} ${shader} ${name} ${defines})
 endfunction()

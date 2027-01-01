@@ -1,5 +1,7 @@
 #include "content/clip.hpp"
 
+#include "core/jsmath.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -16,10 +18,10 @@ Quaternion slerped(const Quaternion& a, Quaternion b, double t) {
     double s = 1.0 - t;
     constexpr double kClose = 0.9995;
     if (dot < kClose) {
-        const double theta = std::acos(dot);
-        const double sine = std::sin(theta);
-        s = std::sin(s * theta) / sine;
-        t = std::sin(t * theta) / sine;
+        const double theta = js::acos(dot);
+        const double sine = js::sin(theta);
+        s = js::sin(s * theta) / sine;
+        t = js::sin(t * theta) / sine;
         return {a.x * s + b.x * t, a.y * s + b.y * t, a.z * s + b.z * t, a.w * s + b.w * t};
     }
     return normalized(Quaternion{a.x * s + b.x * t, a.y * s + b.y * t, a.z * s + b.z * t, a.w * s + b.w * t});

@@ -31,6 +31,8 @@ public:
     void askTow() { towAsked_ = true; }
     /// Before the car is put on the grid: stops and tows are forgotten, and it is as new
     void newRun();
+    /// The car is back at an earlier moment, and as broken as it was then. After it was put there
+    void goBack(const CarDamage::Parts& then);
     /// How many there were
     std::uint64_t runs() const { return runs_; }
     /// How hard barriers hit it is its `level`; with that off, the next step repairs it. A hit made by hand, for

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "content/body_floor.hpp"
 #include "content/car_lamps.hpp"
+#include "content/car_look.hpp"
 #include "content/model.hpp"
 #include "core/matrix.hpp"
 
@@ -64,9 +66,13 @@ public:
     /// @param lamps the model's
     /// @param classId ModCar::classId
     /// @param middle CarShape::middle
-    /// @param bodyDrop as CarRig takes it
+    /// @param seat as CarRig takes it
+    /// @param plan where they are, if that was measured
     Headlamps(const Model& model, const CarLamps& lamps, const std::string& classId, double middle,
-              double bodyDrop);
+              const BodySeat& seat, const LampPlan* plan = nullptr);
+
+    /// Gives the headlamps' glass a picture of the parts that light up, for a car whose own doesn't say
+    void lightParts(Model& model, std::span<const LampIsland> islands);
 
     /// Whether the car has headlamps: a formula car doesn't
     bool any() const { return any_; }
@@ -104,6 +110,8 @@ private:
         std::size_t part;
         /// Its own emissive texture gives the colour
         bool pictured;
+        /// It has one of the parts that light up (lightParts)
+        bool parts = false;
     };
 
     /// Before the lamp, and where it is aimed, in the car's axes

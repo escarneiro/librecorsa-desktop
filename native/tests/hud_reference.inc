@@ -1,4 +1,4 @@
-// Made by tools/hud-reference.ts with Node 26.12.0, V8 14.6.202.34-node.39: don't edit
+// Made by tools/hud-reference.ts with Node 26.15.1, V8 14.6.202.34-node.59: don't edit
 constexpr int kReferenceCount = 100000;
 constexpr Reference kReferences[] = {
     {"text", 0xead39d1bu, 0x25c84ddau},
@@ -17,4 +17,7 @@ constexpr Reference kReferences[] = {
     {"lapDeltaTracker", 0x2b7b94f8u, 0x756fbf84u},
     {"blade", 0x5873e28du, 0x74f8cc91u},
     {"bladeCells", 0x5a76d202u, 0x4842f9a6u},
+    {"bladeEnergy", 0x4cfc1a58u, 0x075e45aeu},
+    {"heldEnergy", 0x963c77a3u, 0x54bb9542u},
+    {"bladeBoost", 0x60266256u, 0x437d19feu},
 };

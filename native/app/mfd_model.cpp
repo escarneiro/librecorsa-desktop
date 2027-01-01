@@ -1,5 +1,7 @@
 #include "app/mfd_model.hpp"
 
+#include "core/js_text.hpp"
+#include "core/jsmath.hpp"
 #include "sim/drive_state.hpp"
 
 #include <QColor>
@@ -20,7 +22,7 @@ constexpr double kOrderMs = 250.0;
 /// An aid that takes more than this share off is at work
 constexpr double kWorking = 0.02;
 constexpr std::array kTabs{"car", "pit", "info"};
-constexpr std::array kSheets{"rel", "stnd", "tyre", "radar"};
+constexpr std::array kSheets{"rel", "stnd", "tyre", "energy", "radar"};
 
 template <typename Names> int indexIn(const Names& names, const std::string& name) {
     const auto found = std::ranges::find(names, name);
@@ -96,18 +98,40 @@ void MfdModel::setRadarSheet(bool shown) {
         return;
     radarSheet_ = shown;
     emit sheetsChanged();
-    if (!shown && nav_.sheet == MfdSheet::Radar) {
-        MfdNav nav = nav_;
-        nav.sheet = MfdSheet::Relative;
-        go(nav);
-    }
+    if (!shown)
+        leaveSheet(MfdSheet::Radar);
+}
+
+void MfdModel::setEnergySheet(bool shown) {
+    if (shown == energySheet_)
+        return;
+    energySheet_ = shown;
+    emit sheetsChanged();
+    if (!shown)
+        leaveSheet(MfdSheet::Energy);
+}
+
+void MfdModel::leaveSheet(MfdSheet gone) {
+    if (nav_.sheet != gone)
+        return;
+    MfdNav nav = nav_;
+    nav.sheet = MfdSheet::Relative;
+    go(nav);
+}
+
+std::vector<MfdSheet> MfdModel::sheetsNow() const {
+    std::vector<MfdSheet> out(kUsualSheets.begin(), kUsualSheets.end());
+    if (energySheet_)
+        out.push_back(MfdSheet::Energy);
+    if (radarSheet_)
+        out.push_back(MfdSheet::Radar);
+    return out;
 }
 
 QStringList MfdModel::sheets() const {
     QStringList out;
-    for (const char* sheet : kSheets)
-        if (radarSheet_ || QLatin1String(sheet) != QLatin1String("radar"))
-            out.append(QLatin1String(sheet));
+    for (const MfdSheet sheet : sheetsNow())
+        out.append(QLatin1String(kSheets[static_cast<std::size_t>(sheet)]));
     return out;
 }
 
@@ -119,9 +143,10 @@ void MfdModel::follow() {
     showSummary();
 }
 
-void MfdModel::setTuner(const GarageTuner& tuner) {
+void MfdModel::setTuner(const GarageTuner& tuner, const MotorSteps& motor) {
     tuner_ = tuner;
-    std::vector<CarDial> dials = carDials(tuner_, true);
+    motor_ = motor;
+    std::vector<CarDial> dials = carDials(tuner_, true, motor_);
     if (dials != dials_) {
         dials_ = std::move(dials);
         dialsShown_.clear();
@@ -146,6 +171,7 @@ void MfdModel::setTuner(const GarageTuner& tuner) {
 void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs, const RaceDrivers& drivers,
                       const LapDeltaTracker& best, double lapLength) {
     nowMs_ = nowMs;
+    lapLength_ = lapLength;
     if (foldsAt_ && nowMs >= *foldsAt_) {
         foldsAt_.reset();
         pressOpened_ = false;
@@ -183,7 +209,20 @@ void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     double wear = 0.0;
     for (const TyreReading& tyre : car.tyres)
         wear += tyre.wearPct;
-    if (history_.update(car.times, wear / static_cast<double>(car.tyres.size()), runId)) {
+    // To 2 places, as the web's telemetry has it
+    const double fuel = js::round(car.fuel * 100.0) / 100.0;
+    if (fuelRun_ != runId) {
+        fuelRun_ = runId;
+        startFuel_ = fuel;
+        burns_ = false;
+    } else if (startFuel_ - fuel > 0.05) {
+        burns_ = true;
+    }
+    setEnergySheet(car.motor || burns_);
+    if (history_.update(
+            car.times,
+            {wear / static_cast<double>(car.tyres.size()), fuel, car.motor ? car.motor->charge : 0.0},
+            runId)) {
         showLaps();
         showSummary();
     }
@@ -195,6 +234,8 @@ void MfdModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     }
     if (!nav_.folded && shownTab() == MfdTab::Info && nav_.sheet == MfdSheet::Tyres)
         showTyres(car);
+    if (shownTab() == MfdTab::Info && nav_.sheet == MfdSheet::Energy)
+        showEnergy(car);
 
     const bool raced = race_ != nullptr;
     const bool moved = race_ != car.race;
@@ -291,8 +332,8 @@ void MfdModel::hide() {
 
 void MfdModel::press(MfdPress press) {
     const MfdNav before = nav_;
-    const MfdMove move = mfdPress(before, press, static_cast<int>(dials_.size()), pit_.has_value(), scrolls(),
-                                  radarSheet_ ? 4 : 3);
+    const MfdMove move =
+        mfdPress(before, press, static_cast<int>(dials_.size()), pit_.has_value(), scrolls(), sheetsNow());
     if (press == MfdPress::Toggle) {
         pressOpened_ = false;
         foldsAt_.reset();
@@ -313,7 +354,7 @@ void MfdModel::turn(int row, int way) {
         return;
     const CarDial dial = dials_[static_cast<std::size_t>(row)];
     if (dial != CarDial::Preset) {
-        if (const auto patch = dialStep(tuner_, dial, way))
+        if (const auto patch = dialStep(tuner_, dial, way, motor_))
             hooks_.turn(*patch);
         return;
     }
@@ -478,7 +519,7 @@ void MfdModel::showValues() {
     const auto at = matchingPreset(presets, tuner_);
     QVariantList now;
     for (const CarDial dial : dials_) {
-        const DialFill fill = dialFill(tuner_, dial);
+        const DialFill fill = dialFill(tuner_, dial, motor_);
         const bool preset = dial == CarDial::Preset;
         now.append(QVariantMap{
             {"text",
@@ -513,6 +554,8 @@ void MfdModel::showSummary() {
         now.append(race_ && race_->position > 0
                        ? QStringLiteral("P%1/%2").arg(race_->position).arg(race_->order.size())
                        : text(hud::lapsText(history_.laps().size())));
+    } else if (nav_.sheet == MfdSheet::Energy) {
+        now.append(text(energyLine_));
     } else {
         now.append(text(tyresLine_));
     }
@@ -577,6 +620,66 @@ void MfdModel::showTyres(const DriveState& car) {
         return;
     tyres_ = std::move(now);
     emit tyresChanged();
+}
+
+void MfdModel::showEnergy(const DriveState& car) {
+    hud::EnergyNow now;
+    if (car.motor)
+        now.charge = car.motor->charge;
+    if (car.boost) {
+        now.toGive = car.boost->toGive;
+        now.toCharge = car.boost->toCharge;
+        now.lapCharge = car.boost->lapCharge;
+    }
+    for (const CarDial dial : {CarDial::MotorDrive, CarDial::Energy})
+        if (std::ranges::find(dials_, dial) != dials_.end())
+            now.mode = dialText(tuner_, dial);
+    now.fuel = js::round(car.fuel * 100.0) / 100.0;
+    now.burns = burns_;
+    if (const RaceState* race = car.race.get()) {
+        now.lap = race->lap;
+        if (race->laps && *race->laps > 0 && race->phase != RaceState::Phase::Finished) {
+            const auto own = std::ranges::find(race->order, true, &RaceState::Standing::player);
+            const double done = own != race->order.end() ? own->distance / lapLength_
+                                                         : race->lap - 1 + car.place.s / lapLength_;
+            now.lapsToGo = js::max(0.0, *race->laps - done);
+        }
+    }
+    std::string line = burns_ ? js::toFixed(now.fuel, 1) + " kg  " : std::string();
+    line += js::text(js::round(now.charge.value_or(0.0))) + "%";
+    if (line != energyLine_) {
+        energyLine_ = std::move(line);
+        showSummary();
+    }
+    if (nav_.folded)
+        return;
+    const hud::EnergySheet sheet = hud::energySheet(now, history_.laps());
+    constexpr std::array kTones{"", "good", "caution"};
+    QVariantMap shown{{"battery", sheet.battery},
+                      {"charge", js::round(sheet.charge)},
+                      {"share", clamp(sheet.charge / 100.0, 0.0, 1.0)},
+                      {"toGive", text(sheet.toGive)},
+                      {"noneToGive", sheet.noneToGive},
+                      {"toCharge", text(sheet.toCharge)},
+                      {"noneToCharge", sheet.noneToCharge},
+                      {"chargeLimit", text(sheet.chargeLimit)},
+                      {"mode", text(sheet.mode)},
+                      {"perLap", text(sheet.perLap)},
+                      {"drains", sheet.drains},
+                      {"outlook", text(sheet.outlook)},
+                      {"runsFlat", sheet.runsFlat},
+                      {"burns", sheet.burns},
+                      {"fuel", text(sheet.fuel)},
+                      {"fuelLaps", text(sheet.fuelLaps)},
+                      {"fuelPerLap", text(sheet.fuelPerLap)},
+                      {"target", text(sheet.target)},
+                      {"foot", text(sheet.foot)},
+                      {"tone", QString::fromLatin1(kTones[static_cast<std::size_t>(sheet.footTone)])},
+                      {"advice", text(sheet.advice)}};
+    if (shown == energy_)
+        return;
+    energy_ = std::move(shown);
+    emit energyChanged();
 }
 
 } // namespace lcd

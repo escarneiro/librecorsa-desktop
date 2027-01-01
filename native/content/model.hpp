@@ -29,11 +29,16 @@ struct SkinnedVertex {
     std::array<float, 4> weights;
 };
 
+/// What a vertex multiplies its material's colour by, and how much of it is there last: 65535 for 1
+using VertexColour = std::array<std::uint16_t, 4>;
+
 /// Triangles of one material
 struct MeshPart {
     std::vector<Vertex> vertices;
     /// For each vertex, or empty where the file has none
     std::vector<SkinnedVertex> skinned;
+    /// The same
+    std::vector<VertexColour> colours;
     /// Three for each triangle, all within `vertices`
     std::vector<std::uint32_t> indices;
     /// In Model::materials; nothing for glTF's plain white
@@ -90,6 +95,10 @@ struct CarFinish {
     std::optional<std::array<double, 3>> nap;
     /// Metal brushed one way, which draws its highlights out
     bool brushed = false;
+    /// Bare carbon: its weave is drawn on it, wherever it has no picture
+    bool woven = false;
+    /// A door mirror's glass, which shows the horizon behind the car even from above
+    bool liftedMirror = false;
     /// How much more of what is around it shows in it
     double reflection = 1.0;
 };
@@ -159,6 +168,7 @@ struct Material {
     std::optional<std::size_t> metallicRoughnessTexture;
     PicturePlace metallicRoughnessPlace;
     std::optional<std::size_t> normalTexture;
+    PicturePlace normalPlace;
     std::optional<std::size_t> occlusionTexture;
     std::optional<std::size_t> emissiveTexture;
     /// How much of `specular` is there (its alpha) and of the clearcoat (its red)
@@ -186,6 +196,10 @@ struct Material {
     /// ...or leaves and the like on cards: lit alike from both sides, matte, and kept whole far away
     /// (`leafShading`)
     bool leaf = false;
+    /// A leaf's alpha grows by this much with each halving of its picture, and cards seen nearly edge-on thin
+    /// out: read for a circuit's scenery alone (content/scenery)
+    double leafAlpha = 0.6;
+    bool leafEdges = false;
     /// Its detail from nearby
     SurfaceKind surface = SurfaceKind::None;
     /// The road the cars race on, with the rubber they lay and the marks they leave (asphalt-sheen.ts). It
@@ -202,6 +216,9 @@ struct Material {
     /// a filler
     bool metalnessFromTexture = true;
     bool roughnessFromTexture = true;
+    /// Each vertex says how much of the sky it sees past the rest of the car (`_OCCLUSION`, in the last of
+    /// its VertexColour)
+    bool bakedOcclusion = false;
     /// Drawn after those of a lower order (Three.js's renderOrder), the solid ones and the see-through ones apart
     int drawOrder = 0;
 
@@ -229,6 +246,15 @@ struct Node {
     std::vector<bool> onGround{};
     /// ...and which throw a shadow (content/shadow_casters)
     std::vector<bool> casts{};
+    /// In Model::copies: its mesh is there once for each of those (EXT_mesh_gpu_instancing)
+    std::optional<std::size_t> copies{};
+};
+
+/// Where a mesh stands many times over: from each one's space to its node's, and the colour it is tinted with
+struct Copies {
+    std::vector<Matrix> places;
+    /// As many, or none
+    std::vector<std::array<float, 3>> colours;
 };
 
 /// Bones that a mesh bends with
@@ -283,6 +309,8 @@ struct Model {
     std::vector<Skin> skins;
     /// Without what we don't move: morph targets, and curves between keys
     std::vector<Animation> animations;
+    /// Nodes may share one
+    std::vector<Copies> copies{};
     /// glTF extensions the file would like but can do without, and which we don't know
     std::vector<std::string> ignoredExtensions;
 
@@ -295,5 +323,9 @@ struct Model {
 /// @throws std::runtime_error when it can't be read, or needs something we don't have
 Model parseModel(std::span<const std::byte> glb);
 Model loadModel(const std::filesystem::path& file);
+/// The same with Node::copies, which files that need them are refused without: cars and circuits are drawn
+/// once
+Model parseCopiedModel(std::span<const std::byte> glb);
+Model loadCopiedModel(const std::filesystem::path& file);
 
 } // namespace lcd

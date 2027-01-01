@@ -12,7 +12,16 @@
 namespace lcd {
 
 /// Why a car is out of its race
-enum class OutReason { Damage, Collision, Wall, Suspension, TrackLimits, TimeLimit };
+enum class OutReason {
+    Damage,
+    Collision,
+    Wall,
+    Suspension,
+    TrackLimits,
+    TimeLimit,
+    Disconnected,
+    RaceControl
+};
 
 enum class DamageLevel { Off, Reduced, Full };
 /// By its name in the settings: "off", "reduced" or "full"
@@ -96,7 +105,7 @@ public:
     /// What is broken stays broken when it changes
     DamageLevel level = DamageLevel::Off;
 
-private:
+    /// All that is broken
     struct Parts {
         /// By `DamageZone`
         std::array<double, 4> zones{};
@@ -107,8 +116,14 @@ private:
         std::array<bool, kWheels> punctured{};
         bool out = false;
         std::optional<OutReason> why{};
-    };
 
+        bool operator==(const Parts&) const = default;
+    };
+    /// To put back later on
+    const Parts& parts() const { return parts_; }
+    void putBack(const Parts& parts) { parts_ = parts; }
+
+private:
     std::function<double()> chance_;
     double halfLength_;
     double halfWidth_;

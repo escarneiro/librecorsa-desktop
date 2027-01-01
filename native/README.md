@@ -1,6 +1,6 @@
 # librecorsa-desktop: native code
 
-The native port, in development. [PLAN.md](PLAN.md) has the design, the steps and what is done.
+The native port, in development. [PLAN.md](PLAN.md) has the design, what is done and the steps to come.
 
 ## Building
 
@@ -10,6 +10,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | :-- | :-- | :-- | :-- |
 | [Qt](https://www.qt.io) 6.5 or newer, with Qt Quick and its Controls | Window and interface | LGPL 3 | `qt6-gui-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
 | [SDL](https://libsdl.org) 3 | Wheels, gamepads, force feedback, sound | zlib | `SDL3-devel` |
+| Qt Multimedia, with its FFmpeg plugin | Saving a stretch of the replay as a video. Optional: without it the replay has no "Export clip" | LGPL 3 | `qt6-multimedia-devel` |
 | Vulkan headers and loader | 3D | Apache 2.0 | `vulkan-devel` |
 | `glslangValidator` | Compiling the shaders, only while building | Mostly BSD | `glslang-devel` |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | Unpacking compressed 3D models, and plainer ones for cars far away | MIT | `meshoptimizer-devel` |
@@ -19,16 +20,19 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
 | [Zstandard](https://facebook.github.io/zstd/) | Unpacking KTX2 pictures, with Basis Universal's transcoder in [third_party/](third_party/README.md) (openSUSE has no package of it) | BSD 3-Clause | `libzstd-devel` |
 | [zlib](https://zlib.net) | Unpacking the .zip packages of mods | zlib | `zlib-devel` |
+| [libarchive](https://libarchive.org) 3.8 or newer | Unpacking .7z and .rar ones (older versions read few RAR 4 archives) | BSD 2-Clause | `libarchive-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 | [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
+| [libdatachannel](https://libdatachannel.org) 0.25.1, with its libjuice, usrsctp and plog | Racing against other people: WebRTC and WebSocket. Not the system's: the build fetches it (`-DLCD_ONLINE=OFF` leaves it out). With openSUSE's, made to use libnice, the program ends now and then as somebody leaves | MPL 2.0; BSD 3-Clause (usrsctp), MIT (plog) | none, but `libopenssl-devel` for it |
+| [SDL_sound](https://github.com/icculus/SDL_sound) 3 | Reading the player's own music (MP3, FLAC, Ogg Vorbis, WAV). Optional: without it there is no music | zlib | `SDL3_sound-devel` |
 
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
 
 ```sh
-sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
-    SDL3-devel vulkan-devel glslang-devel vulkan-validationlayers \
+sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
+    SDL3-devel SDL3_sound-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
-    libwebp-devel libzstd-devel zlib-devel
+    libwebp-devel libzstd-devel zlib-devel libarchive-devel libopenssl-devel git
 ```
 
 Without Qt, SDL and Vulkan, configure with `-DLCD_BUILD_APP=OFF`: that leaves the parts that need none of them, and
@@ -60,6 +64,10 @@ The AppImage, what the releases offer, is built by `packaging/appimage/build.sh`
 AlmaLinux 9, whose glibc is old enough for Ubuntu 22.04 and Debian 12, with Qt's own builds. `build.sh test` runs the
 test suites there first. It lands in `build/appimage/`.
 
+Both take in the cars and circuits that come with the game from `def-content/shipped`, which isn't in the repository: they belong to
+their authors. `packaging/content/pack.py` makes that folder from the authors' files, and without it the builds stop. A
+program built with CMake alone has the test content only.
+
 The Windows version is made on Linux too: `packaging/windows/build.sh` compiles it in Docker with Fedora's MinGW-w64
 packages and packs a zip in `build/windows/`. After `build.sh test`, `packaging/windows/test.sh` runs the test suites in
 Wine; the comparisons to the last bit fail there wherever Windows' `pow` rounds its last digit otherwise. It has not been
@@ -69,7 +77,7 @@ Releases are numbered `0.MINOR.PATCH`, from the `project()` line of `CMakeLists.
 (LibreCorsa's own tags are `v…`, `desktop-v…` and `launcher-v…`): new features raise MINOR, a release of fixes only PATCH.
 
 The Flatpak, [packaging/flatpak/](packaging/flatpak/io.github.escarneiro.LibreCorsaDesktop.yml), runs on the KDE
-runtime 6.11. Make the converter's bundle first: `node native/converter/bundle.mjs native/build/converter`. The runtime has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
+runtime 6.11. Make the converter's bundle first: `node native/converter/bundle.mjs native/build/converter`. The runtime has Qt, Vulkan, glslang, ICU, libvorbis, opusfile, libwebp and Zstandard. It builds SDL_sound, and SDL 3.4.20 (the runtime has 3.2; wheels, gamepads and force
 feedback were checked with 3.4), meshoptimizer 1.2, nlohmann/json 3.12.0 and stb_image from pinned commits, then the program from this repository **as committed** on the branch checked out:
 commit first. It may use the screen, sound, graphics card, every device (gamepads, wheels and their force
 feedback), read the home folder (cars and circuits given with `--car`, `--track` and `--mods`) and use the network (only the
@@ -109,8 +117,8 @@ panel, for pictures to compare, and `--braking` lights the car's brake lamps, `-
 four on `gravel`, `grass` or `paved` run-off, or its exhausts spit `flames`, where its mod has any. "Fly round the lap" in the panel follows the road.
 
 The cars and circuits listed are those of the built-in content, of `mods` in the program's data folder
-(`~/.local/share/librecorsa-desktop/mods/` on Linux), of the web version's `public/mods/` while running from the
-repository, and of any folder given with `--mods FOLDER`. A car or circuit chosen is loaded on another thread while
+(`~/.local/share/librecorsa-desktop/mods/` on Linux, or the folder chosen in the Mods panel), and of any folder given with
+`--mods FOLDER`. The web version's `public/mods/` isn't read. A car or circuit chosen is loaded on another thread while
 the scene goes on, then swapped in between two frames, on the grid; the choice is kept in the settings
 (`desktop.car`, `desktop.track`), and the next start drives it, or the defaults if it is gone. They are chosen in the
 title screen's browsers (below); "Car: … — next" and "Circuit: … — next" in the test panel (`--dev`) go through them
@@ -180,7 +188,10 @@ mod car plays its own sound bank, from the folder its `mod.json` names: its engi
 converted Assetto Corsa car's, too). A file of the bank that is missing stays silent, as in the web version, and is
 named on the terminal; one of its engine loops missing, or a bank that can't be read, and the car plays the web
 version's own engine loops, built into the program, as the Scirocco does. The cockpit, hood and bumper views sound as
-from inside, and pausing stops it. The menus can sound too, as the web version's do: a soft sound for each move, choice,
+from inside, and pausing stops it. The nearest eight of the other cars are heard where they are round the head (best with
+headphones), by the outside of their own banks: their engines with the pitch of their speed as they pass, their skids and
+touches (`audio/other_cars_sound`). One without a bank is heard by the built-in loops, where the web version leaves it
+silent. The menus can sound too, as the web version's do: a soft sound for each move, choice,
 step back, switch or step of a slider, never while driving, in one of three recorded sets (a felt piano, a desk,
 a marimba: `audio/ui/`, with where they come from). They are off until Settings › Audio › Interface sound turns them on.
 The web version's fourth set, made in the browser for when its files don't load, is left out. Settings › Display ›
@@ -208,7 +219,14 @@ and last of these have a switch for each part, shown under Instruments. Then the
 their authors, licences and sources: TinyPedal (many small tables, each with its switch), irDashies, RaceVision, Head to Head
 (the car before and the one behind), Retro UI (a round dial), Blocks and Grand Prix. In a drive's
 pause, Edit layout there moves, resizes and hides the groups of the one chosen, with the mouse, the keys or a pad, and
-Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point. They are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
+Settings opens on Quick settings, with what is changed most often. Settings › Audio has a beep at the shift point, and a spotter (off at
+first): a voice that calls the cars alongside and a blue flag, one of three, as on a team's radio (`audio/spotter`; its clips
+are in `public/audio/spotter`, Apache 2.0). There is music too, but none comes with the program, as the web version's is for its own site: put your own MP3, FLAC, Ogg
+Vorbis or WAV files in the folders `menu`, `race` and `results` of `~/.local/share/librecorsa-desktop/music`
+(`%APPDATA%\librecorsa-desktop\music` on Windows; Settings › Audio › Music opens it), or the soundtrack's pieces by their
+ids beside those folders (`air.mp3`; the list is in `audio/music_catalog.cpp`), which then also play in the show before a
+career's round. It plays in the menus, over results and replays and, once turned on, while driving, where K brings the next
+piece. The HUD's numbers are worked out as the web version's are, the delta from the best lap's trace every 10 m, in the
 same faces (Geist Mono and Chakra Petch, from `src/app/fonts`, SIL Open Font Licence). At the top centre it warns of
 driving the wrong way round the lap, after two seconds of it, in a slimmer line if Settings › HUD › Race messages says so. (A warning of low fuel is there too, but as in the web version
 only races burn fuel, so it waits for them.) "Let the autopilot drive" (or P) gives the car to the autopilot, and any key, pedal or push of the stick takes it
@@ -304,7 +322,7 @@ them): the built-in content's (`test-content` in the repository: the test Bonnev
 Pad) and those in folders of one's own mods. `content/game_content` finds, reads and checks them as the web's loader
 does (its `mod.json` rules, the package's id, its cars' physics files) and lists their cars and circuits as the web's
 registries do; a folder with an `_index.json` (the web's `public/mods/`) has the packages it lists, any other the
-packages found in it. Cars on a vehicle model the port hasn't yet (all but the Scirocco's and the Skylines', R33 and R32) are listed but can't be
+packages found in it. Cars on a vehicle model the port hasn't yet (all but the Scirocco's, the Skylines', R33 and R32, the AMG GT3's, the LC-GT3's, the LC-LMDH's and the LC25's) are listed but can't be
 driven. `content/content_browser` is the web's car and circuit browsers without the drawing: the search (accents
 folded), filters with their counts, sorts and their headings, favourites and recents (`library` in the settings; the
 port keeps a mod's ids, which the web's reader drops). After a change to the web's loader or browsers, from the
@@ -356,6 +374,13 @@ finds a car's lamps, `shaders/headlamp.glsl` has the beam's shape. The check:
 
 ```sh
 npx tsx native/tools/headlamps-reference.ts > native/tests/headlamps_reference.json
+```
+
+The other cars' headlamps light the circuit, but not the cars: `render/road_beams` picks the nearest (2, 4 or 8 by preset),
+checked against:
+
+```sh
+npx tsx native/tools/road-beams-reference.ts > native/tests/road_beams_reference.json
 ```
 
 `--full-garage` offers in the Garage what the web version left out in December 2026 as well: springs, dampers, brakes,
@@ -452,11 +477,39 @@ In the replay Space plays and stops, ← and → go 5 seconds back or on, comma 
 next car or the one before, C to the next view. Esc pauses over it and Resume comes back to it; T or Exit goes back to the
 drive, in the view it had. On a pad the D-pad moves along the bar and ✕ (A) presses. `app/replay_model` is what the bar
 (`qml/ReplayBar.qml`) and the followed car's panel (`qml/ReplayHud.qml`) show, `sim/replay_view` what is said of that car. The
-others are heard with the sound of the player's car, as only that one is loaded.
+followed car is heard as the player's own, by its own sounds, and the player's car then among the others.
+
+The bar marks what is worth another look: contacts, walls, overtakes, trips off the road, slides and the fastest lap, the 30 best at
+most (`sim/replay_highlights`). Highlights plays them one after another, N goes on to the next and Stop leaves them.
+
+Flashback (F) drives on from the moment shown, in practice and in a race that is on: every car, the race's clock and what was
+broken go back to it (`DriveThread::flashback`), and the lap no longer counts.
+
+Export clip saves what was shown up to the paused moment as a video, from the camera chosen, in the player's folder for videos
+(`app/clip_model`, `app/clip_writer`). The replay goes on by a sixtieth of a second for each picture, so the video is even however
+long they take. Qt 6.12 misleads the encoder about the time, which makes files many times too large: the first clip is
+preceded by a short trial that finds this out (`clip::RateTrial`).
 
 `--ghost FILE` lets the ghost drive a lap saved here or by the web version, for the circuit shown.
 
 "Lap telemetry", on the title screen, in the pause menu and on a lap's card, lays two of those laps over each other.
+
+Racing against other people is in `net/` (what is said between the players, the checks on what comes in, the way into a room) and
+`online/` (the network, by libdatachannel, which the build fetches from GitHub at a fixed version; `-DLCD_ONLINE=OFF` builds without
+it). Multiplayer, on the title screen and in the pause menu, opens a private room or joins one by its code, on the web version's own
+room server; Settings › Driver takes the address of another. Players of the web version itself can't be met: their cars drive by
+other physics. The web's own code is the reference (`tools/car-packet-reference.ts`,
+`room-messages-reference.ts`; with `WIDE=1` many more, read by `lcd_net_tests` with `LCD_CAR_PACKET_REFERENCE=FILE` and
+`LCD_ROOM_MESSAGES_REFERENCE=FILE`). `lcd_online_tests` meets over the real network of this computer; with
+`LCD_ROOM_SERVER=ws://127.0.0.1:8787/api` at the web's own server, run here by `wrangler dev` in `cloudflare/`.
+
+The career's rules are in `career/`, checked against the web's careers played step by step (`tools/career-reference.ts`; with
+`WIDE=1` many more, read by `lcd_career_tests` with `LCD_CAREER_REFERENCE=FILE`). Career on the title screen shows them; the
+save is `career.json` beside `settings.json`. The career's own cars and circuits aren't here, so its rounds can only be driven with others:
+`--career-stand-ins FILE` puts those in their places (`{"cars": {"liana": "mod:..."}, "circuits": {"rwanda_official":
+"test_pad"}}`). `--career-state native/tests/career_states.json,hub` shows the screens in one of the states written by
+`tools/career-states.ts`, for pictures. Before a round comes its show (a row under Race presentation in Settings switches it off): the space bar or
+any button goes on, two presses soon after each other pass over it, Enter starts.
 
 What the player has driven is kept beside `settings.json`: best laps in `laps/`, the last 50 races in `races.json` and the
 totals shown in Settings › Driver in `driver.json` (`content/driver_record`), each in the web version's own form.
@@ -485,6 +538,16 @@ the player's own seat in `sim/driver_seat`, the driver's neck and the helmet cam
 
 ```sh
 npx tsx native/tools/driving-camera-reference.ts > native/tests/driving_camera_reference.json
+```
+
+F8 films the car from beside the track and F7 flies a camera anywhere (drag to look, W A S D, Q and E for the height, the
+mouse wheel for its speed, R back to the car; a gamepad's sticks and triggers too); the car gets no steering and no pedals
+meanwhile. The same key goes back. The places beside the track are in `sim/trackside_cameras`, moved to where the circuit's
+walls and trees (`content/sight_blockers`, `sim/sight_lines`) leave them a view as it loads; the free camera is
+`sim/free_camera`:
+
+```sh
+npx tsx native/tools/trackside-camera-reference.ts > native/tests/trackside_camera_reference.json
 ```
 
 `sim/day_clock` is the hour on the circuit: the sun's course, the air's and the road's temperature. `render/daylight` turns
@@ -599,7 +662,8 @@ QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 ```
 
 Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
-unloaded before the check. Look for `lcd::` in it: that would be ours. Under `tsan` it takes longer than its two minutes
+unloaded before the check. Look for `lcd::` in it: that would be ours. With Qt 6.12.1 tens of megabytes more: the pool
+of QML's bindings (`QQmlPropertyCapture`), left behind at the end; while the program runs its memory stays level. Under `tsan` it takes longer than its two minutes
 (`LCD_SELF_TEST_SECONDS=540`) and may not reach its end: the sanitizer's own runtime stops at some new thread
 (`sanitizer_thread_registry.cpp`), Clang's at once and GCC's later. With
 `TSAN_OPTIONS=ignore_noninstrumented_modules=1` it leaves out what Qt and the driver do among themselves.

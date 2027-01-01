@@ -227,6 +227,66 @@ TEST_CASE("a mod's car and circuit stay in the favourites and recents, unlike th
     CHECK(file.load().library == s.library);
 }
 
+TEST_CASE("whether the overtake mode works by itself is kept") {
+    CHECK(lcd::parsePlayerSettings("{}").autoOvertake);
+    CHECK(lcd::parsePlayerSettings(R"({"autoOvertake":"no"})").autoOvertake);
+    lcd::PlayerSettings settings = lcd::parsePlayerSettings(R"({"autoOvertake":false})");
+    CHECK_FALSE(settings.autoOvertake);
+    const Folder folder;
+    CHECK(written(settings, folder.path)["autoOvertake"] == false);
+}
+
+TEST_CASE("who the player is online, and by which server, is kept") {
+    const PlayerSettings usual = parsePlayerSettings("{}");
+    CHECK(usual.driverName == "Driver");
+    CHECK(usual.roomServer == "wss://librecorsa.org/api");
+    CHECK_FALSE(usual.driverNameMadeUp);
+    CHECK_FALSE(usual.hideRoomCode);
+
+    const Folder folder;
+    SettingsFile file(folder.path / "settings.json");
+    // Nobody has a name yet: one is made up
+    CHECK(file.load() == usual);
+    CHECK(file.nameless());
+    PlayerSettings s;
+    s.driverName = "Zoë ☂";
+    s.driverNameMadeUp = true;
+    s.driverNameAsked = true;
+    s.roomServer = "ws://192.168.0.4:8787/api";
+    s.relay = "turn:relay.example:3478";
+    s.relayUser = "me";
+    s.relayPassword = "se cret";
+    s.hideRoomCode = true;
+    file.save(s);
+    SettingsFile again(folder.path / "settings.json");
+    CHECK(again.load() == s);
+    CHECK_FALSE(again.nameless());
+    s.driverName = "Driver";
+    s.driverNameMadeUp = false;
+    again.save(s);
+    again.load();
+    // Theirs, though it is the usual one
+    CHECK_FALSE(again.nameless());
+
+    PlayerSettings changed;
+    CHECK(setSettingField(changed, "desktop.roomServer", std::string("wss://a.b/api")));
+    CHECK(changed.roomServer == "wss://a.b/api");
+    CHECK(setSettingField(changed, "desktop.hideRoomCode", true));
+    CHECK(changed.hideRoomCode);
+    // Without one there is the usual one
+    CHECK(parsePlayerSettings(R"({"desktop": {"roomServer": ""}})").roomServer == usual.roomServer);
+    CHECK(parsePlayerSettings(R"({"desktop": {"roomServer": 7}})").roomServer == usual.roomServer);
+    CHECK(parsePlayerSettings(R"({"desktop": {"relay": "http://x"}})").relay.empty());
+    // As typed or pasted, with what doesn't belong
+    CHECK(setSettingField(changed, "desktop.roomServer", std::string(" wss://a.b /api\n")));
+    CHECK(changed.roomServer == "wss://a.b/api");
+    CHECK(setSettingField(changed, "desktop.relayPassword", std::string(255, 'a') + "é"));
+    CHECK(changed.relayPassword == std::string(255, 'a'));
+    file.save(changed);
+    CHECK(file.load().relayPassword == changed.relayPassword);
+    CHECK(parsePlayerSettings(R"({"profile": {"name": " <Ana> "}})").driverName == "Ana");
+}
+
 TEST_CASE("the car and circuit chosen are kept in the desktop's own keys") {
     PlayerSettings s = parsePlayerSettings(R"({"desktop": {"car": "mod:a.b/c", "track": "test_pad"}})");
     CHECK(s.car == "mod:a.b/c");
@@ -451,6 +511,15 @@ TEST_CASE("a time of day picked is kept as the web keeps it") {
     CHECK(lcd::withTimeOfDay({}, "evening", std::nullopt) == PlayerSettings{});
 }
 
+TEST_CASE("the pieces of music switched off keep the names of the player's own files") {
+    const Folder folder;
+    write(folder.path / "own.json", R"json({"audio": {"musicOff": ["air", "menu/Água & Fogo (ao vivo)", "", 3, "air"]}})json");
+    const PlayerSettings read = lcd::SettingsFile(folder.path / "own.json").load();
+    CHECK(read.audio.musicOff == std::vector<std::string>{"air", "menu/Água & Fogo (ao vivo)"});
+    lcd::SettingsFile(folder.path / "own.json").save(read);
+    CHECK(lcd::SettingsFile(folder.path / "own.json").load().audio.musicOff == read.audio.musicOff);
+}
+
 TEST_CASE("settings by name: every field, set by the reader's rules") {
     const PlayerSettings usual;
     const auto fields = settingFields(usual);
@@ -474,6 +543,8 @@ TEST_CASE("settings by name: every field, set by the reader's rules") {
                                  "wheelClutch", "wheelHandbrake", "pitPlans"})
         CHECK(settingsOnly["desktop"].erase(bindings) == 1);
     CHECK(settingsOnly["padTuning"].erase("pedalSources") == 1);
+    // The pieces of music switched off are a list too
+    CHECK(settingsOnly["audio"].erase("musicOff") == 1);
     count(settingsOnly);
     // The wheel's type is listed but not written while unchosen; the favourites and recents are lists, not settings
     CHECK(fields.size() == leaves + 1);

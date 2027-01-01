@@ -16,6 +16,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import type { VehicleClassId } from '../../src/lib/cars/vehicle-class';
 import { VEHICLE_MODELS } from '../../src/lib/cars/vehicle-models';
 import { MOD_PHYSICS_FORMAT, modSimProfile } from '../../src/lib/mods/mod-physics';
 import {
@@ -1307,6 +1308,17 @@ function staticRide(mod: ModData) {
     const radius = t('RADIUS');
     const defl = cornerN / rate;
     const baseY = cosmic ? (cosmic.baseY ?? sus(name, 'BASEY')) : sus(name, 'BASEY');
+    // The droop stop, engaged at static ride where BUMPSTOP_DN is negative (or the rods are long), holds the hub up and so
+    // the body down. `modCornerStops` leaves it out. A car on it stands in the game as if on a rigid one (measured on a
+    // picture of pfa_vw_scirocco_53b), whatever BUMP_STOP_RATE says
+    if (!cosmic && stops.droopM < 0) {
+      stops.staticOffsetM -= stops.droopM;
+      stops.packerGapM += stops.droopM;
+      stops.bumpStopGapM += stops.droopM;
+      stops.heavePackerGapM += stops.droopM;
+      stops.heaveBumpStopGapM += stops.droopM;
+      stops.droopM = 0;
+    }
     const staticOffset = Number.isFinite(stops.staticOffsetM) ? stops.staticOffsetM : 0;
     return { stops, staticLoadN, bodyHeight: modBodyHeightM(radius, defl, baseY, staticOffset), cosmic };
   };
@@ -1321,6 +1333,35 @@ function staticRide(mod: ModData) {
     a: wheelbase * (1 - front),
     b: wheelbase * front,
     wheelbase,
+  };
+}
+
+/**
+ * How Assetto Corsa stands the car's model on its wheels at rest: the height (m) of the model's origin over the road at
+ * the front and rear axle, before `pitchDeg` (GRAPHICS_PITCH_ROTATION, + nose down) turns it about that origin. The
+ * model hangs GRAPHICS_OFFSET from the centre of gravity, at the heights of the static ride. Null where the car's data
+ * don't say
+ */
+export function acBodyStance(mod: ModData): { front: number; rear: number; pitchDeg: number } | null {
+  const offset = mod.vec('car.ini', 'BASIC', 'GRAPHICS_OFFSET');
+  const ride = staticRide(mod);
+  const pitch = mod.num('car.ini', 'BASIC', 'GRAPHICS_PITCH_ROTATION');
+  const stance = { front: ride.front.bodyHeight + (offset?.[1] ?? NaN), rear: ride.rear.bodyHeight + (offset?.[1] ?? NaN), pitchDeg: Number.isFinite(pitch) ? pitch : 0 };
+  return Number.isFinite(stance.front) && Number.isFinite(stance.rear) ? stance : null;
+}
+
+/** What a gear change does to the throttle, as the sound bank's `shift` has it: the up-shift's cut and the down-shift's blip */
+export function acShiftSound(mod: ModData): { cutS?: number; blip?: { level: number; riseS: number; holdS: number; endS: number } } {
+  const s = (section: string, key: string) => mod.num('drivetrain.ini', section, key) / 1000;
+  const cut = s('GEARBOX', 'AUTO_CUTOFF_TIME');
+  const level = mod.num('drivetrain.ini', 'AUTOBLIP', 'LEVEL');
+  const [rise, hold, end] = ['POINT_0', 'POINT_1', 'POINT_2'].map((k) => s('AUTOBLIP', k));
+  return {
+    ...(cut >= 0 && cut < 1 ? { cutS: cut } : {}),
+    // (Points out of order, in a few cars: each no earlier than the one before)
+    ...(level > 0 && rise >= 0 && hold >= 0 && end > 0 && end < 2
+      ? { blip: { level: Math.min(1, level), riseS: rise, holdS: Math.max(rise, hold), endS: Math.max(rise, hold, end) } }
+      : {}),
   };
 }
 
@@ -2270,6 +2311,28 @@ function suitedBase(f: AcCarFacts): { base: VehicleModelId; why: string } {
   if (!race || ROAD.test(words)) return { base: roadBase(), why: `a road car of ${Math.round(f.peakKw)} kW` };
   if (f.clA / Math.max(1, f.massKg) > 0.0015) return { base: 'mtr-496r', why: 'a modern race car with real downforce for its weight' };
   return { base: 'amg-gt3', why: 'a modern race car' };
+}
+
+/**
+ * The class a car joins in the game's menus: its own kind, read from its class, tags and name as `suitedBase` reads them,
+ * not its base's: an open-wheeler on the R33, for want of a nearer base, is an open-wheeler still. A car whose kind its
+ * words don't say takes its base's class. (Upstream's `chooseCarClass`, without the classes this game hasn't.)
+ */
+export function chooseCarClass(f: AcCarFacts, base: VehicleModelId): { classId: VehicleClassId; why: string } {
+  const classTags = [f.className, ...f.tags].join(' ').toLowerCase();
+  const words = [f.className, ...f.tags, f.name].join(' ').toLowerCase();
+  if ((f.className === 'street' && !RACER_TAG.test(f.tags.join(' ').toLowerCase())) || /\btraffic\b/.test(classTags)) {
+    return { classId: 'road', why: 'a street car (its class or tags)' };
+  }
+  if (!PROTOTYPE.test(classTags) && (OPEN_WHEEL.test(classTags) || (OPEN_WHEEL.test(words) && !MODERN_GT.test(classTags) && !GT_WORD.test(words)))) {
+    return { classId: 'f1', why: 'an open-wheeler (its class, tags or name)' };
+  }
+  if (PROTOTYPE.test(words)) return { classId: 'proto', why: 'a prototype (its class, tags or name)' };
+  if (MODERN_GT.test(words)) {
+    const classic = (f.year !== undefined && f.year < 2000) || /\bjgtc\b|vintage|classic|historic/.test(words);
+    return classic ? { classId: 'classic', why: 'a GT racer from before 2000' } : { classId: 'gt3', why: 'a modern GT racer (GT3, GTE, GT2, GT4, GT500, DTM)' };
+  }
+  return { classId: VEHICLE_MODELS[base].classId, why: `its base's class (${base})` };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

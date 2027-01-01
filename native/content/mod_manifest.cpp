@@ -414,6 +414,20 @@ std::optional<ManifestSkin> skin(Problems& p, const std::string& where, const Js
     out.finish = finish;
     out.layout = layout;
     out.variant = str(p, where + ".variant", fieldOf(v, "variant"), 64, true);
+    if (const Json* paint = fieldOf(v, "paint"); paint && paint->is_object()) {
+        const std::string at = where + ".paint";
+        out.picture = path(p, at + ".picture", fieldOf(*paint, "picture"), &kAtlas, true);
+        out.finishPicture = path(p, at + ".finishPicture", fieldOf(*paint, "finishPicture"), &kAtlas, true);
+        out.laidOn = path(p, at + ".atlas", fieldOf(*paint, "atlas"), &kAtlas, true);
+        out.laidOnFinish = oneOf(p, at + ".finish", fieldOf(*paint, "finish"), kFinishes, true);
+        if (const Json* wing = fieldOf(*paint, "wingPanel"); wing && wing->is_boolean())
+            out.wingPanel = wing->get<bool>();
+        if (const Json* carbon = fieldOf(*paint, "carbon"); carbon && carbon->is_number())
+            out.carbon = std::clamp(carbon->get<double>(), 0.0, 1.0);
+        if (const Json* rim = fieldOf(*paint, "rim");
+            rim && rim->is_string() && isHexColour(rim->get<std::string>()))
+            out.rim = rim->get<std::string>();
+    }
     return out;
 }
 

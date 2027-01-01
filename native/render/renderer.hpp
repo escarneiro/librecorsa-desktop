@@ -25,8 +25,10 @@
 #include "render/overlay.hpp"
 #include "render/particles.hpp"
 #include "render/picture.hpp"
+#include "render/picture_taker.hpp"
 #include "render/racing_line.hpp"
 #include "render/road_surface.hpp"
+#include "render/scenery_view.hpp"
 #include "render/sky.hpp"
 #include "render/spray.hpp"
 #include "render/sun_glare.hpp"
@@ -75,6 +77,7 @@ struct ShownCircuit {
     const Model& model;
     const RoadPlan& road;
     const Crowd& crowd;
+    std::span<const Scenery> sceneries{};
 };
 
 /// The cars besides the player's: of each model once
@@ -104,6 +107,8 @@ struct SceneState {
     /// What a wet road shows of the lamps around: its lamps' streaks, and the pools of light before headlamps
     std::vector<RoadLamp> roadLamps;
     std::vector<RoadBeam> roadBeams;
+    /// How many of those are the car's own, the first ones: `headlamps` are its light
+    std::size_t ownBeams = 0;
     RoadWater water;
     /// On the road's racing line, 0 to 1
     double rubber = 0.65;
@@ -158,6 +163,8 @@ struct SceneState {
     float darkening = 0.0F;
     /// How much brighter than outside, as in a closed cabin
     float exposure = 1.0F;
+    /// The picture is also wanted for a video, this large: it comes to `Renderer::onPicture` a little later
+    std::optional<VkExtent2D> keep;
 };
 
 /// Draws to one window. The window's surface may come and go; what is loaded onto the graphics card stays.
@@ -198,6 +205,12 @@ public:
     /// last changed
     /// @returns false when nothing was shown, as the window changed meanwhile. Start again with resize().
     bool drawFrame(const SceneState& scene);
+    /// Frames given to the card so far, also those that the window then didn't show
+    std::uint64_t framesDrawn() const { return framesDrawn_; }
+    /// Each picture that a frame was to keep, in their order, without the interface
+    PictureTaker::Give onPicture;
+    /// Waits for those that are still being drawn, and hands them on
+    void finishPictures();
 
     /// The panes of glass that the next frames show, until it is called again
     /// @param blur standard deviation of the blur behind them, in pixels
@@ -219,8 +232,19 @@ public:
     }
     /// It showed the ghost
     bool ghostShown() const { return field_ && field_->ghostShown(); }
+    /// How many of the other cars' beams lit the circuit in the last frame
+    std::size_t othersBeamsShown() const { return othersBeamsShown_; }
     /// People in the stands in the last frame
     std::size_t crowdShown() const { return crowd_->shown(); }
+    /// Of a circuit's scenery in the last frame: how many trees the picture had, and how many the sun's maps
+    std::pair<std::size_t, std::size_t> sceneryShown() const {
+        std::pair<std::size_t, std::size_t> out;
+        for (const auto& scenery : sceneries_) {
+            out.first += scenery->shown();
+            out.second += scenery->casting();
+        }
+        return out;
+    }
     /// The scene's
     VkExtent2D sceneExtent() const { return scene_.extent(); }
     /// How long the card took for the latest frame it has finished, if it can tell
@@ -246,6 +270,8 @@ private:
         return std::make_shared<ModelParts>(device_, surfaces_, model, levels);
     }
     /// @returns null without any
+    std::vector<std::unique_ptr<SceneryView>>
+    sceneriesOf(std::span<const Scenery> sceneries, const ModelView& circuit, const RoadSurface& road) const;
     std::unique_ptr<CarField> fieldOf(std::span<const ShownFieldCar> field, const ModelView& car,
                                       const ModelView& circuit, const RoadSurface& road) const;
     void createFrame(Frame& frame) const;
@@ -321,6 +347,7 @@ private:
     std::unique_ptr<ModelView> track_;
     /// None while there are no others; it reads what track_ has on the card
     std::unique_ptr<CarField> field_;
+    std::vector<std::unique_ptr<SceneryView>> sceneries_;
     std::unique_ptr<CrowdView> crowd_;
     /// Of the circuit's nodes, what stands for people
     std::vector<std::size_t> crowdStandIns_;
@@ -343,6 +370,9 @@ private:
     RingClock rings_;
     std::vector<GlassPane> panes_;
     float blur_ = 0.0F;
+    /// Made for the first video
+    std::unique_ptr<PictureTaker> pictures_;
+    std::uint64_t framesDrawn_ = 0;
     std::array<GpuTimer, kFramesInFlight> timers_;
     std::optional<double> gpuMs_;
     std::array<Frame, kFramesInFlight> frames_{};
@@ -350,6 +380,7 @@ private:
     /// The window size the swapchain was made for
     VkExtent2D madeFor_{};
     bool stale_ = true;
+    std::size_t othersBeamsShown_ = 0;
 };
 
 } // namespace lcd

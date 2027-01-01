@@ -1,5 +1,6 @@
 #include "app/qml_overlay.hpp"
 
+#include "app/circuit_stage_item.hpp"
 #include "app/focus_nav.hpp"
 #include "app/force_test.hpp"
 #include "app/glass_area.hpp"
@@ -35,6 +36,7 @@ QmlOverlay::QmlOverlay(QWindow& window, const Renderer& renderer, const QUrl& pa
         qmlRegisterType<TelemetryItem>("LibreCorsa.Native", 1, 0, "TelemetryItem");
         qmlRegisterType<PedalTrailItem>("LibreCorsa.Native", 1, 0, "PedalTrailItem");
         qmlRegisterType<ReplayTraceItem>("LibreCorsa.Native", 1, 0, "ReplayTraceItem");
+        qmlRegisterType<CircuitStageItem>("LibreCorsa.Native", 1, 0, "CircuitStageItem");
         qmlRegisterType<RadarItem>("LibreCorsa.Native", 1, 0, "RadarItem");
         qmlRegisterType<FocusNav>("LibreCorsa.Native", 1, 0, "FocusNav");
         qmlRegisterUncreatableType<Nav>("LibreCorsa.Native", 1, 0, "Nav", "Nav only marks parts: Nav.zone and so on");

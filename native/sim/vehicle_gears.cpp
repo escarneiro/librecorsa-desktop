@@ -40,7 +40,9 @@ void Vehicle::readShifts(const DriverInput& input) {
         state_.drive.own = {};
         shiftTo(input.select);
     }
-    shiftsBefore_ = {input.shiftUp, input.shiftDown, input.neutral, input.select};
+    if (input.flaps && !shiftsBefore_.flaps)
+        state_.flaps.press();
+    shiftsBefore_ = {input.shiftUp, input.shiftDown, input.neutral, input.select, input.flaps};
 }
 
 void Vehicle::shift(const DriverInput& input) {
@@ -100,6 +102,7 @@ bool Vehicle::shiftTo(int gear) {
         drive.engineSpeed *= gearbox.ratios[static_cast<std::size_t>(gear) - 1] /
                              gearbox.ratios[static_cast<std::size_t>(drive.gear) - 1];
     drive.gear = gear;
+    drive.gained = 0.0;
     drive.shifting = down ? gearbox.downTime : gearbox.upTime;
     // The engine meets the new gear's speed
     if (!drive.stall.stalled && (rollingInNeutral || (down && !gearbox.down && held)))

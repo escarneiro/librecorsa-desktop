@@ -23,7 +23,8 @@ inline constexpr ChasePlace kChaseLow{2.55, 0.68, -1.8, 64.0, 7.0, 1.8};
 
 /// A camera that trails the car's way rather than its nose, so that the car is seen to turn. It falls back
 /// when the car speeds up, closes in under braking, sways out in corners and leans a little with them. The
-/// web version's chase views (src/lib/render/chase-camera.ts), without what the 2026 cars' boost adds.
+/// web version's chase views (src/lib/render/chase-camera.ts), without its bobbing on kerbs: 18 mm at 15 Hz
+/// whatever the speed, so a car standing on one shook without end.
 class ChaseCamera {
 public:
     struct View {
@@ -36,9 +37,8 @@ public:
 
     /// @param seconds since the last update
     /// @param place it glides from one to another
-    /// @param kerb how far a kerb lifts it (kerbLift)
     View update(double seconds, const CarPose& car, const CarShape& shape,
-                const ChasePlace& place = kChaseUsual, double kerb = 0.0);
+                const ChasePlace& place = kChaseUsual);
     /// Starts over from the car's pose, as when it has been put somewhere else. It notices large jumps
     /// itself.
     void reset() { started_ = false; }
@@ -60,6 +60,8 @@ private:
     double distance_ = 0.0;
     double height_ = 0.0;
     double lookDown_ = 0.0;
+    /// It falls back a little while a single-seater has its boost
+    double boostBack_ = 0.0;
     /// The car's G-forces (to the right, up, forward), smoothed a lot and a little
     Vector3 load_;
     Vector3 shake_;

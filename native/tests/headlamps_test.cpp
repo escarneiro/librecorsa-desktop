@@ -196,6 +196,22 @@ TEST_CASE("headlamps are where the web has them, and shine as strongly") {
     CHECK(compared["pools"] > 200);
 }
 
+TEST_CASE("the headlamps stand with the body") {
+    const Model model = carWith(
+        {{"HEADLIGHT_L", {0.6, 0.6, 1.9}}, {"HEADLIGHT_R", {-0.6, 0.6, 1.9}}},
+        R"({"wheelCentres":{"WHEEL_LF":[0.8,0.3,1.5],"WHEEL_LR":[0.8,0.3,-1.5]},"extFx":{"version":1,"lights":[{"kind":"headlight","position":[0.6,0.6,1.9],"color":[1,1,1],"mirrorX":true}]}})");
+    const auto heightOf = [&](const BodySeat& seat) {
+        const auto spots =
+            Headlamps(model, CarLamps(model), "road", 0.0, seat).spots(Headlamps::Beam::Low, kHere, true);
+        REQUIRE(!spots.empty());
+        return spots.front().position.y;
+    };
+    const double usual = heightOf({});
+    CHECK(usual - heightOf(0.1) == doctest::Approx(0.1).epsilon(1e-6).scale(0.0));
+    // 1.9 m ahead of what it turns about
+    CHECK(heightOf({0.0, -0.02, 0.0}) - usual == doctest::Approx(-0.038).epsilon(5e-3).scale(0.0));
+}
+
 TEST_CASE("a mod's list of lamps can't put the headlamps into the cabin") {
     const std::string eye =
         R"("cameras":{"cockpit":{"pos":[0.35,1.05,-0.2]}},"wheelCentres":{"WHEEL_LF":[0.8,0.3,1.5],"WHEEL_LR":[0.8,0.3,-1.5]})";

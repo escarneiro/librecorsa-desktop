@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -62,7 +63,20 @@ enum class RaceFault {
     BlueFlag,
     // Behind the virtual safety car: for too long, or still as it went in
     TooFast,
-    TooFastAtEnd
+    TooFastAtEnd,
+    // In a room: by its steward or its race director
+    Punt,
+    Contact,
+    Weaving,
+    WrongWay,
+    Blocking,
+    IncidentLimit,
+    Director,
+    YellowSpeeding,
+    RedSpeeding,
+    NeutralPass,
+    /// A penalty that wasn't served in its laps
+    Unserved
 };
 
 struct ContactBlame {
@@ -83,10 +97,55 @@ struct RaceCall {
         Out,
         // To the player: a flag comes out, or all is well again
         Flag,
-        Green
+        Green,
+        // In a room, to the player: `note` says what
+        Note,
+        // And what its race control does
+        Disqualified,
+        ToPits,
+        Removed,
+        /// To be served within so many laps (`limit`), as a stop of so many `seconds`
+        DriveThrough,
+        StopGo,
+        Served,
+        Rescinded,
+        /// The race director's `text`
+        Message,
+        /// For so many `seconds`
+        Ghosted
+    };
+    enum class Note {
+        None,
+        /// Nobody touches anybody on the first lap, or for the first so many km (`limit`)
+        Truce,
+        /// In so many seconds
+        TruceEnds,
+        TruceOver,
+        /// Back after this program had ended, on that lap (`limit`)
+        Back,
+        /// This driver is new, or drove so that the others go through the car all race long
+        NewDriver,
+        LetThrough,
+        /// The wings' flaps: the road is too wet, or the leader has to drive so many laps first (`limit`)
+        FlapsShut,
+        FlapsSoon,
+        FlapsFree
     };
     /// Which one, or under which
-    enum class Flag { None, Yellow, DoubleYellow, SafetyCar, SafetyCarEnding };
+    enum class Flag {
+        None,
+        Yellow,
+        DoubleYellow,
+        SafetyCar,
+        SafetyCarEnding,
+        // A room's race director shows these, and the one before: at most so fast (`limit`, km/h), or until
+        // the end of that lap; what ends does so in `seconds`
+        FullCourseYellow,
+        FullCourseYellowEnding,
+        Red,
+        RedEnding,
+        Chequered
+    };
     std::uint64_t id = 0;
     Kind kind = Kind::Investigation;
     /// Whom it is about, and who else was in it
@@ -94,17 +153,43 @@ struct RaceCall {
     std::optional<std::size_t> other{};
     RaceFault why = RaceFault::None;
     Flag flag = Flag::None;
+    /// Under a yellow one, as far as known
+    enum class Ahead { None, Stopped, Slow, WrongWay, OffTrack, Hazard };
+    Ahead ahead = Ahead::None;
     /// Of a penalty; for speeding in the pits, the limit (km/h) is `limit`
     double seconds = 0.0;
     double limit = 0.0;
     /// Seconds since the start
     double at = 0.0;
+    Note note = Note::None;
+    /// What follows a warning in so long (s): out of the race, or only back to the pits
+    std::optional<double> within{};
+    bool outNext = false;
+    /// The others drive through the car from here on
+    bool ghostForGood = false;
+    /// `other` is the player, where that isn't who it is about
+    bool otherIsPlayer = false;
+    /// A message to everybody
+    bool toAll = false;
+    std::string text{};
 
     bool operator==(const RaceCall&) const = default;
 };
 
 class RaceIncidents {
 public:
+    /// What the player was punished for or warned of, and on which lap
+    struct PlayerCall {
+        int lap = 1;
+        RaceFault why = RaceFault::None;
+        /// Of a contact
+        bool warning = false;
+
+        bool operator==(const PlayerCall&) const = default;
+    };
+    /// The one it is on, before each step
+    int playerLap = 1;
+
     /// @param player its place among the cars; none where nobody plays
     void start(std::size_t cars, std::optional<std::size_t> player);
     /// What happened in this step, in that order
@@ -125,6 +210,8 @@ public:
     double caution(std::size_t car, double now) const;
     /// The newest that is still shown
     std::vector<RaceCall> calls(double now) const;
+    /// All of them since the start
+    const std::vector<PlayerCall>& playerCalls() const { return playerCalls_; }
 
 private:
     /// What a contact did to the car that was hit is seen some seconds later
@@ -134,6 +221,8 @@ private:
         std::size_t victim = 0;
         RaceFault why = RaceFault::None;
         double since = 0.0;
+        /// The player's
+        int lap = 1;
         double speed = 0.0;
         double damage = 0.0;
         bool spun = false;
@@ -151,6 +240,7 @@ private:
     std::vector<Inquiry> open_;
     std::map<std::pair<std::size_t, std::size_t>, double> met_;
     std::vector<RaceCall> calls_;
+    std::vector<PlayerCall> playerCalls_;
     std::uint64_t said_ = 0;
 
     /// The one that was called, since when, and since when it is over (s)

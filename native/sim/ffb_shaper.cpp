@@ -16,6 +16,13 @@ constexpr double kMinForceEase = 0.02;
 /// The kerb buzz follows the front tyres' hits within these (Hz)
 constexpr double kKerbLeastHz = 12.0;
 constexpr double kKerbMostHz = 70.0;
+/// What any kerb gives at least (`everyKerb`), of the hardest's: whole from this speed on (km/h), so far
+/// apart its ridges (m), and no quicker than a geared wheel can follow (Hz)
+constexpr double kAnyKerb = 0.8;
+constexpr double kAnyKerbFrom = 5.0;
+constexpr double kAnyKerbWhole = 30.0;
+constexpr double kAnyKerbRidge = 1.0;
+constexpr double kAnyKerbMostHz = 40.0;
 /// A wheel below this load (N) while moving is in the air: a running collision protection stays on
 constexpr double kAirborneLoad = 50.0;
 /// The rim's speed (degrees/s) where the damper is at its full force
@@ -188,6 +195,11 @@ FfbShaped FfbShaper::shape(const FfbTelemetry& car, const FfbSettings& settings,
     const double hitHz = js::max(car.kerbHitRates[0], car.kerbHitRates[1]);
     if (hitHz > 0.0)
         out.kerbHz = js::min(kKerbMostHz, js::max(kKerbLeastHz, hitHz));
+    if (settings.everyKerb && car.frontOnKerb && speedKmh > kAnyKerbFrom) {
+        const double share = js::min(1.0, (speedKmh - kAnyKerbFrom) / (kAnyKerbWhole - kAnyKerbFrom));
+        out.kerb = js::max(out.kerb, settings.kerb * kAnyKerb * share);
+        out.kerbHz = js::min(kAnyKerbMostHz, js::max(kKerbLeastHz, speedKmh / 3.6 / kAnyKerbRidge));
+    }
     if (speedKmh > 5.0 && car.absActive)
         out.abs = settings.abs;
     // Off the track the grass shakes the rim

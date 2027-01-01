@@ -161,6 +161,33 @@ function lockedFiles(files: Map<string, string>): string[] {
 }
 
 /**
+ * The names a car folder may have had before it was renamed (a car unpacked from "13.zip", a copy called "test"), as its
+ * other files still say them: its sound bank's, its sounds' events' and its models'. As port_ac_car.py `former_names`
+ */
+export function formerNames(dir: string): string[] {
+  const sfx = filesOf(join(dir, 'sfx'));
+  const guids = sfx.find((f) => /^guids\.txt$/i.test(f));
+  const names = [
+    ...sfx.filter((f) => /\.bank$/i.test(f) && !/\.strings\.bank$/i.test(f)).map((f) => f.replace(/\.bank$/i, '')),
+    ...(guids ? [...readFileSync(join(dir, 'sfx', guids), 'latin1').matchAll(/event:\/cars\/([^/\s]+)\//gi)].map((m) => m[1]) : []),
+    ...filesOf(dir).filter((f) => /\.kn5$/i.test(f)).map((f) => f.replace(/\.kn5$/i, '').replace(/_lod_?[a-z0-9]$/i, '')),
+  ].map((n) => n.toLowerCase());
+  return [...new Set(names)].sort().filter((n) => n !== basename(resolve(dir)).toLowerCase() && !['collider', 'common', 'showroom'].includes(n));
+}
+
+/** A car's packed data, with the key its folder's name gives, or else a name it had before */
+function readPackedCar(dir: string): Map<string, string> {
+  const packed = join(dir, 'data.acd');
+  const files = readPackedData(packed, basename(resolve(dir)));
+  if (readsAsIni(files.get('car.ini') ?? '')) return files;
+  for (const name of formerNames(dir)) {
+    const under = readPackedData(packed, name);
+    if (readsAsIni(under.get('car.ini') ?? '')) return under;
+  }
+  return files;
+}
+
+/**
  * The data files of a car ({lower-case name → text}) and, when there are none, why, in a sentence a player follows.
  * They are read as Assetto Corsa reads them: its packed `data.acd` when it reads, which the game loads even with a
  * `data/` folder beside it (25 cars of one library ship both, and 11 of those differ: the game drives the data.acd's);
@@ -175,7 +202,7 @@ export function readCarDataWithReason(dir: string): { files: Map<string, string>
   const unpacked = holdsCarIni(join(dir, 'data'));
   const packed = join(dir, 'data.acd');
   if (existsSync(packed)) {
-    const files = readPackedData(packed, basename(resolve(dir)));
+    const files = readPackedCar(dir);
     const carIni = files.get('car.ini');
     const locked = lockedFiles(files);
     if (!locked.length && carIni !== undefined && readsAsIni(carIni)) return { files, missing: null };
@@ -187,7 +214,7 @@ export function readCarDataWithReason(dir: string): { files: Map<string, string>
     return none(
       carIni === undefined
         ? 'its data.acd holds no car.ini, so the car has no physics to read'
-        : `its data.acd can't be read: it is locked with a key other than Assetto Corsa's own for a folder named "${basename(resolve(dir))}" (a protected mod, or a car folder that was renamed)`,
+        : `its data.acd can't be read: it is locked with a key other than Assetto Corsa's own for a folder named "${basename(resolve(dir))}" (a protected mod, or a car folder that was renamed), nor for the names its other files have`,
       carIni !== undefined,
     );
   }

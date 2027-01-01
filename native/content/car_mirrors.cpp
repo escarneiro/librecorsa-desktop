@@ -149,6 +149,27 @@ bool isPolished(const Material& m) {
            !m.baseColorTexture;
 }
 
+/// The glass of the AMG GT3 that comes with the game, for its wing mirrors, its interior mirror and the
+/// screen of its rear camera: one mesh, with its maker's placeholder material (the web's `gt3MirrorPatches`,
+/// which shows a flat picture on each)
+std::vector<std::size_t> unmarkedGlass(const Model& model, const ThreeTree& tree) {
+    std::vector<std::size_t> out;
+    bool amg = false;
+    for (std::size_t i = 0; i < tree.objects.size(); i++) {
+        const ThreeObject& object = tree.objects[i];
+        if (!object.mesh || !object.node)
+            continue;
+        const auto material = model.meshes[*object.mesh].parts[object.part].material;
+        if (!material)
+            continue;
+        // The lights over its dash, which only it has: the dash itself has another material by now
+        amg = amg || model.materials[*material].name == "MI_Mercedes_AMG_GT3_Evo_Interactive_Lights";
+        if (model.materials[*material].name == "WorldGridMaterial")
+            out.push_back(i);
+    }
+    return amg ? out : std::vector<std::size_t>{};
+}
+
 } // namespace
 
 std::vector<GlassIsland> glassIslands(std::span<const Vector3> corners, const Vector3& eye) {
@@ -250,6 +271,8 @@ CarMirrors::CarMirrors(Model& model, const Vector3& eye) : eye_(eye) {
                     marked.push_back(under);
             });
     });
+    if (marked.empty())
+        marked = unmarkedGlass(model, tree);
     const std::size_t off = model.materials.size();
     if (marked.empty()) {
         for (const ThreeObject& object : tree.objects) {

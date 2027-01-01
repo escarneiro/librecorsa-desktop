@@ -92,7 +92,8 @@ public:
     /// @param eye the driver's
     CarMirrors(Model& model, const Vector3& eye);
 
-    /// Whether they can show the road behind: the converter marked them (`mirror`) and the driver sees some
+    /// Whether they can show the road behind: the converter marked them (`mirror`), or they are the AMG
+    /// GT3's, and the driver sees some
     bool live() const { return window_.has_value(); }
     const RearWindow& window() const { return *window_; }
     const Vector3& eye() const { return eye_; }

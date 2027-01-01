@@ -17,6 +17,8 @@ add_executable(librecorsa-desktop
     force_test.cpp
     force_test.hpp
     frame_limiter.hpp
+    heard_field.cpp
+    heard_field.hpp
     hud_editor_model.cpp
     hud_editor_model.hpp
     hud_games.cpp
@@ -59,6 +61,14 @@ add_executable(librecorsa-desktop
     mfd_model.hpp
     mods_model.cpp
     mods_model.hpp
+    soundtrack.cpp
+    soundtrack.hpp
+    entry_list.cpp
+    entry_list.hpp
+    online_session.cpp
+    online_session.hpp
+    package_hashes.cpp
+    package_hashes.hpp
     program_restart.cpp
     program_restart.hpp
     qml_overlay.cpp
@@ -66,17 +76,34 @@ add_executable(librecorsa-desktop
     race_drivers.cpp
     race_drivers.hpp
     race_model.cpp
+    watch_model.cpp
+    watch_model.hpp
     race_model.hpp
     race_show.cpp
+    show_model.cpp
+    show_model.hpp
+    circuit_stage_item.cpp
+    circuit_stage_item.hpp
     rerun.cpp
     race_show.hpp
     rerun.hpp
+    career_drive.cpp
+    career_drive.hpp
+    career_model.cpp
+    career_model.hpp
+    career_pages.cpp
+    career_pages.hpp
+    clip_model.cpp
+    clip_model.hpp
+    clip_writer.hpp
     replay_model.cpp
     replay_model.hpp
     replay_trace_item.cpp
     replay_trace_item.hpp
     render_window.cpp
     render_window.hpp
+    room_model.cpp
+    room_model.hpp
     scene_controls.cpp
     scene_controls.hpp
     screen_painter.cpp
@@ -94,7 +121,20 @@ add_executable(librecorsa-desktop
     usage_monitor.cpp
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_content lcd_core lcd_hud lcd_input lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_net lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+if(TARGET lcd_online)
+    target_link_libraries(librecorsa-desktop PRIVATE lcd_online)
+    target_compile_definitions(librecorsa-desktop PRIVATE LCD_ONLINE)
+endif()
+# Videos of the replay
+find_package(Qt6 QUIET OPTIONAL_COMPONENTS Multimedia)
+if(TARGET Qt6::Multimedia)
+    target_sources(librecorsa-desktop PRIVATE clip_writer.cpp)
+    target_link_libraries(librecorsa-desktop PRIVATE Qt6::Multimedia)
+else()
+    message(WARNING "Qt Multimedia not found (qt6-multimedia-devel): the replay can't be saved as a video")
+    target_sources(librecorsa-desktop PRIVATE clip_writer_none.cpp)
+endif()
 if(WIN32)
     set(LCD_ICON ${PROJECT_SOURCE_DIR}/../launcher/icons/icon.ico)
     configure_file(windows.rc.in windows.rc @ONLY)
@@ -113,9 +153,9 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_DEFAULT_TRACK="tracks/test_pad/track_data.json"
     # Where the repository is on the computer that built it, for a program run from its build folder
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
-    LCD_SOURCE_MODS="${PROJECT_SOURCE_DIR}/../public/mods"
+    LCD_SOURCE_SHIPPED="${PROJECT_SOURCE_DIR}/../def-content/shipped"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/Title.qml
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/OpenCarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/CareerPausePanel.qml qml/CalibrationChip.qml qml/Title.qml
     qml/title/ModsPanel.qml
     qml/title/ConverterCard.qml
     qml/title/PackageShelf.qml
@@ -147,6 +187,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/hud/PartMove.qml
     qml/hud/PitPanel.qml
     qml/hud/PitWallLayout.qml
+    qml/hud/FlapTag.qml
     qml/hud/Plaque.qml
     qml/hud/RacingLineLayout.qml
     qml/hud/Rule.qml
@@ -160,10 +201,33 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/hud/TracksideLayout.qml
     qml/hud/WeatherPlate.qml
     qml/hud/layouts.js
+    qml/hud/power.js
     qml/race/QualifyingClock.qml
+    qml/show/CardEdge.qml
+    qml/show/DriverName.qml
+    qml/show/Entrance.qml
+    qml/show/GridCard.qml
+    qml/show/InfoBar.qml
+    qml/show/Pill.qml
+    qml/show/PreRaceShow.qml
+    qml/show/SceneBug.qml
+    qml/show/ShowItem.qml
+    qml/show/ShowSheet.qml
+    qml/show/Slam.qml
+    qml/show/TyreArt.qml
     qml/race/PodiumBoard.qml
     qml/race/PodiumNames.qml
     qml/race/QualifyingGrid.qml
+    qml/online/DirectorCard.qml
+    qml/online/DriversCard.qml
+    qml/online/EntryCard.qml
+    qml/online/LobbyRow.qml
+    qml/online/LobbySettings.qml
+    qml/online/MoreWays.qml
+    qml/online/MultiplayerScreen.qml
+    qml/online/RaceControlCard.qml
+    qml/online/RoomCard.qml
+    qml/online/RoomPage.qml
     qml/race/RacePanel.qml
     qml/race/Broadcast.qml
     qml/race/ControlNotice.qml
@@ -179,8 +243,10 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/Kit.qml
     qml/HudEditor.qml
     qml/SeatPanel.qml
+    qml/ClipDialog.qml
     qml/ReplayBar.qml
     qml/ReplayHud.qml
+    qml/online/WatchHud.qml
     qml/TelemetryScreen.qml
     qml/settings/AxisCalibrator.qml
     qml/settings/BindingRow.qml
@@ -190,6 +256,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/settings/FixedKeys.qml
     qml/settings/HudLayoutPicker.qml
     qml/settings/KeyBindings.qml
+    qml/settings/MusicShelf.qml
     qml/settings/PadBindings.qml
     qml/settings/DriverTotals.qml
     qml/settings/PadCheck.qml
@@ -204,6 +271,44 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/title/ContentBrowser.qml
     qml/title/CreditsPanel.qml
     qml/title/Facts.qml
+    qml/career/Aims.qml
+    qml/career/Badges.qml
+    qml/career/Bar.qml
+    qml/career/CareerCar.qml
+    qml/career/CareerScreen.qml
+    qml/career/CircuitDialog.qml
+    qml/career/DriverChip.qml
+    qml/career/Figures.qml
+    qml/career/History.qml
+    qml/career/Hub.qml
+    qml/career/KeepRacing.qml
+    qml/career/KeepRacingStrip.qml
+    qml/career/Ladder.qml
+    qml/career/Medal.qml
+    qml/career/MissingNote.qml
+    qml/career/ModalSheet.qml
+    qml/career/NextRace.qml
+    qml/career/PastCareers.qml
+    qml/career/PlaceBadge.qml
+    qml/career/PreSeason.qml
+    qml/career/RaceDone.qml
+    qml/career/RaceFields.qml
+    qml/career/RoundDebrief.qml
+    qml/career/RoundScore.qml
+    qml/career/RowButton.qml
+    qml/career/Schedule.qml
+    qml/career/ScoreLines.qml
+    qml/career/Scoring.qml
+    qml/career/SeasonDialog.qml
+    qml/career/SeasonPage.qml
+    qml/career/SeasonTable.qml
+    qml/career/SeriesDialog.qml
+    qml/career/SeriesGrid.qml
+    qml/career/SeriesTile.qml
+    qml/career/Sketch.qml
+    qml/career/StandingsTable.qml
+    qml/career/StartDialogs.qml
+    qml/career/TestStrip.qml
     qml/conditions/ConditionsScreen.qml
     qml/conditions/ConditionsSheet.qml
     qml/garage/CompoundGlyph.qml
@@ -265,6 +370,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/StatusDot.qml
     qml/ui/Stepper.qml
     qml/ui/Tabs.qml
+    qml/ui/Print.qml
     qml/ui/TextField.qml
     qml/ui/Toast.qml
     qml/ui/ToastRegion.qml
@@ -275,7 +381,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ui/UiText.qml
     qml/ui/Well.qml)
 # Shaders of the QML parts, as .qsb files beside them
-qt_add_shaders(librecorsa-desktop qml-shaders PREFIX / FILES qml/ui/shaders/box_shadow.frag qml/kit/kit_scene.frag)
+qt_add_shaders(librecorsa-desktop qml-shaders PREFIX / FILES qml/ui/shaders/box_shadow.frag qml/ui/shaders/print.frag qml/kit/kit_scene.frag)
 # The HUD's faces, the web version's own (SIL OFL 1.1, licences beside them): Geist Mono, Chakra Petch
 set(LCD_FONTS ${PROJECT_SOURCE_DIR}/../src/app/fonts)
 set(LCD_FONT_FILES)
@@ -342,3 +448,10 @@ endif()
 target_compile_definitions(librecorsa-desktop PRIVATE LCD_BUILT_CONVERTER="${LCD_BUILT_CONVERTER}")
 install(DIRECTORY ${LCD_BUILT_CONVERTER}/ DESTINATION ${LCD_DATA_DIR}/converter OPTIONAL
     PATTERN __pycache__ EXCLUDE)
+
+# The cars and circuits that come with a release aren't in git: its build names a folder of their packages
+# (packaging/content/pack.py), and without one the program has only the test content
+set(LCD_SHIPPED "" CACHE PATH "The packages sent with the program; empty for none")
+if(LCD_SHIPPED)
+    install(DIRECTORY ${LCD_SHIPPED}/ DESTINATION ${LCD_DATA_DIR}/shipped)
+endif()

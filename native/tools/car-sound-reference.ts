@@ -5,8 +5,7 @@
  * The web's own code is bundled as it is and played in an OfflineAudioContext that stops every 768 frames (16 ms at
  * 48 kHz) for the next frame of telemetry, as a browser's frame loop would hand it. Math.random is replaced by
  * mulberry32 from a fixed seed (audio/sound_random.hpp has the same), so the noise and the loops' starting points are
- * the same on both sides. Left out on both: the kerb roar and rumble and the contact rig (road roar, dampers, rattle,
- * debris), which wait for the kerbs and the panner; no frame here is on a kerb, so the kerb voices stay silent.
+ * the same on both sides.
  * The bundled engine loops are served as made-up loops at 48 kHz (`madeUpLoop`, the test makes the same): the real
  * ones are at 44.1 kHz, and SDL converts a rate as Chromium doesn't, which tests/sound_graph_test.cpp checks apart.
  *
@@ -23,16 +22,16 @@
  *   npx tsx native/tools/car-sound-reference.ts
  * ONLY="part of a name" plays those drives alone; OUT=folder writes there (both for trials).
  * Writes native/tests/car_sound_scenarios.json (the drives) and native/tests/car_sound_reference.f32: per drive, the
- * left channel (the right is the same, checked here) of the first 128 frames after each frame of telemetry, where its
- * changes come in.
+ * left channel of the first 128 frames after each frame of telemetry, where its changes come in; then, for a drive
+ * marked `stereo`, the right channel's. In the others the right is the same (checked here).
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { build } from "esbuild";
 import { chromium } from "playwright-core";
+import { filesOf, loop, madeUpBank, madeUpSound, SAMPLE_RATE, shot, sweep, wav, type BankFile } from "./made-up-bank";
 
-const SAMPLE_RATE = 48000;
 /** Frames of sound between two frames of telemetry */
 const STEP = 768;
 /** Of each step, the frames stored */
@@ -42,7 +41,7 @@ const SEED = 0x5eed1234;
 const RUNS = 6;
 const BANK = "test-content/cars/pontiac-bonneville-1958/cars/bonneville-58/audio/";
 
-type Surface = "asphalt" | "grass" | "runoff";
+type Surface = "asphalt" | "kerb" | "grass" | "runoff";
 
 /** One frame of what CarAudioEngine reads, as the native CarSoundInputs has it */
 interface Frame {
@@ -62,21 +61,25 @@ interface Frame {
   slipRatios: number[];
   slipAnglesDeg: number[];
   loadsN: number[];
+  /** What the contact rig hears: both slips together, the discs' heat, the dirt on the tyres, the place on the lap */
+  combinedSlips: number[];
+  brakeTempsC: number[];
+  tyreDirt: number[];
+  along: number;
+  /** The front's share of the braking (percent), 56 if not given */
+  brakeBiasPct?: number;
   suspensionMs: number[];
   surface: Surface;
+  /** An electric motor's power (kW, below 0 when it charges) and speed, and that it drives alone */
+  mguKw?: number;
+  mguRpm?: number;
+  iceOff?: boolean;
+  /** What each wheel is on, where they differ, and the kerbs' level where it isn't 1 */
+  wheelSurfaces?: Surface[];
+  kerbVolume?: number;
   interior: boolean;
   paused: boolean;
   muted: boolean;
-}
-
-/** A made-up bank's file: a tone and xorshift noise (`madeUpSound`), or missing (the server answers 404) */
-interface BankFile {
-  name: string;
-  frames: number;
-  channels: number;
-  tone: number;
-  seed: number;
-  present: boolean;
 }
 
 interface Drive {
@@ -91,6 +94,10 @@ interface Drive {
   bank?: { manifest: Record<string, unknown>; files: BankFile[] };
   limiterRpm: number;
   physicsLimiterRpm?: number;
+  /** An open car with open wheels, not a closed one */
+  open?: boolean;
+  /** It sounds different left and right */
+  stereo?: boolean;
   frames: Frame[];
   /**
    * A bank's drive: Chromium plays it a little differently from run to run (see car_sound_test.cpp). Per step (of
@@ -128,43 +135,6 @@ function madeUpLoop(layer: number): Float32Array {
   return out;
 }
 
-/** A made-up bank's file: a tone at `tone` Hz and xorshift noise seeded `seed`, the same in each channel */
-function madeUpSound(file: BankFile): Float32Array {
-  const out = new Float32Array(file.frames);
-  let s = file.seed;
-  for (let n = 0; n < file.frames; n++) {
-    s ^= s << 13;
-    s >>>= 0;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    s >>>= 0;
-    const noise = (s / 4294967296) * 2 - 1;
-    out[n] = 0.5 * Math.sin((2 * Math.PI * file.tone * n) / SAMPLE_RATE) + 0.25 * noise;
-  }
-  return out;
-}
-
-/** A float32 WAV file of `channels` copies of `samples` */
-function wav(samples: Float32Array, channels = 1): Buffer {
-  const frames = new Float32Array(samples.length * channels);
-  for (let n = 0; n < samples.length; n++) for (let c = 0; c < channels; c++) frames[n * channels + c] = samples[n];
-  const data = Buffer.from(frames.buffer, frames.byteOffset, frames.byteLength);
-  const head = Buffer.alloc(44);
-  head.write("RIFF", 0);
-  head.writeUInt32LE(36 + data.length, 4);
-  head.write("WAVEfmt ", 8);
-  head.writeUInt32LE(16, 16);
-  head.writeUInt16LE(3, 20);
-  head.writeUInt16LE(channels, 22);
-  head.writeUInt32LE(SAMPLE_RATE, 24);
-  head.writeUInt32LE(SAMPLE_RATE * 4 * channels, 28);
-  head.writeUInt16LE(4 * channels, 32);
-  head.writeUInt16LE(32, 34);
-  head.write("data", 36);
-  head.writeUInt32LE(data.length, 40);
-  return Buffer.concat([head, data]);
-}
-
 const LOOP_NAMES = ["v6_low", "mid_bark", "high_roar", "top_scream", "overrun"];
 
 /** A drive from a script: the controls at each moment, the rest worked out roughly as a car would have them */
@@ -179,6 +149,7 @@ function drive(
 ): Drive {
   const frames: Frame[] = [];
   const count = Math.round((seconds * SAMPLE_RATE) / STEP);
+  let along = 0;
   for (let k = 0; k < count; k++) {
     const t = (k * STEP) / SAMPLE_RATE;
     const f = at(t);
@@ -197,45 +168,26 @@ function drive(
       boostBar: round(f.boostBar ?? 1, 2),
       slipRatios: slip.map((s) => round(s)),
       slipAnglesDeg: (f.slipAnglesDeg ?? [1.5 * Math.sin(t), 1.5 * Math.sin(t), Math.sin(t), Math.sin(t)]).map((s) => round(s)),
+      combinedSlips: (f.combinedSlips ?? slip.map((s, i) => Math.hypot(s / 0.1, (f.slipAnglesDeg?.[i] ?? 1) / 8))).map((s) => round(s)),
+      brakeTempsC: (f.brakeTempsC ?? [380, 380, 340, 340]).map(Math.round),
+      tyreDirt: (f.tyreDirt ?? [0, 0, 0, 0]).map((s) => round(s, 3)),
+      along: round(f.along ?? along, 3),
+      brakeBiasPct: f.brakeBiasPct,
       loadsN: (f.loadsN ?? [3600 + 400 * Math.sin(2 * t), 3600 - 400 * Math.sin(2 * t), 3000, 3000]).map(Math.round),
       suspensionMs: (f.suspensionMs ?? [0.1, -0.08, 0.06, -0.05].map((a, i) => a * Math.sin(7 * t + i))).map((s) => round(s)),
-      surface: f.surface ?? "asphalt",
+      surface: f.surface ?? (f.wheelSurfaces?.includes("kerb") ? "kerb" : "asphalt"),
+      wheelSurfaces: f.wheelSurfaces,
+      mguKw: f.mguKw === undefined ? undefined : round(f.mguKw, 2),
+      mguRpm: f.mguRpm === undefined ? undefined : Math.round(f.mguRpm),
+      iceOff: f.iceOff,
+      kerbVolume: f.kerbVolume,
       interior: f.interior ?? false,
       paused: f.paused ?? false,
       muted: f.muted ?? false,
     });
+    along += ((f.speedKmh / 3.6) * STEP) / SAMPLE_RATE;
   }
   return { name, car, bank, limiterRpm, physicsLimiterRpm, frames };
-}
-
-/** Every file a manifest names (as SoundBankManifest::files has them: sorted, once each) */
-function filesOf(m: Record<string, any>): string[] {
-  const names: string[] = [];
-  for (const view of ["ext", "int"]) for (const e of m.engine?.[view] ?? []) names.push(e.file);
-  for (const key of ["turbo", "transmission", "oneshots"]) for (const e of m[key] ?? []) names.push(e.file);
-  for (const view of ["ext", "int"]) for (const e of m.rpmShots?.[view] ?? []) names.push(e.file);
-  for (const view of ["ext", "int"]) if (m.skid?.[view]) names.push(m.skid[view].file);
-  if (m.tractionControl?.views) names.push(m.tractionControl.views.ext.file, m.tractionControl.views.int.file);
-  else if (m.tractionControl) names.push(m.tractionControl.file);
-  for (const key of ["wind", "tyreRolling", "bodywork", "gearWhine"]) if (m[key]) names.push(m[key].file);
-  for (const key of ["gearMesh", "gearMeshInt"]) for (const e of m[key]?.gears ?? []) names.push(e.drive, e.coast);
-  return [...new Set(names)].sort();
-}
-
-/**
- * A made-up bank's files: one-shots short, loops longer, each of its own length (the page tells the one-shots
- * apart by it), stereo where the name says so, missing where it says so
- */
-function madeUpBank(manifest: Record<string, any>): Drive["bank"] {
-  const files = filesOf(manifest).map((name, i) => ({
-    name,
-    frames: (/^(oneshot|shot)_/.test(name) ? 7200 : 26000) + 1999 * i,
-    channels: name.includes("stereo") ? 2 : 1,
-    tone: 90 + 37 * i,
-    seed: 101 + i,
-    present: !name.includes("missing"),
-  }));
-  return { manifest, files };
 }
 
 /** A sound file's frames and channels, from its Ogg pages (48 kHz only, as the made-up files are) */
@@ -264,23 +216,6 @@ function bonnevilleBank(): Drive["bank"] {
   }));
   return { manifest, files };
 }
-
-const loop = (file: string, layer: "on" | "off", key: string, at: number, more: Record<string, unknown> = {}) => ({
-  file,
-  layer,
-  [key]: at,
-  channels: 1,
-  rms: 0.1,
-  ...more,
-});
-const shot = (file: string, role: string, more: Record<string, unknown> = {}) => ({
-  file,
-  role,
-  channels: file.includes("stereo") ? 2 : 1,
-  seconds: 0.2,
-  peak: 0.8,
-  ...more,
-});
 
 /** A race car's bank: loops crossfaded by the revs, a turbo, a whine, the stock one-shots, pops and rpm shots */
 function raceBank(manual: boolean): Record<string, unknown> {
@@ -333,6 +268,32 @@ function raceBank(manual: boolean): Record<string, unknown> {
           viewTone: { int: { peakHz: 220, peakDb: 5, peakQ: 1.4, shelfHz: 2500, shelfDb: -4 } },
           loadFilter: { coastHz: 700, loadHz: 7000, tauS: 0.04 },
         }),
+  };
+}
+
+/** The race car's with its engine from recorded sweeps: only the files the web fetches then, without its loops' */
+function sweptBank(more: Record<string, unknown>): Drive["bank"] {
+  const lengths = { ext_on: 150000, ext_off: 130000, exhaust_on: 140000, exhaust_off: 120000 };
+  const manifest = {
+    ...raceBank(false),
+    granular: {
+      tracks: [
+        sweep("sweep_ext_on.wav", "on", "engine", 3500, 12800, lengths.ext_on, 7),
+        sweep("sweep_ext_off.wav", "off", "engine", 12800, 3200, lengths.ext_off, 11),
+        sweep("sweep_exhaust_on.wav", "on", "exhaust", 3500, 12800, lengths.exhaust_on, 13),
+        sweep("sweep_exhaust_off.wav", "off", "exhaust", 12800, 3200, lengths.exhaust_off, 17),
+      ],
+      mix: { ext: { engine: 0.4, exhaust: 0.8 }, int: { engine: 0.9 } },
+      ...more,
+    },
+  };
+  const made = madeUpBank(manifest);
+  const loops = new Set(["ext", "int"].flatMap((v) => (manifest as any).engine[v].map((e: { file: string }) => e.file)));
+  return {
+    manifest,
+    files: made.files
+      .filter((f) => !loops.has(f.name))
+      .map((f) => ({ ...f, frames: (lengths as Record<string, number>)[f.name.replace(/^sweep_|\.wav$/g, "")] ?? f.frames })),
   };
 }
 
@@ -769,6 +730,34 @@ function drives(): Drive[] {
     ),
   );
 
+  // An engine from its recorded sweeps, its silent ones waiting or turning with the crank: up the gears, held revs,
+  // lifts, in the cockpit and out, revs below and above any recorded, a stall
+  for (const lockstep of [false, true])
+    list.push(
+      drive(
+        `an engine from its recorded sweeps${lockstep ? ", all in step" : ""}`,
+        "madeup",
+        12500,
+        8,
+        (t) => {
+          const gear = t < 3.2 ? Math.min(4, 1 + Math.floor(t / 0.8)) : t < 4.0 ? 4 : 3;
+          const speed = t < 3.2 ? 40 + 55 * t : 216 - 18 * (t - 3.2);
+          const stalled = t > 7.5;
+          return {
+            speedKmh: speed,
+            rpm: stalled ? 0 : t < 0.3 ? 2500 : t > 4.4 && t < 5.4 ? 8000 : t > 6.4 && t < 7 ? 13400 : Math.min(12520, revs(speed, gear, [3.0, 2.3, 1.85, 1.55], 1500)),
+            throttle: (t > 1.5 && t < 1.75) || (t > 3.4 && t < 4.2) ? 0 : t > 5 && t < 5.4 ? 0.4 : 1,
+            gear,
+            boostBar: 1 + 1.3 * smooth(t / 1.2),
+            interior: (t > 2 && t < 3.6) || (t > 5.2 && t < 6),
+            stalled,
+          };
+        },
+        undefined,
+        sweptBank(lockstep ? { lockstep, trigger: 0.05, window: 0.02 } : {}),
+      ),
+    );
+
   // A road car's bank on the defaults: up the gears, a long time on the limiter (it sounds again by the default
   // retrigger), a lift past the default pop and crackle revs, a down-shift that pops at those revs, a pause just
   // after, a down-shift on the throttle, neutral, a lifted down-shift too low to pop, the traction control and the
@@ -855,11 +844,116 @@ function drives(): Drive[] {
       ),
     );
 
+  // The kerbs, left, right and both, a wheel or two of a side; quick returns and slow ones, in the air, from outside
+  // and inside, a pause, and faster and faster over them. Their own sound is off (`kerbVolume` 0): the port makes
+  // another; what else the car does there is compared
+  const K: Surface = "kerb";
+  const A: Surface = "asphalt";
+  const kerbs = drive("the kerbs on either side", "synth", 6800, 9, (t) => {
+    const speed = t < 0.3 ? 10 : t < 5 ? 60 + 25 * t : 185 + 40 * (t - 5);
+    const on: Surface[] =
+      t < 0.3 ? [K, K, K, K]
+      : t < 0.6 ? [A, A, A, A]
+      : t < 1.0 ? [K, A, A, A]
+      : t < 1.3 ? [K, A, K, A]
+      : t < 1.36 ? [A, A, A, A]
+      : t < 1.7 ? [K, A, K, A]
+      : t < 2.0 ? [A, A, A, A]
+      : t < 2.6 ? [A, K, A, K]
+      : t < 2.9 ? [A, A, A, K]
+      : t < 3.2 ? [A, "grass", A, "grass"]
+      : t < 4.6 ? [K, K, K, K]
+      : t < 5.0 ? [A, A, A, A]
+      : t % 1 < 0.6 ? [A, K, A, K]
+      : [A, A, A, A];
+    return {
+      speedKmh: speed,
+      rpm: revs(speed, 3, scirocco, 900),
+      throttle: 0.6,
+      gear: 3,
+      wheelSurfaces: on,
+      loadsN: t > 2.2 && t < 2.35 ? [3000, 100, 3000, 100] : [3000, 3000, 3000, 3000],
+      interior: t > 3.6 && t < 6.5,
+      paused: t > 4.0 && t < 4.2,
+      kerbVolume: 0,
+    };
+  });
+  list.push(kerbs);
+  const wide = drive("the kerbs, faster", "scirocco", 6800, 3, (t) => ({
+    speedKmh: 100 + 45 * t,
+    rpm: revs(100 + 45 * t, 4, scirocco, 900),
+    throttle: 1,
+    gear: 4,
+    wheelSurfaces: t % 0.7 < 0.4 ? [K, A, K, A] : [A, A, A, K],
+    kerbVolume: 0,
+  }));
+  list.push(wide);
+
+  // What the contact rig plays: bumps and hard knocks, dirty tyres, light and hard braking on cool, warm and burning
+  // discs, wheels locked and spinning, a jump along the lap, a pause, inside and outside, in a closed car and an open one
+  for (const open of [false, true]) {
+    const rig = drive(open ? "bumps, stones and brakes in an open car" : "bumps, stones and brakes", "synth", 6800, 9, (t) => {
+      const speed = t < 0.5 ? 0 : t < 3 ? 80 * (t - 0.5) : Math.max(2, 200 - 33 * (t - 3));
+      const knock = t % 1.3 < 0.05 ? 3 : 0.25;
+      return {
+        speedKmh: speed,
+        rpm: revs(speed, 3, scirocco, 900),
+        throttle: t < 3 ? 0.7 : 0,
+        brake: t < 3 ? 0 : t < 4 ? 0.12 : t < 5 ? 0.3 : t < 5.5 ? 0.9 : t < 7.5 ? 0.18 : 0.02,
+        gear: 3,
+        wheelSurfaces: t > 1.6 && t < 1.9 ? ["grass", "asphalt", "runoff", "asphalt"] : undefined,
+        slipRatios: t > 5 && t < 5.5 ? [-1, -0.6, -0.1, -0.1] : t > 1 && t < 1.4 ? [0, 0, 0.8, 0.7] : [0.01, 0.01, 0.03, 0.03],
+        combinedSlips: t > 5 && t < 5.5 ? [6, 4, 1, 1] : undefined,
+        suspensionMs: [1, -0.8, 1.4, -0.6].map((a, i) => a * knock * Math.sin(40 * t + 1.7 * i)),
+        brakeTempsC: [150, 160, 120, 130].map((c, i) => c + Math.max(0, t - 3) * (i < 2 ? 130 : 95)),
+        tyreDirt: t < 2 ? [0, 0, 0.3 * t, 0.02] : [0.9 - 0.12 * t, 0.4, 0.7 - 0.1 * t, 1.2 - 0.2 * t].map((d) => clamp(d, 0, 1)),
+        along: t < 6.4 ? 1000 + 20 * t : 3000 + 10 * t,
+        brakeBiasPct: t < 4.5 ? undefined : open ? 90 : 48,
+        interior: t > 2.4 && t < 4.4,
+        paused: t > 7 && t < 7.2,
+      };
+    });
+    rig.open = open || undefined;
+    list.push(rig);
+  }
+
+  // An electric motor: driving, charging under the brakes and at full throttle, at rest, alone out of the pits, its
+  // speed the engine's or its own, from outside and inside; then over the synthesised voices
+  const electric = (t: number) => ({
+    speedKmh: 40 + 25 * t,
+    rpm: t > 3 && t < 4 ? 0 : 3000 + 700 * t,
+    throttle: t > 1.5 && t < 2.5 ? 0 : 1,
+    brake: t > 1.5 && t < 2.5 ? 0.6 : 0,
+    gear: 3,
+    mguKw: t < 0.5 ? 0 : t < 1.5 ? 60 * (t - 0.5) : t < 2.5 ? -190 : t < 3 ? 0.4 : t < 4 ? 45 : t < 5 ? 260 : -60 * (t - 5),
+    interior: t > 1 && t < 4.5,
+  });
+  const motorBank = {
+    sampleRate: SAMPLE_RATE,
+    loopSeconds: 0.5,
+    engine: {
+      ext: [loop("engine_ext_on.wav", "on", "rpm", 6000, { gain: [[0, 0.1]] }), loop("engine_ext_off.wav", "off", "rpm", 6000, { gain: [[0, 0.1]] })],
+      int: [loop("engine_int_on.wav", "on", "rpm", 6000, { gain: [[0, 0.1]] }), loop("engine_int_off.wav", "off", "rpm", 6000, { gain: [[0, 0.1]] })],
+    },
+    oneshots: [],
+    lift: { popMinRpm: 20000, crackleMinRpm: 20000, downshiftPopChance: 0 },
+    mgu: { file: "mgu.wav", channels: 1, rms: 0.1, baseRpm: 5000, fullKw: 200, gain: { int: 0.8, ext: 0.35 } },
+  };
+  list.push(
+    drive("a bank with an electric motor", "madeup", 8000, 6, (t) => ({
+      ...electric(t),
+      iceOff: t > 3 && t < 4,
+      mguRpm: t < 2 ? undefined : t < 5 ? 900 + 5200 * (t - 2) : 400,
+    }), undefined, madeUpBank(motorBank)),
+    drive("an electric motor without a bank", "synth", 8000, 4, (t) => ({ ...electric(t), rpm: 3000 + 700 * t })),
+  );
+
   // BANK=folder (with OUT, LIMITER): a bank of one's own, through the gears and down again, lifts, the limiter,
   // a skid and the cockpit
   if (process.env.BANK) {
     const limiter = Number(process.env.LIMITER ?? 7000);
     const road = [3.45, 2.1, 1.43, 1.03, 0.81];
+    const electricToo = "mgu" in JSON.parse(readFileSync(`${path.resolve(process.env.BANK)}/manifest.json`, "utf8"));
     const own = drive("a bank of one's own", "local", limiter, 9, (t) => {
       const gear = t < 4.5 ? 1 + Math.min(4, Math.floor(t / 0.9)) : t < 6.5 ? 5 - Math.floor((t - 4.5) / 0.5) : 2;
       const speed = t < 4.5 ? 20 + 38 * t : Math.max(30, 191 - 45 * (t - 4.5));
@@ -870,6 +964,7 @@ function drives(): Drive[] {
         throttle: lift ? 0 : 1,
         gear: Math.max(1, gear),
         interior: t > 3.0 && t < 6.0,
+        mguKw: electricToo ? (lift ? -170 : t > 7.5 ? 0 : 40) : undefined,
         slipAnglesDeg: t > 7 && t < 8.2 ? [11, 11, 14, 14] : undefined,
         slipRatios: t > 7 && t < 8.2 ? [0.2, 0.2, 0.3, 0.3] : undefined,
       };
@@ -877,9 +972,11 @@ function drives(): Drive[] {
     own.folder = path.resolve(process.env.BANK);
     // (Its files' names, to wait for those there to be decoded)
     const manifest = JSON.parse(readFileSync(`${own.folder}/manifest.json`, "utf8"));
+    // Loops in stereo
+    if (/"channels":2/.test(JSON.stringify(manifest))) own.stereo = true;
     own.bank = {
       manifest,
-      files: filesOf(manifest).map((name) => ({ name, frames: 0, channels: 1, tone: 0, seed: 0, present: existsSync(`${own.folder}/${name}`) })),
+      files: filesOf(manifest).map((name) => ({ name, frames: 0, channels: 1, tone: 0, seed: 0, present: existsSync(`${own.folder}/${name}`), bytes: existsSync(`${own.folder}/${name}`) ? statSync(`${own.folder}/${name}`).size : 0 })),
     };
     if (!process.env.OUT) throw new Error("BANK wants OUT: a bank of one's own is never stored with the others");
     list.push(own);
@@ -887,11 +984,10 @@ function drives(): Drive[] {
   return list;
 }
 
-/** The web's CarAudio for the page, with the parts left out stubbed */
+/** The web's CarAudio for the page, its circuit's surfaces stubbed */
 async function bundle(): Promise<string> {
   const root = process.cwd();
   const stubs: Record<string, string> = {
-    "contact-acoustics": "export class ContactAcousticsRig { roarScale = 1; constructor() {} reset() {} update() {} }",
     "track-data": "export const getActiveSurfaceTable = () => ({ kerb: { bumpLengthM: 0.65 } });",
   };
   const result = await build({
@@ -911,7 +1007,7 @@ async function bundle(): Promise<string> {
       {
         name: "stubs",
         setup(b) {
-          b.onResolve({ filter: /(contact-acoustics|track-data)$/ }, (args) => ({
+          b.onResolve({ filter: /track-data$/ }, (args) => ({
             path: args.path.replace(/.*\//, ""),
             namespace: "stub",
           }));
@@ -947,7 +1043,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   // made is kept, and `onended` is not run: an ended source and a gain with nothing playing into it are silent
   // either way
   const alive: AudioNode[] = [];
-  for (const make of ["createBufferSource", "createGain", "createBiquadFilter", "createOscillator", "createConstantSource"] as const) {
+  for (const make of ["createBufferSource", "createGain", "createBiquadFilter", "createOscillator", "createConstantSource", "createStereoPanner"] as const) {
     const original = (ctx as any)[make].bind(ctx);
     (ctx as any)[make] = (...args: unknown[]) => {
       const node = original(...args);
@@ -959,8 +1055,10 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   // Files decoded so far: a made-up bank is loaded once every file it has is
   let decodes = 0;
   const decode = ctx.decodeAudioData.bind(ctx);
-  ctx.decodeAudioData = ((data: ArrayBuffer) =>
+  const bytesOf = new Map<AudioBuffer, number>();
+  ctx.decodeAudioData = ((data: ArrayBuffer, bytes = data.byteLength) =>
     decode(data).then((b) => {
+      bytesOf.set(b, bytes);
       decodes++;
       return b;
     })) as typeof ctx.decodeAudioData;
@@ -970,12 +1068,21 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     assetDir: d.car === "madeup" || d.car === "local" ? "/bank/" : "/none/",
     limiterRpm: d.limiterRpm,
     physicsLimiterRpm: d.physicsLimiterRpm,
+    // The game's own cars have it in their bank here
+    popTuning: (d.bank?.manifest as { popTuning?: object } | undefined)?.popTuning,
   });
   engine.init();
   // Until every file is decoded: the bank (both views) or the WAV loops
+  let seen = 0;
+  let since = 0;
   const loaded = () => {
     if (d.car === "madeup" || d.car === "local") {
-      return engine.engineVoice === "bank" && engine.lc26 && decodes === d.bank!.files.filter((f) => f.present).length;
+      const wanted = d.bank!.files.filter((f) => f.present).length;
+      if (d.car === "madeup") return engine.engineVoice === "bank" && engine.lc26 && decodes === wanted;
+      // (One of one's own may use a file twice: until no more come. With recorded sweeps its loops are never fetched)
+      const swept = d.bank!.files.some((f) => f.present && f.name.startsWith("sweep_"));
+      if (decodes !== seen) [seen, since] = [decodes, performance.now()];
+      return engine.engineVoice === "bank" && engine.lc26 && (decodes >= wanted || (swept && decodes > 0)) && performance.now() - since > 1000;
     }
     if (d.car === "synth") return engine.engineVoice === "synth" && !engine.isLoadingSamples;
     return engine.engineVoice === "samples";
@@ -988,11 +1095,17 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     const order = new Map(d.bank!.files.map((f) => [f.frames, (d.bank!.manifest.oneshots as { file: string }[]).findIndex((o) => o.file === f.name)]));
     for (const list of engine.lc26.oneshots.values()) list.sort((a: AudioBuffer, b: AudioBuffer) => order.get(a.length)! - order.get(b.length)!);
   }
+  // (One of one's own: by their files' sizes)
+  if (d.car === "local") {
+    const order = new Map((d.bank!.files as (BankFile & { bytes?: number })[]).map((f) => [f.bytes, (d.bank!.manifest.oneshots as { file: string }[]).findIndex((o) => o.file === f.name)]));
+    for (const list of engine.lc26.oneshots.values()) list.sort((a: AudioBuffer, b: AudioBuffer) => order.get(bytesOf.get(a))! - order.get(bytesOf.get(b))!);
+  }
   const frame = (k: number) => {
     const f = d.frames[k];
     engine.setCameraMode(f.interior ? "cockpit" : "chase");
     engine.setPaused(f.paused);
     engine.setMuted(f.muted);
+    engine.setKerbVolume(f.kerbVolume ?? 1);
     engine.update(
       {
         speedKmh: f.speedKmh,
@@ -1001,11 +1114,16 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         brake: f.brake,
         gear: f.gear,
         engineStalled: f.stalled,
-        iceOff: false,
+        iceOff: f.iceOff ?? false,
         turboBoostBar: f.boostBar,
-        mgukPowerKw: 0,
-        liveTuner: { tcCutFraction: f.tcCut },
-        f12026: { tcActive: f.tcActive },
+        mgukPowerKw: f.mguKw ?? 0,
+        mguRpm: f.mguRpm,
+        liveTuner: { tcCutFraction: f.tcCut, brakeBiasPct: f.brakeBiasPct },
+        f12026: { tcActive: f.tcActive, carId: d.open ? "f12026-car" : "vw-scirocco-gtx" },
+        tireSlipRatio: f.combinedSlips,
+        brakeTempsC: f.brakeTempsC,
+        tireDirtyLevel: f.tyreDirt,
+        trackDistanceM: f.along,
         driveshaftRadS: f.shaftRadS,
         driveshaftTorqueNm: f.shaftNm,
         wheelSlipRatios: f.slipRatios,
@@ -1013,7 +1131,7 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         wheelLoadsN: f.loadsN,
         suspensionVelocityMs: f.suspensionMs,
         surface: f.surface,
-        wheelSurfaces: [f.surface, f.surface, f.surface, f.surface],
+        wheelSurfaces: f.wheelSurfaces ?? [f.surface, f.surface, f.surface, f.surface],
       },
       step / sampleRate,
     );
@@ -1028,15 +1146,20 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
   const rendered = await ctx.startRendering();
   const left = rendered.getChannelData(0);
   const right = rendered.getChannelData(1);
-  for (let i = 0; i < length; i++) if (left[i] !== right[i]) throw new Error(`${d.name}: the channels differ at ${i}`);
+  if (!d.stereo) for (let i = 0; i < length; i++) if (left[i] !== right[i]) throw new Error(`${d.name}: the channels differ at ${i}`);
   const out: number[] = [];
   for (let k = 0; k < d.frames.length; k++) for (let i = 0; i < kept; i++) out.push(left[k * step + i]);
+  if (d.stereo) for (let k = 0; k < d.frames.length; k++) for (let i = 0; i < kept; i++) out.push(right[k * step + i]);
   return out;
 }
 
 async function main() {
   const code = await bundle();
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium" });
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium",
+    // Worklets (the recorded sweeps') are for safe pages only
+    args: ["--unsafely-treat-insecure-origin-as-secure=http://lc.test"],
+  });
   const list = drives().filter((d) => !process.env.ONLY || d.name.includes(process.env.ONLY));
   const parts: Float32Array[] = [];
   const record = async (d: Drive, index: number) => {
@@ -1076,7 +1199,7 @@ async function main() {
         const again = Float32Array.from(await once());
         for (let i = 0; i < samples.length; i++) {
           const off = Math.abs(again[i] - samples[i]);
-          const step = Math.floor(i / KEPT);
+          const step = Math.floor(i / KEPT) % d.frames.length;
           if (off > (spread[step] ?? 0)) spread[step] = off;
         }
       }

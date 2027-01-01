@@ -2,6 +2,7 @@
 
 #include "audio/car_sound_files.hpp"
 #include "audio/car_sound_player.hpp"
+#include "content/body_floor.hpp"
 #include "content/car_dash.hpp"
 #include "content/car_dents.hpp"
 #include "content/car_extras.hpp"
@@ -15,20 +16,24 @@
 #include "content/game_content.hpp"
 #include "content/headlamps.hpp"
 #include "content/model.hpp"
+#include "content/scenery.hpp"
 #include "content/stand_in_driver.hpp"
 #include "content/windscreen.hpp"
-#include "render/road_surface.hpp"
+#include "net/shared_road.hpp"
 #include "render/flag_panels_look.hpp"
+#include "render/road_surface.hpp"
 #include "render/start_lamps_look.hpp"
 #include "sim/car_data.hpp"
 #include "sim/mesh_ground.hpp"
 #include "sim/track.hpp"
+#include "sim/trackside_cameras.hpp"
 #include "sim/walls.hpp"
 
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lcd {
@@ -66,7 +71,7 @@ struct LoadedCar {
     CarDents dents;
     Headlamps headlamps;
     /// As CarRig takes it
-    double bodyDrop = 0.0;
+    BodySeat seat;
     /// Its physics; none for a model on its own, which can be shown but not driven
     std::optional<CarData> data;
     /// What its liveries change, the one it wears, and that read from its files
@@ -99,7 +104,7 @@ struct FieldWish {
 /// One of their models
 struct LoadedFieldCar {
     /// None: the player's car
-    std::unique_ptr<LoadedCar> own;
+    std::shared_ptr<const LoadedCar> own;
     /// As drawn from farther away
     CarLevels levels;
     /// The liveries they wear: one at least
@@ -109,6 +114,20 @@ struct LoadedFieldCar {
 /// @throws std::exception as loadCar does, or for an id that isn't listed or that can't be driven
 std::vector<LoadedFieldCar> loadField(const FieldWish& wish, const GameContent& game, const LoadedCar& player);
 
+/// The cars of the other players in a room, as each says what it is
+struct LoadedOnline {
+    std::vector<LoadedFieldCar> field;
+    /// Of each of them: its place in `field` and among that one's liveries
+    std::vector<std::pair<std::size_t, std::size_t>> worn;
+    /// Whether the model is that very car, not only one that stands in for it
+    std::vector<bool> theirs;
+};
+/// @param player the shown car: listed id and vehicle model
+/// @param before models that are there already
+/// @throws std::exception as loadCar does
+LoadedOnline loadOnline(const std::vector<net::SharedRoad::Look>& looks, const GameContent& game,
+                        const LoadedCar& player, const std::vector<std::shared_ptr<const LoadedCar>>& before);
+
 struct LoadedTrack {
     /// Its `track_data.json`
     std::filesystem::path file;
@@ -117,6 +136,8 @@ struct LoadedTrack {
     Track track;
     /// What is drawn of it
     Model scenery;
+    /// What stands beside it in files of its own: forests
+    std::vector<Scenery> beside{};
     /// The rubber on its road, and where cars leave more
     RoadPlan road;
     /// The circuit's own model, which `scenery` is; empty when it is made of the samples
@@ -132,6 +153,8 @@ struct LoadedTrack {
     StartLamps startLamps{};
     /// Where its marshals show flags
     FlagPanels flagPanels{};
+    /// The cameras beside it, moved to where they see its road
+    std::optional<TracksideStations> stations{};
 };
 
 /// The circuit's own model where its data names one (`metadata.mesh.url`, a .glb in its package), made ready as the

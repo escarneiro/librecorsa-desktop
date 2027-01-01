@@ -58,6 +58,11 @@ add_library(lcd_sim STATIC
     day_clock.cpp
     day_clock.hpp
     dice.cpp
+    energy_circuit.cpp
+    energy_circuit.hpp
+    energy_control.cpp
+    energy_control.hpp
+    overtake.hpp
     dice.hpp
     drive_force.cpp
     drive_force.hpp
@@ -71,6 +76,9 @@ add_library(lcd_sim STATIC
     driver_aids.hpp
     driver_hands.cpp
     driver_hands.hpp
+    flap_race.cpp
+    flaps.cpp
+    flaps.hpp
     ffb_shaper.cpp
     ffb_shaper.hpp
     ffb_toolbox.cpp
@@ -90,6 +98,8 @@ add_library(lcd_sim STATIC
     glass_drops.cpp
     glass_drops.hpp
     flying_start.cpp
+    free_camera.cpp
+    free_camera.hpp
     flying_start.hpp
     ground.hpp
     helicopter_camera.cpp
@@ -104,6 +114,7 @@ add_library(lcd_sim STATIC
     lap_delta.cpp
     lap_ghost.cpp
     replay.cpp
+    replay_highlights.cpp
     replay_player.cpp
     replay_view.cpp
     lap_recorder.cpp
@@ -117,6 +128,7 @@ add_library(lcd_sim STATIC
     lap_delta.hpp
     lap_ghost.hpp
     replay.hpp
+    replay_highlights.hpp
     replay_player.hpp
     replay_view.hpp
     flags.cpp
@@ -132,13 +144,29 @@ add_library(lcd_sim STATIC
     corner_learning.cpp
     corner_learning.hpp
     podium.cpp
+    pre_race_show.cpp
+    pre_race_show.hpp
+    show_timeline.cpp
+    show_timeline.hpp
+    circuit_stage.cpp
+    circuit_stage.hpp
     podium.hpp
     show_cameras.cpp
+    sight_lines.cpp
+    sight_lines.hpp
+    trackside_cameras.cpp
+    trackside_cameras.hpp
     show_cameras.hpp
+    online_cars.cpp
+    online_cars.hpp
+    online_contact.cpp
+    online_contact.hpp
     own_line.cpp
     own_line.hpp
     own_pace.cpp
     own_pace.hpp
+    own_race.cpp
+    own_race.hpp
     rev_range.cpp
     rev_range.hpp
     race.cpp
@@ -211,6 +239,7 @@ add_library(lcd_sim STATIC
     vehicle_air.cpp
     vehicle_controls.cpp
     vehicle_drive.cpp
+    vehicle_energy.cpp
     vehicle_gears.cpp
     vehicle_heat.cpp
     vehicle_parts.hpp
@@ -230,6 +259,8 @@ add_library(lcd_sim STATIC
     qualifying.hpp
     race_stops.cpp
     race_stops.hpp
+    room_computers.cpp
+    room_computers.hpp
     tyre_calls.cpp
     tyre_calls.hpp
     pit_plans.hpp

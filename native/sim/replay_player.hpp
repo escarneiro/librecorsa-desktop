@@ -15,6 +15,9 @@ public:
     /// Goes on, or stops. At its end it goes on from the other one
     void toggle();
     void seek(double time);
+    /// On from another time, forwards at its own speed
+    void playFrom(double time);
+    void stop() { playing_ = false; }
     /// How many seconds of it in one, below 0 backwards. It goes on if there is something left that way
     void setSpeed(double speed);
     /// Stops, one recorded moment further, or back

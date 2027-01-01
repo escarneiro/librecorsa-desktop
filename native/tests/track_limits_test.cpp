@@ -143,13 +143,14 @@ TEST_CASE("a stretch takes as long as in the web") {
     CHECK(checked == 300);
 }
 
-TEST_CASE("race control judges the player's driving as the web's does") {
+/// The web's judgement of made-up drives
+static void judge(const char* drives, int count) {
     constexpr double kLength = 1500.0;
     const auto speeds = reference()["speeds"].get<std::vector<double>>();
     int events = 0;
     int readings = 0;
     int number = 0;
-    for (const Json& made : reference()["drives"]) {
+    for (const Json& made : reference()[drives]) {
         CAPTURE(number);
         number++;
         TrackLimits::Compare compare;
@@ -159,8 +160,9 @@ TEST_CASE("race control judges the player's driving as the web's does") {
             };
         TrackLimits limits(kLength, compare);
         if (made["race"].get<bool>())
-            limits.reset(
-                limitsRules("gt3", made["preset"].get<std::string>(), made["limits"].get<std::string>()));
+            limits.reset(limitsRules(
+                "gt3", drives == std::string_view("classic") ? "classic" : made["preset"].get<std::string>(),
+                made["limits"].get<std::string>()));
         else
             limits.reset();
         const double cornerFrom = made["cornerFrom"].get<double>();
@@ -173,6 +175,9 @@ TEST_CASE("race control judges the player's driving as the web's does") {
         std::size_t event = 0;
         std::size_t reading = 0;
         bool alike = true;
+        const Json backs = made.value("backs", Json::array());
+        std::size_t wentBack = 0;
+        int piece = 0;
         for (const Json& p : made["pieces"]) {
             const int steps = p[0].get<int>();
             f.seconds = p[1].get<double>();
@@ -192,6 +197,23 @@ TEST_CASE("race control judges the player's driving as the web's does") {
             f.position = maybe<std::size_t>(p[13]);
             const int wall = p[14].get<int>();
             f.judged = p[15].get<bool>();
+            const int touched = p[16].get<int>();
+            std::vector<LimitsRival> rivals;
+            f.rivals.reset();
+            if (!p[17].is_null()) {
+                for (const Json& other : p[17]) {
+                    const int wrong = other[1].get<int>();
+                    const std::size_t place = rivals.size() + 1;
+                    rivals.push_back({.car = other[0].get<std::size_t>(),
+                                      .position = place >= *f.position ? place + 1 : place,
+                                      .inPits = (wrong & 1) != 0,
+                                      .out = (wrong & 6) != 0,
+                                      .offTrack = (wrong & 8) != 0,
+                                      .hazard = (wrong & 16) != 0,
+                                      .speed = maybe<double>(other[2])});
+                }
+                f.rivals = rivals;
+            }
             for (int i = 0; i < steps && alike; i++, step++) {
                 const double moved = f.speed * f.seconds;
                 f.s += moved;
@@ -207,6 +229,7 @@ TEST_CASE("race control judges the player's driving as the web's does") {
                 if (f.behindBest)
                     *f.behindBest += slower * f.seconds;
                 f.lastCorner = f.s >= cornerFrom;
+                f.touched = i == touched;
                 const auto verdict = limits.watch(f);
                 const Json& wanted = made["events"];
                 const bool due = event < wanted.size() && wanted[event][0].get<int>() == step;
@@ -243,13 +266,34 @@ TEST_CASE("race control judges the player's driving as the web's does") {
                     CHECK(now.call->detail == it[7][2].get<std::string>());
                 }
             }
+            if (wentBack < backs.size() && backs[wentBack][0].get<int>() == piece) {
+                const Json& to = backs[wentBack++];
+                f.lap -= to[2].get<bool>() ? 1 : 0;
+                f.s = to[4].get<double>();
+                limits.goBack({.seconds = to[1].get<double>(),
+                               .overLine = to[2].get<bool>(),
+                               .lastCorner = to[3].get<bool>()});
+            }
+            piece++;
         }
         CHECK(event == made["events"].size());
         CHECK(reading == made["readings"].size());
     }
-    CHECK(number == 260);
+    CHECK(number == count);
     CHECK(events > 1000);
     CHECK(readings > 3000);
+}
+
+TEST_CASE("race control judges a room's race by its older rules as the web's does") {
+    judge("classic", 200);
+}
+
+TEST_CASE("race control judges the player's driving as the web's does") {
+    judge("drives", 260);
+}
+
+TEST_CASE("race control judges a car put back to an earlier moment as the web's does") {
+    judge("back", 200);
 }
 
 TEST_CASE("a race's rules go by the car, unless the player picks them") {
@@ -260,6 +304,8 @@ TEST_CASE("a race's rules go by the car, unless the player picks them") {
     CHECK(limitsRules("gt3", "open_wheel", "auto") == LimitsRules{Scoring::Strikes, 4});
     CHECK(limitsRules("f1", "endurance_sprint", "auto") == LimitsRules{Scoring::Points, 5});
     CHECK(limitsRules("f1", "auto", "off").scoring == Scoring::Off);
+    CHECK(limitsRules("f1", "classic", "off").scoring == Scoring::Off);
+    CHECK(limitsRules("f1", "classic", "auto") == LimitsRules{Scoring::Classic, 3});
 }
 
 TEST_CASE("outside a race a lap is gone once the car is off, and the rest of it is one mistake") {
@@ -297,4 +343,91 @@ TEST_CASE("in a race a slow way back costs nothing, and a short cut a penalty") 
     REQUIRE(car.verdicts.size() == 2);
     CHECK(car.verdicts.back().kind == Kind::Penalty);
     CHECK(car.limits.penalty() == 5.0);
+}
+
+TEST_CASE("in a race a place counts only if it was taken from a car that races") {
+    // It goes off behind car 4 and comes back before it
+    LimitsRival other{.car = 4, .position = 1, .speed = 40.0};
+    Driven car;
+    car.limits.reset(LimitsRules{});
+    car.f.position = 2;
+    car.f.rivals = {&other, 1};
+    car.f.throttle = 0.2;
+    car.go(3.0, false);
+    const auto passes = [&](double off) {
+        car.go(off, true);
+        other.position = 2;
+        car.f.position = 1;
+        car.go(2.0, false);
+        return car.limits.reading().pending && car.limits.reading().pending->stage == Stage::GiveBack;
+    };
+    SUBCASE("it does") {
+        CHECK(passes(1.0));
+        SUBCASE("until that one is before it again") {
+            other.position = 1;
+            car.f.position = 2;
+        }
+        SUBCASE("until that one is out of the race") {
+            other.out = true;
+        }
+        car.go(1.0, false);
+        CHECK_FALSE(car.limits.undecided());
+        CHECK(car.limits.penalty() == 0.0);
+    }
+    SUBCASE("not one in the pits") {
+        other.inPits = true;
+        CHECK_FALSE(passes(1.0));
+    }
+    SUBCASE("not one that is out") {
+        other.out = true;
+        CHECK_FALSE(passes(1.0));
+    }
+    SUBCASE("not one that is off too") {
+        other.offTrack = true;
+        CHECK_FALSE(passes(1.0));
+    }
+    SUBCASE("not one that stands across the road") {
+        other.hazard = true;
+        CHECK_FALSE(passes(1.0));
+    }
+    SUBCASE("not one that crawls") {
+        other.speed = 7.9;
+        CHECK_FALSE(passes(1.0));
+    }
+    SUBCASE("nor if another car pushed it off") {
+        car.f.touched = true;
+        car.go(0.01, false);
+        car.f.touched = false;
+        SUBCASE("just before") {
+            car.go(1.8, false);
+            CHECK_FALSE(passes(1.0));
+        }
+        SUBCASE("but not long before") {
+            car.go(2.2, false);
+            CHECK(passes(1.0));
+        }
+    }
+}
+
+TEST_CASE("in a race whoever rides along a wall pays every three seconds") {
+    Driven car;
+    car.limits.reset(LimitsRules{});
+    car.go(1.0, false);
+    const auto rides = [&](double seconds) {
+        const std::size_t before = car.verdicts.size();
+        for (double t = 0.0; t < seconds; t += 0.1) {
+            car.f.wall += 0.01;
+            car.go(0.1, false);
+        }
+        return car.verdicts.size() - before;
+    };
+    CHECK(rides(2.5) == 1);
+    CHECK(rides(1.0) == 1);
+    CHECK(rides(6.0) == 2);
+    car.go(4.0, false);
+    // Free where nobody judges it, and a new touch for whoever is still there afterwards
+    car.f.judged = false;
+    CHECK(rides(4.0) == 0);
+    car.f.judged = true;
+    CHECK(rides(5.0) == 2);
 }

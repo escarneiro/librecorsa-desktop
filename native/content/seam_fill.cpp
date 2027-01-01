@@ -152,8 +152,8 @@ bool liesFlat(const MeshPart& part, const std::vector<float>& w) {
     return all > 0 && flat >= kFlatShare * all;
 }
 
-/// The strips drawn as one surface: its normals and picture places carried on from its triangle to the strip's
-/// corners, positions in its `Track_Model`'s space
+/// The strips drawn as one surface: its normals, picture places and colours carried on from its triangle to
+/// the strip's corners, positions in its `Track_Model`'s space
 class StripBuilder {
 public:
     StripBuilder(const ThreeTree& tree, const Surface& host, std::size_t model, const std::vector<float>& world)
@@ -193,6 +193,13 @@ public:
                 };
                 uvs_.push_back(static_cast<float>(uv(c0) * w[0] + uv(c1) * w[1] + uv(c2) * w[2]));
             }
+            if (!part.colours.empty()) {
+                VertexColour& colour = colours_.emplace_back();
+                for (std::size_t c = 0; c < colour.size(); c++)
+                    colour[c] = storedShare((part.colours[c0][c] * w[0] + part.colours[c1][c] * w[1] +
+                                             part.colours[c2][c] * w[2]) /
+                                            65535.0);
+            }
         }
         return first;
     }
@@ -229,6 +236,7 @@ public:
             v.normal = {normals_[i * 3], normals_[i * 3 + 1], normals_[i * 3 + 2]};
             v.uv = host.uvType != 0 ? std::array<float, 2>{uvs_[i * 2], uvs_[i * 2 + 1]} : std::array<float, 2>{};
         }
+        part.colours = colours_;
         part.indices = indices_;
         part.material = host.material;
         part.geometry = "seamFill:" + std::to_string(model.meshes.size());
@@ -277,6 +285,8 @@ private:
     std::vector<double> positions_;
     std::vector<float> normals_;
     std::vector<float> uvs_;
+    /// None if the surface has none
+    std::vector<VertexColour> colours_;
     std::vector<std::uint32_t> indices_;
     std::unordered_map<std::size_t, std::uint32_t> rows_;
 };

@@ -1,7 +1,7 @@
 #pragma once
 
-// The sound nodes the car's sound is made of, as Chromium plays them: a biquad filter, a sine oscillator, a buffer
-// played in a loop, and the dynamics compressor
+// The sound nodes the car's sound is made of, as Chromium plays them: a biquad filter, an oscillator, a
+// buffer played in a loop, a stereo panner, and the dynamics compressor
 
 #include "audio/sound_buffer.hpp"
 #include "audio/sound_graph.hpp"
@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace lcd {
@@ -25,6 +26,11 @@ public:
     Param q;
     /// dB, for the shelves and the peak
     Param gain;
+
+    /// Between quanta. Another one starts afresh
+    void setType(Type type);
+    /// As a new one: nothing of what it heard rings on
+    void renew();
 
 private:
     struct Coefficients {
@@ -83,20 +89,30 @@ protected:
     double stopTime_ = -1.0;
 };
 
-struct SineTable;
+struct WaveTables;
 
-/// OscillatorNode with a sine wave, read from Chromium's wave table (the other shapes come with milestone 10)
+/// createPeriodicWave: a shape of one's own by its partials from the first on (how much of each cosine, and
+/// of each sine), made as loud as a sine. As many of the one as of the other
+std::shared_ptr<const WaveTables> wavesOf(SoundGraph& graph, std::span<const float> cosines,
+                                          std::span<const float> sines);
+
+/// OscillatorNode, read from Chromium's wave tables
 class OscillatorNode : public ScheduledSource {
 public:
-    explicit OscillatorNode(SoundGraph& graph, float frequency = 440.0f);
+    enum class Shape { Sine, Triangle };
+    explicit OscillatorNode(SoundGraph& graph, float frequency = 440.0f, Shape shape = Shape::Sine);
+    OscillatorNode(SoundGraph& graph, float frequency, std::shared_ptr<const WaveTables> waves);
     /// Hz
     Param frequency;
+
+    /// Ready to be started again, as a new one of the same shape: at 440 Hz
+    void renew();
 
 private:
     void process() override;
     bool silenceCarriesOn() const override { return !playing() || finished(); }
 
-    std::shared_ptr<const SineTable> table_;
+    std::shared_ptr<const WaveTables> table_;
     std::array<float, kQuantum> increments_{};
     double readIndex_ = 0.0;
 };
@@ -113,8 +129,8 @@ public:
 
     /// `start(when, offset)`: from `offset` seconds into the buffer
     void startAt(double time, double offset = 0.0);
-    /// Ready to be started again with another buffer of as many channels, as the new source the web version
-    /// would make (a new one's playbackRate is 1 and its loop off)
+    /// Ready to be started again with another buffer, as the new source the web version would make (a new
+    /// one's playbackRate is 1 and its loop off)
     void renew(std::shared_ptr<const SoundBuffer> buffer);
 
 private:
@@ -123,6 +139,18 @@ private:
 
     std::shared_ptr<const SoundBuffer> buffer_;
     double readIndex_ = 0.0;
+};
+
+/// StereoPannerNode: from the left (-1) to the right (1), equally loud all the way
+class StereoPannerNode : public SoundNode {
+public:
+    explicit StereoPannerNode(SoundGraph& graph, float pan = 0.0f);
+    Param pan;
+
+private:
+    void process() override;
+    void processParamsOnly() override;
+    std::array<float, kQuantum> values_{};
 };
 
 /// DynamicsCompressorNode, Chromium's compressor (audio/compressor.cpp). Its settings are fixed while it plays.

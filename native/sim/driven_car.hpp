@@ -6,10 +6,12 @@
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/live_guide.hpp"
+#include "sim/overtake.hpp"
 #include "sim/own_pace.hpp"
 #include "sim/pit_lane.hpp"
 #include "sim/race_fuel.hpp"
 #include "sim/race_start.hpp"
+#include "sim/racecraft.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
@@ -19,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace lcd {
 
@@ -46,6 +49,12 @@ struct PlayerInput {
     bool neutral = false;
     /// First gear (1) or reverse (-1); 0 for none
     int select = 0;
+    /// Opens the wings' flaps, or shuts them: pressed in this frame
+    bool flaps = false;
+    /// The motor gives all it has, while held
+    bool push = false;
+    /// The overtake mode of 2026, in a race: on, or off again. Pressed in this frame
+    bool overtake = false;
 };
 
 /// Where the car is on the circuit, and how it moves there
@@ -125,8 +134,24 @@ public:
     void carryInPits(GroundPoint where, double heading, double speed, double laneM, double offset);
     /// Back on the road there, and driving
     void leavePits(GroundPoint where, double heading, double speed);
+    /// Forwards (m/s), or how fast it is carried through the pits
+    double pace() const { return carried_.value_or(place_.forwards); }
     /// At a standstill at the back of the grid, on the tyres it has. Spoils the lap
     void toBackOfGrid();
+    /// As it was at an earlier moment, on the tyres and with the fuel it has now
+    struct Before {
+        GroundPoint where;
+        double heading = 0.0;
+        /// Along the lap (m), if it is known
+        std::optional<double> s{};
+        double speed = 0.0;
+        bool inPits = false;
+        // Of the lap, if they are known
+        std::optional<int> lap{};
+        std::optional<bool> outLap{};
+    };
+    /// Drives on from there. Spoils the lap
+    void goBackTo(const Before& then);
     /// The circuit's, if it has one
     const PitLane* pitLane() const { return pitLane_ ? &*pitLane_ : nullptr; }
 
@@ -227,6 +252,43 @@ public:
     const std::optional<WallImpact>& lastImpact() const { return lastImpact_; }
     /// Seconds that it has touched barriers while moving, since it was put down
     double wallContact() const { return wallContact_; }
+    /// The driver's choice, on a car with `FormulaEnergy`
+    void setEnergyMode(EnergyMode mode) { energyMode_ = vehicle_.setup.energyMode = mode; }
+    EnergyMode energyMode() const { return energyMode_; }
+    /// The motor gives all it has for some seconds, and then not for some others (the web's
+    /// `activateBoostOverride`)
+    /// @return whether it does
+    bool startBoost();
+    double boostLeft() const { return boost_; }
+    /// It does now
+    bool pushes() const { return pushes_; }
+    const OvertakeMode& overtakeMode() const { return overtake_; }
+    /// It is on by the driver's choice; or by itself (`automaticOvertake`)
+    bool overtakes() const { return overtakes_; }
+    bool overtakesByItself() const { return overtakesByItself_; }
+    /// Of a 2026 car: the driver, or the autopilot, asks for all that the battery gives
+    bool boosts() const { return vehicle_.energy.boosts; }
+    /// Race control calls the road slippery: 2026's flaps and overtake mode stay as they are then
+    bool lowGrip() const { return vehicle_.flapRules.lowGrip; }
+    /// What a car with flaps was told last
+    struct FlapWord {
+        enum class Kind {
+            /// It passed a zone's detection point: whether its flaps may open there
+            Zone,
+            /// 2026: a stretch where they may open is ahead
+            Straight,
+            /// 2026, in a race: whether it has earned the overtake mode
+            Overtake
+        };
+        Kind kind = Kind::Zone;
+        std::string zone{};
+        bool earned = false;
+        /// Another one each time
+        std::uint64_t count = 0;
+
+        bool operator==(const FlapWord&) const = default;
+    };
+    const std::optional<FlapWord>& flapWord() const { return flapWord_; }
     /// This lap doesn't count
     void spoilLap() { timer_.spoil(); }
 
@@ -257,6 +319,16 @@ public:
     /// Held on the grid under the lights with its engine running, until its driver lets the clutch out
     /// (`GridHold`). The autopilot waits
     bool heldOnGrid = false;
+
+    /// What race control says of its flaps and its overtake mode
+    RaceAids raceAids;
+    /// Flat out on a straight that is made for it, the overtake mode of 2026 comes on by itself, with less of
+    /// its power
+    bool automaticOvertake = true;
+    /// A session of laps against time, for the energy rules of 2026
+    bool againstTime = false;
+    /// What the autopilot does with the battery in a race. None: as the driver has it
+    std::optional<BatteryUse> batteryUse;
 
     /// Race control judges the car once it is back on the track (`TrackLimits`): being off costs no lap by
     /// itself
@@ -289,6 +361,7 @@ private:
     void burnFuel(double throttle);
     /// kg/s at full throttle, now
     double fuelFlow() const;
+    void burn(double mass);
     bool burns() const { return burnsFuel || raceFuel_.has_value(); }
     std::size_t engineMap() const;
     /// The garage's load, for a start
@@ -296,6 +369,12 @@ private:
     bool recoverIfLost();
     bool turnsGently() const;
     void recoverIfStuck(double seconds);
+    /// The mode that the motor works in
+    /// Tells the driver of the flaps and the overtake mode, if the car passed a place for it
+    void tellOfFlaps(double from, double to);
+    void choosePower(const PlayerInput& input, double seconds);
+    /// Under the rules of 2026
+    void chooseEnergy(const PlayerInput& input, double charge);
     void putBack(GroundPoint where, double heading, double s, double speed, bool inPits);
     void findPlace();
     /// The car against the pit lane, once `place_` is known
@@ -327,7 +406,8 @@ private:
     /// Just put down in the pit lane
     bool placedInPits_ = false;
     /// Moved down the pit lane by `carryInPits`
-    bool carried_ = false;
+    /// How fast through the pits (m/s)
+    std::optional<double> carried_;
     bool outside_ = false;
     /// It has been in the pit lane, and not back on the track yet: on the pit road it is on its way out
     bool pitVisit_ = false;
@@ -339,6 +419,27 @@ private:
     int judgedLap_ = 0;
     /// Where the car was, for finding it sooner
     std::optional<double> near_;
+    /// The same for the vehicle, which looks in every step
+    std::optional<double> nearInStep_;
+    // Seconds: of the boost, and until the next may begin
+    double boost_ = 0.0;
+    double boostRests_ = 0.0;
+    bool pushes_ = false;
+    EnergyMode energyMode_ = EnergyMode::Race;
+    OvertakeMode overtake_;
+    /// `OvertakeMode::laps` when the driver last chose
+    int overtakeLap_ = 0;
+    bool overtakes_ = false;
+    bool overtakesByItself_ = false;
+    std::optional<FlapWord> flapWord_;
+    std::uint64_t flapWords_ = 0;
+    /// Shares of the lap where a 2026 car is told of each straight
+    std::vector<double> straightsTold_;
+    /// The autopilot's boost
+    bool spends_ = false;
+    bool lowGrip_ = false;
+    /// The run-up to a lap against time began here (m)
+    std::optional<double> runUpFrom_;
     /// The car as its data has it, without the garage's changes
     const CarData base_;
     ChassisSetup chassis_;
@@ -347,6 +448,8 @@ private:
     /// psi, at the tyres' own temperature for cold pressures: front left, front right, rear left, rear right
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
+    /// `CarData::fuelFlowForSpeed`
+    std::optional<Curve> fuelForSpeed_;
     /// In a race that burns fuel
     std::optional<FuelLoad> raceFuel_;
     std::optional<Weather> weather_;
@@ -375,6 +478,7 @@ private:
         bool down = false;
         bool neutral = false;
         int select = 0;
+        bool flaps = false;
     };
     Shifts shifts_;
 };

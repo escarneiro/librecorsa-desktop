@@ -9,6 +9,16 @@ else()
     target_compile_options(v8_math PRIVATE -w -ffp-contract=off)
 endif()
 
+# CORE-MATH's correctly rounded functions, which physics V4 uses (core/exact_math). Rounded correctly, each has one
+# answer per input, the same as upstream's Rust gets from its own library. C, with GCC's and Clang's extensions
+add_library(core_math STATIC
+    core-math/binary64/acos/acos.c core-math/binary64/asin/asin.c core-math/binary64/atan/atan.c
+    core-math/binary64/atan2/atan2.c core-math/binary64/cos/cos.c core-math/binary64/exp/exp.c
+    core-math/binary64/hypot/hypot.c core-math/binary64/log/log.c core-math/binary64/log10/log10.c
+    core-math/binary64/pow/pow.c core-math/binary64/sin/sin.c core-math/binary64/tan/tan.c)
+target_compile_options(core_math PRIVATE -w -O2)
+set_target_properties(core_math PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 # Basis Universal's transcoder, for KTX2 pictures: to the desktops' BC formats and plain RGBA only (what the web
 # version gives a desktop), so the tables of the other formats aren't here
 find_package(PkgConfig REQUIRED)

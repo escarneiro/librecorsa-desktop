@@ -4,15 +4,18 @@ import LibreCorsa.Native
 import ".."
 import "../garage" as Garage
 import "../ui" as Ui
+import "power.js" as Power
 
 // Tables, as an engineer has them (the web's PitWallHud.tsx and PitWallPages.tsx). Top left the lap's timing with its
 // sectors, the cars before and behind, the track limits; top centre the delta to the best lap and the call of a car beside;
 // top right the weather; bottom left the cars near on the road over the gear, the speed, the pedals and the wheel; bottom
-// right a box of five pages over the fuel and the electronics. No battery, no moving wing and no differential to set from
-// the seat: no car here has them.
+// right a box of five pages over the fuel and the electronics. No differential to set from the seat: no car here has
+// one.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject tables: model.tables
     readonly property bool lights: racing && race.phase === "lights"
     readonly property bool underWay: racing && race.phase === "racing"
@@ -535,6 +538,7 @@ HudLayout {
                 Tight { text: hud.model.revs; size: 13; color: hud.fog }
                 Word { y: 3; text: "rpm" }
             }
+            FlapTag { visible: hud.model.flaps.label !== undefined; x: 286 - width; y: 72; flaps: hud.model.flaps; withIcon: true; pad: 4; idleEdge: Ui.Theme.line }
             Row {
                 x: 300
                 y: 24
@@ -633,6 +637,7 @@ HudLayout {
             property string value
             property string unit
             property bool working: false
+            property color ink: hud.chalk
             spacing: 6
             Word { visible: stat.word !== ""; anchors.bottom: statValue.bottom; anchors.bottomMargin: 2; text: stat.word }
             Rectangle {
@@ -640,7 +645,7 @@ HudLayout {
                 width: statText.implicitWidth + (stat.working ? 8 : 0)
                 height: 16
                 color: stat.working ? Ui.Theme.caution : "transparent"
-                Tight { id: statText; anchors.centerIn: parent; text: stat.value; size: 15; weight: 700; color: stat.working ? hud.voidInk : hud.chalk }
+                Tight { id: statText; anchors.centerIn: parent; text: stat.value; size: 15; weight: 700; color: stat.working ? hud.voidInk : stat.ink }
             }
             Word { visible: stat.unit !== ""; anchors.bottom: statValue.bottom; anchors.bottomMargin: 2; text: stat.unit }
         }
@@ -664,19 +669,58 @@ HudLayout {
                     color: margin >= 0 ? Ui.Theme.gain : Ui.Theme.loss
                 }
             }
-            Stat { x: 426 - width; anchors.verticalCenter: parent.verticalCenter; word: "Per lap"; value: hud.places(parent.now.perLap, 2); unit: "kg" }
+            Row {
+                readonly property bool pushes: Power.pushes(hud.power)
+                objectName: "pitWallBattery"
+                visible: hud.powered
+                x: 426 - width
+                height: 32
+                spacing: 6
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: ersWord.implicitWidth + (parent.pushes ? 8 : 0)
+                    height: 16
+                    color: parent.pushes ? Ui.Theme.info : "transparent"
+                    Word { id: ersWord; anchors.centerIn: parent; text: Power.overtakes(hud.power) ? "Overtake" : hud.power.boosts ? "Boost" : "ERS"; color: parent.parent.pushes ? hud.voidInk : Ui.Theme.info }
+                }
+                Tight { anchors.verticalCenter: parent.verticalCenter; text: Math.round(hud.power.charge ?? 0) + "%"; size: 15; weight: 700 }
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 70
+                    height: 6
+                    color: hud.titanium
+                    Rectangle { width: 0.7 * (hud.power.charge ?? 0); height: 6; color: Ui.Theme.info }
+                }
+            }
+            Stat { visible: !hud.powered; x: 426 - width; anchors.verticalCenter: parent.verticalCenter; word: "Per lap"; value: hud.places(parent.now.perLap, 2); unit: "kg" }
             Rectangle { x: -12; y: 31; width: 450; height: 1; color: hud.hairline }
         }
         Repeater {
-            model: ["TC", "ABS", "Bias", "Map"]
+            id: electronics
+
+            // As wide as they are, the room between them shared out
+            readonly property real gap: {
+                let room = 426;
+                for (let i = 0; i < count; i++)
+                    room -= itemAt(i)?.width ?? 0;
+                return room / (count - 1);
+            }
+
+            model: hud.power.mode ? ["TC", "ABS", "Bias", "Map", "ERS mode"] : ["TC", "ABS", "Bias", "Map"]
             Stat {
                 required property string modelData
                 required property int index
                 readonly property var now: hud.model.electronics[index] ?? ({})
-                x: 13 + (426 - width) * index / 3
+                x: {
+                    let at = 13 + electronics.gap * index;
+                    for (let i = 0; i < index; i++)
+                        at += electronics.itemAt(i)?.width ?? 0;
+                    return at;
+                }
                 y: 277
                 word: modelData
-                value: now.value ?? ""
+                value: index === 4 ? hud.power.mode ?? "" : now.value ?? ""
+                ink: index === 4 ? Ui.Theme.info : hud.chalk
                 working: now.working ?? false
             }
         }
@@ -691,6 +735,9 @@ HudLayout {
         property color ink: hud.chalk
         property bool bright: false
         property string tag
+        /// A word before the value
+        property string mark
+        property color markInk: hud.slate
         width: 450
         height: 29
         Word { x: 12; anchors.verticalCenter: parent.verticalCenter; text: fact.word; color: fact.bright ? hud.chalk : hud.slate }
@@ -699,6 +746,7 @@ HudLayout {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             Plaque { visible: fact.tag !== ""; anchors.verticalCenter: parent.verticalCenter; text: fact.tag; color: Ui.Theme.caution }
+            Word { visible: fact.mark !== ""; y: 3; text: fact.mark; color: fact.markInk }
             Tight { text: fact.value; size: 14; color: fact.ink }
             Word { visible: fact.unit !== ""; y: 3; text: fact.unit }
         }
@@ -714,7 +762,7 @@ HudLayout {
             Fact { word: "Fuel on board"; value: hud.places(fuelRows.now.fuel, 1); unit: "kg" }
             Fact { word: "Used per lap"; value: hud.places(fuelRows.now.perLap, 2); unit: "kg" }
             Fact { word: "Laps of fuel"; value: hud.places(fuelRows.now.laps, 1); unit: "laps" }
-            Fact { word: "Used this run"; value: hud.places(fuelRows.now.used, 1); unit: "kg" }
+            Fact { visible: !(fuelRows.toFlag && hud.powered); word: "Used this run"; value: hud.places(fuelRows.now.used, 1); unit: "kg" }
             Fact { visible: fuelRows.toFlag; word: "Race laps to go"; value: hud.places(fuelRows.now.toGo, 1); unit: "laps" }
             Fact {
                 readonly property var margin: fuelRows.now.marginLaps
@@ -723,6 +771,16 @@ HudLayout {
                 value: margin === undefined ? "--" : hud.signed(margin, 1)
                 unit: "laps"
                 ink: margin === undefined ? hud.chalk : margin >= 0 ? Ui.Theme.gain : Ui.Theme.loss
+            }
+            Fact { visible: hud.powered; word: "Battery"; value: Math.round(hud.power.charge ?? 0); unit: "%" }
+            Fact {
+                readonly property real kw: hud.power.kw ?? 0
+                visible: hud.powered
+                word: "MGU-K"
+                value: hud.signed(kw, 0)
+                unit: "kW"
+                mark: kw > 6 ? "Deploy" : kw < -6 ? "Harvest" : "Idle"
+                markInk: kw > 6 ? Ui.Theme.info : kw < -6 ? Ui.Theme.gain : hud.slate
             }
         }
     }
@@ -889,6 +947,7 @@ HudLayout {
             Column {
                 Fact { width: 224; word: "TC"; value: carSheet.now.tc ?? ""; bright: carSheet.tc; tag: carSheet.tc ? "Active" : "" }
                 Fact { width: 224; word: "TC cut"; value: carSheet.now.tcCut ?? "" }
+                Fact { width: 224; visible: value !== ""; word: "TC slip angle"; value: carSheet.now.tcSlip ?? "" }
                 Fact { width: 224; word: "ABS"; value: carSheet.now.abs ?? ""; bright: carSheet.abs; tag: carSheet.abs ? "Active" : "" }
                 Fact { width: 224; word: "Brake bias"; value: carSheet.now.bias ?? ""; unit: "% front" }
                 Fact { width: 224; word: "Migration"; value: carSheet.now.migration ?? ""; unit: "%" }
@@ -897,6 +956,10 @@ HudLayout {
             Upright { x: 224 }
             Column {
                 x: 225
+                Fact { visible: (hud.power.mode ?? "") !== ""; width: 225; word: "ERS mode"; value: (hud.power.mode ?? "").toUpperCase(); ink: Ui.Theme.info }
+                Fact { visible: hud.power.most !== undefined; width: 225; word: "Motor"; value: hud.power.most ?? ""; unit: "kW" }
+                Fact { visible: hud.power.regen !== undefined; width: 225; word: "Regen"; value: hud.power.regen ?? ""; unit: "kW" }
+                Fact { visible: hud.model.flaps.label !== undefined; width: 225; word: "Aero"; value: hud.model.flaps.label ?? ""; ink: hud.model.flaps.open ? Ui.Theme.info : hud.chalk }
                 Fact { width: 225; word: "Downforce"; value: carSheet.now.downforce ?? ""; unit: "kgf" }
                 Fact { width: 225; word: "Aero balance"; value: carSheet.now.balance ?? ""; unit: "% front" }
                 Fact { width: 225; word: "Top speed"; value: carSheet.now.top ?? ""; unit: carSheet.now.topUnit ?? "" }

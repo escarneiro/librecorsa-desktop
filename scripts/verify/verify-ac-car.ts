@@ -21,8 +21,8 @@ import { lutPeakPowerW, turboSteadyBoost } from '../../src/lib/sim/f12026-car/F1
 import type { VehicleModelId } from '../../src/types/f1';
 import { findKn5, kn5IsPlain, kunosContent, kunosSound, parseLooseJson, parseUiCar, readLicence } from '../cars/ac-car-info';
 import { creditLicence, isShareable, licenceTextFiles, PERSONAL_USE_NOTE } from '../mods/lib/licences';
-import { acPhysicsPatch, chooseBaseModel, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
-import { lutAt, modDir } from '../lib/mod-data';
+import { acBodyStance, acPhysicsPatch, acShiftSound, chooseBaseModel, chooseCarClass, driveCheck, valueAt, type AcCarFacts } from '../cars/ac-physics-patch';
+import { lutAt, modDir, ModData } from '../lib/mod-data';
 import importer from '../mods/importers/ac-car';
 
 let failed = 0;
@@ -278,14 +278,26 @@ def clip(path, tracks):
 
 node = lambda name, parent, mesh=None: {'name': name, 'kind': 2 if mesh else 1, 'parent': parent, 'local': np.eye(4), 'world': np.eye(4), 'mesh': mesh}
 nodes = [node('COCKPIT', None), node('GAUGE', 0, {}), node('LEVER', 0), node('KNOB', 2, {}), node('ELSEWHERE', None), node('DOOR', 4, {}),
-         node('WHEEL_LF', None), node('RIM', 6), node('SPOKES', 7, {})]
+         node('WHEEL_LF', 9), node('RIM', 6), node('SPOKES', 7, {}), node('CAR', None), node('SHELL', 9, {})]
 with tempfile.TemporaryDirectory() as d:
-    clip(d + '/a', {'COCKPIT': [(0, 0, 0)] * 3, 'LEVER': [(0, 0, 0), (0, 1, 0), (0, 0, 0)], 'ELSEWHERE': [(0, 2, 0)] * 3,
+    clip(d + '/a', {'COCKPIT': [(0, 0, 0)] * 3, 'LEVER': [(0, 0, 0), (0, 1, 0), (0, 0, 0)], 'ELSEWHERE': [(0, 2, 0)] * 3, 'CAR': [(0, 0.02, 0)] * 3,
                      'WHEEL_LF': [(0.1, 0, 0)] * 3, 'RIM': [(0, 0, 0), (0, 0.1, 0), (0, 0, 0)]})
     clip(d + '/b', {'LEVER': [(0, 0, 0)] * 2, 'ELSEWHERE': [(0, 3, 0)] * 2})
     clip(d + '/c', {'COCKPIT': [(0, 0, 0)] * 3})
     plan = x.plan_ksanim_clips({'a': d + '/a', 'b': d + '/b', 'c': d + '/c'}, nodes)
-print(json.dumps({'needles': {n['node']: n.get('curve', n.get('placed')) for n in p.read_needles(data)}, 'odometers': fx['odometers'],
+# A txMaps alpha: chrome's, unless the car's settings call it coverage (0 or 1) or its file no metal; a graded one stays chrome's
+import io
+from PIL import Image
+def png(alpha):
+    im = Image.new('RGBA', (64, 64), (255, 255, 255, 255)); im.putalpha(Image.fromarray(alpha.astype(np.uint8))); f = io.BytesIO(); im.save(f, 'PNG'); return f.getvalue()
+half = np.zeros((64, 64)); half[:, 32:] = 255
+src = {'half.dds': png(half), 'graded.dds': png(np.tile(np.arange(64) * 4, (64, 1)))}
+def metal(preset):
+    ms = [{'shader': 'ksPerPixelMultiMap', 'maps': {'txMaps': t}} for t in src]
+    p.mark_maps_alpha_coverage(ms, preset)
+    return ''.join('n' if p.metal_mask(m, src) is None else 'y' for m in ms)
+chrome = [metal({}), metal({'maps_alpha_coverage': True}), metal({'maps_alpha_no_metal': ('Graded.dds',)})]
+print(json.dumps({'chrome': chrome, 'needles': {n['node']: n.get('curve', n.get('placed')) for n in p.read_needles(data)}, 'odometers': fx['odometers'],
                   'moved': sorted(nodes[i]['name'] for i in plan['animatedNodes']), 'meshes': sorted(nodes[i]['name'] for i in plan['animatedMeshes']),
                   'tracks': {c: sorted(t) for c, t in plan['clips'].items()}}))
 `;
@@ -297,9 +309,10 @@ print(json.dumps({'needles': {n['node']: n.get('curve', n.get('placed')) for n i
       JSON.stringify(dg?.needles) === '{"ARROW_RPM":[[1000,10],[12000,340]],"ARROW_KMH":[[0,0],[100,80],[200,120]],"ARROW_T":[[1,0],[2.5,90]],"ARROW_CLOCK":45}',
       why,
     );
+    check('a txMaps alpha marks chrome, but for one the car calls coverage (0 or 1) or names', JSON.stringify(dg?.chrome) === '["yy","ny","yn"]', why);
     check("an odometer's window as shares of its dial's picture; none without a picture", JSON.stringify(dg?.odometers) === '[{"node":"DIAL","window":[0.1,0.1,0.2,0.05]}]', why);
     check(
-      'a clip takes what it moves or puts elsewhere, and not a cockpit it only lists, nor a wheel, which the physics places',
+      'a clip takes what it moves or puts elsewhere, and not a cockpit it only lists, nor a wheel, which the physics places, nor the whole car',
       JSON.stringify(dg?.moved) === '["ELSEWHERE","LEVER"]' && JSON.stringify(dg?.meshes) === '["DOOR","KNOB"]' && JSON.stringify(dg?.tracks) === '{"a":["ELSEWHERE","LEVER"],"b":["ELSEWHERE","LEVER"]}',
       why,
     );
@@ -387,13 +400,20 @@ os.makedirs(os.path.join(other, 'data'))
 open(os.path.join(other, 'data', 'car.ini'), 'w').write('[BASIC]\n')
 open(os.path.join(other, 'data.acd'), 'wb').write(open(os.path.join(car, 'data.acd'), 'rb').read())
 out['data'] = [sorted(packed), packed.get('driver3d.ini'), sorted(p.read_car_data(car)), sorted(p.read_car_data(other))]
+out['former'] = []
+for i, f in enumerate(['Some_Car.kn5', 'some_car_lod_B.kn5', 'sfx/some_car.bank', 'sfx/GUIDs.txt', 'sfx/another.bank']):
+    there = os.path.join(os.path.dirname(car), str(i))
+    os.makedirs(os.path.join(there, 'sfx'))
+    open(os.path.join(there, 'data.acd'), 'wb').write(open(os.path.join(car, 'data.acd'), 'rb').read())
+    open(os.path.join(there, f), 'w').write('{0} event:/cars/Some_Car/engine_ext\n' if f.endswith('txt') else 'x')
+    out['former'].append(p.read_car_data(there).get('driver3d.ini') == '[MODEL]\nNAME=driver\n')
 di = '[RPM_SERIE_0]\nPREFIX=LED_\nSTART_INDEX=0\nEND_INDEX=2\nRPM_START=5250; 5750\nRPM_END=6250 // top\nBLINK_SWITCH=6400\n[LED_9]\nOBJECT_NAME=SHIFT\nRPM_SWITCH=6000;\nEMISSIVE=0,90,0 //133,255,128\n'
 leds = p.read_rev_leds({'digital_instruments.ini': di}, {'LED_0', 'LED_1', 'LED_2', 'SHIFT'})
 out['leds'] = [[l['node'], round(l['rpm'])] for l in leds['leds']] + [leds.get('blinkRpm')]
 print(json.dumps(out))
 `;
     const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'scipy', '--with', 'fsb5', '--with', 'pillow', 'python', '-P', '-c', code, drivers], { encoding: 'utf8' });
-    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { fadpcm: [number, number, number, number]; drivers: (string | null)[]; dds: [number[][], number[][], number[][], number]; png: [number[][], number]; data: unknown[]; leds: unknown[] }) : null;
+    const got = r.status === 0 ? (JSON.parse(r.stdout.trim().split('\n').at(-1) ?? '{}') as { fadpcm: [number, number, number, number]; drivers: (string | null)[]; dds: [number[][], number[][], number[][], number]; png: [number[][], number]; data: unknown[]; former: boolean[]; leds: unknown[] }) : null;
     check(
       "the shift lights' rpm as AC reads them, a value running on into a comment (dallara_f317's RPM_START=5250; 5750)",
       JSON.stringify(got?.leds) === '[["LED_0",5250],["LED_1",5750],["SHIFT",6000],["LED_2",6250],6400]',
@@ -422,6 +442,11 @@ print(json.dumps(out))
       "the body reads the data.acd, as Assetto Corsa and the physics do, beside a data folder of extension files (a mod's script.lua) or holding car.ini; the data folder only when the data.acd doesn't read (keyed for another folder's name)",
       JSON.stringify(got?.data) === '[["car.ini","driver3d.ini"],"[MODEL]\\nNAME=driver\\n",["car.ini","driver3d.ini"],["car.ini"]]',
       JSON.stringify(got?.data),
+    );
+    check(
+      "a renamed car folder: the data.acd reads by the name its models, sound bank or sounds' events still have, and by no other",
+      JSON.stringify(got?.former) === '[true,true,true,true,false]',
+      JSON.stringify(got?.former),
     );
 
     // A real FADPCM bank, where AC_CARS_DIR holds one: the decode against the encoder's own bookkeeping (each frame's
@@ -648,6 +673,19 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
       const got = chooseBaseModel(facts(f));
       check(`${label} → ${want}`, got.base === want, `${got.base}: ${got.why}`);
     }
+    // The menus' class is the car's own kind, whatever base it was put on
+    const kinds: [string, Partial<AcCarFacts>, string][] = [
+      ['an F1 car of 1998', { name: 'McLaren-Mercedes MP4/13', className: 'race', tags: ['f1', 'singleseater', 'v10'] }, 'f1'],
+      ['a DTM car of 2002', { name: 'Audi TT-R', className: 'race', tags: ['dtm'], year: 2002 }, 'gt3'],
+      ['a JGTC car', { name: 'Skyline GT-R', className: 'race', tags: ['jgtc'], year: 1998 }, 'classic'],
+      ['an LMP1', { className: 'race', tags: ['lmp1', 'singleseater'], year: 2015 }, 'proto'],
+      ['a road car', { name: 'McLaren F1', className: 'street', tags: ['supercar'], year: 1994 }, 'road'],
+      ["one that doesn't say", { name: 'Something', className: 'race', tags: [], year: 2015 }, 'classic'],
+    ];
+    for (const [label, f, want] of kinds) {
+      const got = chooseCarClass(facts(f), 'nissan-r33-jgtc');
+      check(`class: ${label} → ${want}`, got.classId === want, `${got.classId}: ${got.why}`);
+    }
   }
 
   // ---------------------------------------------------------------------------------------------------------------------
@@ -690,6 +728,40 @@ print(json.dumps({'byNames': by_names, 'engine': {f'{v} {l}': [[a['rpm'], a['sam
     check('the rear wing in the base\'s rear wing, with its tables; the body as constants', v('config.aero.wings[1].area') === 0.64 && v('config.aero.wings[1].angleDeg') === 8 && v('config.aero.wings[0].area') === 0 && near(v('config.aero.drag'), 1.4 * 0.32, 1e-5));
     check("the garage's pressures and front camber from setup.ini", JSON.stringify(v('coldPsiRange')) === '[20,34]' && JSON.stringify(v('frontCamberRange')) === '[-3,0]');
     check('the plank under the colliders', JSON.stringify(v('config.aero.plank')) === JSON.stringify({ y: -0.3, frontZ: 2, rearZ: -1.8 }), JSON.stringify(v('config.aero.plank')));
+    {
+      // How the game stands the body: the loaded tyre less BASEY and the spring's travel, and the droop stop holding it down
+      const stood = (id: string, change: (f: string, text: string) => string) => {
+        const dir = join(tmp, id, 'data');
+        for (const [f, text] of Object.entries(INI)) write(join(dir, f), change(f, text));
+        return { dir, mod: new ModData(dir) };
+      };
+      const offset = (f: string, text: string) => (f === 'car.ini' ? text.replace('[BASIC]\n', '[BASIC]\nGRAPHICS_OFFSET=0,-0.35,0.1\nGRAPHICS_PITCH_ROTATION=0.5\n') : text);
+      const G = 9.81;
+      // (its rate at its ideal pressure: 4000 N/m a psi over PRESSURE_STATIC)
+      const tyreAt = (sprungN: number) => 0.31 - (sprungN + 40 * G) / (280000 + 4000 * 6);
+      const [loadF, loadR] = [0.45, 0.55].map((share) => ((1100 - 160) * G * share) / 2);
+      const free = acBodyStance(stood('stance', offset).mod);
+      const wantF = tyreAt(loadF) + 0.12 - (loadF / 120000 - 0.02) - 0.35;
+      const wantR = tyreAt(loadR) + 0.12 - (loadR / 100000 - 0.02) - 0.35;
+      check("the body's height at rest over each axle, with GRAPHICS_OFFSET and its pitch", near(free?.front, wantF, 1e-4) && near(free?.rear, wantR, 1e-4) && free?.pitchDeg === 0.5, JSON.stringify(free));
+      const held = stood('stance-held', (f, text) => (f === 'suspensions.ini' ? text.replace(/BUMPSTOP_DN=0.08(?![\s\S]*BUMPSTOP_DN)/, 'BUMPSTOP_DN=-0.05') : offset(f, text)));
+      const down = acBodyStance(held.mod);
+      check('... and a droop stop engaged at rest holds that axle down at it, not the other', near(down?.front, wantF, 1e-4) && near(down?.rear, tyreAt(loadR) + 0.12 - 0.05 - 0.35, 1e-4), JSON.stringify(down));
+      const cg = (dir: string) => valueAt(acPhysicsPatch(dir, { base: 'bmw-m1-procar' }).file.profile, 'config.chassis.cgHeight') as number;
+      check('... the centre of gravity with it', near(cg(held.dir) - cg(dataDir), 0.55 * ((down?.rear ?? 0) - wantR), 1e-2), `${cg(held.dir)} ${cg(dataDir)}`);
+      check('no offset in the data: no height told', acBodyStance(new ModData(dataDir)) === null);
+      const shift = (text: string) => JSON.stringify(acShiftSound(stood('shift-' + text.length, (f, t) => (f === 'drivetrain.ini' ? text : t)).mod));
+      check(
+        "the gear change's cut and blip for the sound, its points in order; none without them",
+        shift('[GEARBOX]\nAUTO_CUTOFF_TIME=130\n[AUTOBLIP]\nPOINT_0=10\nPOINT_1=160\nPOINT_2=80\nLEVEL=0.5\n') === '{"cutS":0.13,"blip":{"level":0.5,"riseS":0.01,"holdS":0.16,"endS":0.16}}' && shift('[GEARBOX]\nX=1\n') === '{}',
+      );
+      if (uv) {
+        const r = spawnSync('uv', ['run', '--python', '3.14', '--no-project', '--with', 'numpy', '--with', 'pillow', 'python', '-P', '-c',
+          "import sys; sys.path.insert(0, 'scripts/cars'); import port_ac_car as p; f, r = (0.7, 0.3, 1.2), (0.7, 0.3, -1.3); print(p.body_rest([-0.05, -0.03, 1.0], (0, -0.02, 0), f, r), p.body_rest(None, (0, 0, 0), f, r), p.body_rest([0.4, 0.4, 0.0], (0, 0, 0), f, r))"], { encoding: 'utf8' });
+        // 1 degree nose down: 20.9 mm lower at 1.2 m ahead, 22.7 mm higher at 1.3 m behind
+        check("the note on the model: against the shifted model, pitched; none for a height no car has", r.stdout.trim().split('\n').at(-1) === "{'front': -0.0509, 'rear': 0.0127} None None", r.stdout + r.stderr.slice(-300));
+      }
+    }
     const fwd = join(tmp, 'synthetic-fwd', 'data');
     for (const [f, text] of Object.entries(INI)) write(join(fwd, f), f === 'drivetrain.ini' ? text.replace('TYPE=RWD', 'TYPE=FWD') : text);
     const liana = acPhysicsPatch(fwd, { base: 'liana' });

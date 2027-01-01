@@ -147,11 +147,10 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     lastLap_.reset();
     now_ = 0.0;
     gaps_.clear();
-    splits_.start(grid_.size());
     playerSplits_.clear();
     phase_ = rolling ? RaceState::Phase::Racing : RaceState::Phase::Lights;
     lightsFor_ = 0.0;
-    gridFor_ = !rolling && !qualifiers_.empty() ? kGridStands : 0.0;
+    gridFor_ = !rolling && !qualifiers_.empty() && !setup_.gridShown ? kGridStands : 0.0;
     hold_ = kLeastHold + dice_() * kMoreHold;
     pedals = {};
     jumpWaits_ = false;
@@ -163,6 +162,8 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     limitsPenalty_ = 0.0;
     disqualified_ = false;
     formation_.reset();
+    rolled_.reset();
+    greenAt_.reset();
     if (rolling)
         formUp(weather);
 }
@@ -265,6 +266,7 @@ void Race::formUp(const Weather* weather) {
         Formation{.stage = formationStage(toLine, leader.place().forwards, pace, Formation::Stage::Rolling),
                   .pace = pace,
                   .toLine = toLine};
+    rolled_ = pace;
     stalled_ = 0.0;
     formsFor_ = js::max(kLeastWait, toLine / js::max(kMoves, pace) + kLate);
     field_.roll(pace, grid_);
@@ -276,7 +278,36 @@ std::optional<double> Race::formationPace() const {
 
 void Race::green(bool atOnce) {
     formation_.reset();
+    greenAt_ = now_;
     field_.green(now_, atOnce);
+}
+
+void Race::goBack(double seconds, std::span<const std::optional<DriverField::Before>> cars) {
+    // Nearer to the line it isn't worth it (m)
+    constexpr double kNear = 5.0;
+    if (phase_ != RaceState::Phase::Racing)
+        return;
+    now_ = js::max(0.0, now_ - js::max(0.0, seconds));
+    if (const std::optional<double> limit = setup_.timeLimit(); limit && now_ < *limit)
+        lastLap_.reset();
+    gaps_.clear();
+    field_.goBack(seconds, cars);
+    if (!rolled_)
+        return;
+    const bool rolls = formation_ || (greenAt_ && now_ < *greenAt_);
+    const auto first = static_cast<std::size_t>(std::ranges::find(grid_, std::size_t{0}) - grid_.begin());
+    const double toLine = -distanceOf(first);
+    stalled_ = 0.0;
+    formation_.reset();
+    if (!rolls || toLine <= kNear) {
+        field_.stopRolling();
+        return;
+    }
+    formation_ = Formation{
+        .stage = formationStage(toLine, carOf(first).place().forwards, *rolled_, Formation::Stage::Rolling),
+        .pace = *rolled_,
+        .toLine = toLine};
+    field_.roll(*rolled_, grid_);
 }
 
 void Race::watchFormation(double seconds) {
@@ -418,6 +449,7 @@ void Race::drive(double seconds, Weather* weather) {
     if (const CarDamage* damage = field_.playerDamage;
         damage != nullptr && damage->out() && retire(damage->why().value_or(OutReason::Damage)))
         happened.push_back({.kind = Incident::Kind::Out, .car = grid_.size() - 1});
+    stewards_.playerLap = playerLap();
     for (const RaceCall& call : field_.calls())
         stewards_.call(now_, call);
     stewards_.judge(now_, happened);
@@ -435,9 +467,7 @@ void Race::drive(double seconds, Weather* weather) {
         phase_ = RaceState::Phase::Finished;
     }
     for (std::size_t i = 0; i < grid_.size(); i++) {
-        const double distance = racer(i).distance;
-        splits_.pass(i, now_, distance);
-        gaps_.pass(now_, distance);
+        gaps_.pass(now_, racer(i).distance);
     }
 }
 
@@ -475,12 +505,34 @@ void Race::penalise(double seconds, RaceFault why, double limit) {
         stewards_.penalise(now_, grid_.size() - 1, seconds, why, limit);
 }
 
-std::optional<std::size_t> Race::playerPosition() const {
+Race::Around Race::around() const {
+    // A softer touch pushes nobody off (m/s)
+    constexpr double kFelt = 1.5;
+    Around out;
     if (player_ == nullptr)
-        return std::nullopt;
+        return out;
+    const std::size_t me = grid_.size() - 1;
     const std::vector<Racer> order = racers();
-    const auto me = std::ranges::find(order, true, &Racer::player);
-    return static_cast<std::size_t>(me - order.begin()) + 1;
+    for (std::size_t i = 0; i < order.size(); i++) {
+        const Racer& racer = order[i];
+        if (racer.player) {
+            out.position = i + 1;
+            continue;
+        }
+        const ComputerDriver& driver = *field_.drivers()[racer.car];
+        const CarPlace& at = driver.car().place();
+        out.rivals.push_back({.car = racer.car,
+                              .position = i + 1,
+                              .inPits = driver.inPits() || at.pit.has_value(),
+                              .out = racer.out,
+                              .offTrack = at.offTrack,
+                              .hazard = field_.standsInWay(racer.car),
+                              .speed = std::abs(at.forwards)});
+    }
+    out.touched = std::ranges::any_of(field_.incidents(), [me](const Incident& it) {
+        return it.kind == Incident::Kind::Contact && (it.car == me || it.other == me) && it.speed > kFelt;
+    });
+    return out;
 }
 
 Racer Race::racer(std::size_t car) const {
@@ -525,6 +577,14 @@ int Race::lights() const {
                : 0;
 }
 
+int Race::lapAt(double distance) const {
+    return std::max(1, std::min(mostLaps(), static_cast<int>(std::floor(distance / track_.length())) + 1));
+}
+
+int Race::playerLap() const {
+    return player_ != nullptr ? lapAt(distanceOf(grid_.size() - 1)) : 1;
+}
+
 RaceState Race::state() {
     const double length = track_.length();
     const std::vector<Racer> order = racers();
@@ -553,9 +613,7 @@ RaceState Race::state() {
     if (order.empty())
         return out;
 
-    const auto lapOf = [&](const Racer& racer) {
-        return std::max(1, std::min(mostLaps(), static_cast<int>(std::floor(racer.distance / length)) + 1));
-    };
+    const auto lapOf = [&](const Racer& racer) { return lapAt(racer.distance); };
     const Racer& leader = order.front();
     double before = 0.0;
     for (std::size_t i = 0; i < order.size(); i++) {
@@ -599,6 +657,7 @@ RaceState Race::state() {
         }
     }
     out.calls = stewards_.calls(now_);
+    out.playerCalls = stewards_.playerCalls();
     if (out.calls.size() > kMostCalls)
         out.calls.resize(kMostCalls);
     if (playerRaces()) {
@@ -610,7 +669,7 @@ RaceState Race::state() {
     const Racer& shown = out.position > 0 ? order[out.position - 1] : leader;
     out.lap = lapOf(shown);
     if (phase_ == RaceState::Phase::Racing)
-        out.splits = playerSplits_.look(splits_, now_, order);
+        out.splits = playerSplits_.look(field_.splits(), now_, order);
     if (shown.finishedAt || shown.out) {
         out.closed =
             resultClosed(order, now_, setup_.timeLimit() ? timedResultCloses(leader.best) : kResultCloses);

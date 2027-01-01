@@ -1,12 +1,14 @@
 #include "content/model.hpp"
 
 #include "content/model_buffers.hpp"
+#include "content/stored_number.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <numeric>
 #include <ranges>
 #include <stdexcept>
@@ -29,6 +31,8 @@ using glb::place;
 constexpr std::array<const char*, 7> kKnownExtensions{
     "EXT_meshopt_compression", "KHR_mesh_quantization", "KHR_materials_clearcoat", "KHR_materials_specular",
     "EXT_texture_webp",        "KHR_texture_basisu",    "KHR_texture_transform"};
+
+constexpr const char* kCopied = "EXT_mesh_gpu_instancing";
 
 /// Those that make Three.js's loader give a MeshPhysicalMaterial
 constexpr std::array<const char*, 9> kPhysicalExtensions{
@@ -104,8 +108,9 @@ Matrix localMatrix(const Json& node) {
 
 class Reader {
 public:
-    explicit Reader(std::span<const std::byte> file)
-        : chunks_(split(file)), buffers_(chunks_.document, chunks_.binary) {}
+    /// @param copied whether it knows kCopied
+    Reader(std::span<const std::byte> file, bool copied)
+        : chunks_(split(file)), buffers_(chunks_.document, chunks_.binary), copied_(copied) {}
 
     Model read() {
         readExtensions();
@@ -128,8 +133,9 @@ private:
     const Json& document() const { return chunks_.document; }
 
     void readExtensions() {
-        const auto unknown = [](const std::string& name) {
-            return std::ranges::find(kKnownExtensions, name) == kKnownExtensions.end();
+        const auto unknown = [this](const std::string& name) {
+            return !(copied_ && name == kCopied) &&
+                   std::ranges::find(kKnownExtensions, name) == kKnownExtensions.end();
         };
         for (const Json& name : list(document(), "extensionsRequired"))
             if (unknown(name.get<std::string>()))
@@ -236,12 +242,16 @@ private:
         m.doubleSided = from.value("doubleSided", m.doubleSided);
         m.baseColorTexture = textureIn(pbr, "baseColorTexture");
         m.metallicRoughnessTexture = textureIn(pbr, "metallicRoughnessTexture");
-        m.normalTexture = textureIn(from, "normalTexture");
+        // Bumps that lie by a second set of coordinates are left out: only a few lamps and carbon weaves have
+        // such
+        if (number(child(from, "normalTexture"), "texCoord").value_or(0) == 0)
+            m.normalTexture = textureIn(from, "normalTexture");
         m.occlusionTexture = textureIn(from, "occlusionTexture");
         m.emissiveTexture = textureIn(from, "emissiveTexture");
         m.specularTexture = textureIn(specular, "specularTexture");
         m.clearcoatTexture = textureIn(clearcoat, "clearcoatTexture");
         m.metallicRoughnessPlace = placeOf(pbr, "metallicRoughnessTexture");
+        m.normalPlace = placeOf(from, "normalTexture");
         m.specularPlace = placeOf(specular, "specularTexture");
         m.clearcoatPlace = placeOf(clearcoat, "clearcoatTexture");
         if (from.contains("extras"))
@@ -290,11 +300,12 @@ private:
         const Json& attributes = child(from, "attributes");
         const auto position = place(attributes, "POSITION", accessors);
         const auto normal = place(attributes, "NORMAL", accessors);
-        if (!position || !normal)
-            fail("a mesh without positions or normals");
+        if (!position)
+            fail("a mesh without positions");
         const std::vector<float> positions = buffers_.floats(*position, 3);
-        const std::vector<float> normals = buffers_.floats(*normal, 3);
         const std::size_t count = positions.size() / 3;
+        const std::vector<float> normals =
+            normal ? buffers_.floats(*normal, 3) : std::vector<float>(count * 3, 0.0F);
         std::vector<float> uvs(count * 2, 0.0F);
         const auto uv = place(attributes, "TEXCOORD_0", accessors);
         if (uv)
@@ -307,9 +318,11 @@ private:
         const Json& positionAccessor = list(document(), "accessors").at(*position);
         part.positionType = positionAccessor.value("componentType", 5126u);
         part.positionNormalized = positionAccessor.value("normalized", false);
-        const Json& normalAccessor = list(document(), "accessors").at(*normal);
-        part.normalType = normalAccessor.value("componentType", 5126u);
-        part.normalNormalized = normalAccessor.value("normalized", false);
+        if (normal) {
+            const Json& normalAccessor = list(document(), "accessors").at(*normal);
+            part.normalType = normalAccessor.value("componentType", 5126u);
+            part.normalNormalized = normalAccessor.value("normalized", false);
+        }
         if (uv) {
             const Json& uvAccessor = list(document(), "accessors").at(*uv);
             part.uvType = uvAccessor.value("componentType", 5126u);
@@ -330,6 +343,7 @@ private:
                                 {normals[3 * i], normals[3 * i + 1], normals[3 * i + 2]},
                                 {uvs[2 * i], uvs[2 * i + 1]}};
         readSkinned(attributes, count, part);
+        readColours(attributes, count, part);
         if (const auto indices = place(from, "indices", accessors)) {
             part.indices = buffers_.indices(*indices);
         } else {
@@ -339,8 +353,32 @@ private:
         if (part.indices.size() % 3 != 0 ||
             std::ranges::any_of(part.indices, [&](std::uint32_t i) { return i >= count; }))
             fail("a mesh with impossible triangles");
+        if (!normal)
+            faceNormals(part);
         part.material = place(from, "material", model_.materials.size());
+        readOcclusion(attributes, count, part);
         return part;
+    }
+
+    /// For a mesh that says nothing of how it faces: each corner as the triangles round it do, the larger ones more.
+    /// Three.js shades such a mesh flat; those we have met are a circuit's colliders, which are never drawn
+    static void faceNormals(MeshPart& part) {
+        const auto at = [&](std::size_t i) {
+            const std::array<float, 3>& p = part.vertices[part.indices[i]].position;
+            return Vector3{p[0], p[1], p[2]};
+        };
+        std::vector<Vector3> sums(part.vertices.size());
+        for (std::size_t i = 0; i < part.indices.size(); i += 3) {
+            const Vector3 facing = cross(at(i + 1) - at(i), at(i + 2) - at(i));
+            for (std::size_t c = 0; c < 3; c++)
+                sums[part.indices[i + c]] = sums[part.indices[i + c]] + facing;
+        }
+        for (std::size_t v = 0; v < sums.size(); v++) {
+            const double length = std::hypot(sums[v].x, sums[v].y, sums[v].z);
+            if (length > 0.0)
+                part.vertices[v].normal = {static_cast<float>(sums[v].x / length), static_cast<float>(sums[v].y / length),
+                                           static_cast<float>(sums[v].z / length)};
+        }
     }
 
     void readSkinned(const Json& attributes, std::size_t count, MeshPart& part) {
@@ -369,6 +407,35 @@ private:
                 v.weights[c] = std::isfinite(scale) ? static_cast<float>(much[4 * i + c] * scale) : c == 0 ? 1.0F : 0.0F;
             }
         }
+    }
+
+    void readColours(const Json& attributes, std::size_t count, MeshPart& part) {
+        const auto colour = place(attributes, "COLOR_0", list(document(), "accessors").size());
+        if (!colour)
+            return;
+        const std::size_t each =
+            list(document(), "accessors").at(*colour).value("type", "") == "VEC3" ? 3 : 4;
+        const std::vector<float> all = buffers_.floats(*colour, each);
+        if (all.size() != count * each)
+            fail("a mesh whose lists don't match");
+        part.colours.resize(count);
+        for (std::size_t i = 0; i < count; i++)
+            for (std::size_t c = 0; c < 4; c++)
+                part.colours[i][c] = c < each ? storedShare(all[each * i + c]) : 65535;
+    }
+
+    /// The web's vertex-occlusion.ts. A material that one mesh has it with is drawn so on all
+    void readOcclusion(const Json& attributes, std::size_t count, MeshPart& part) {
+        const auto open = place(attributes, "_OCCLUSION", list(document(), "accessors").size());
+        if (!open || !part.material || !part.colours.empty())
+            return;
+        const std::vector<float> all = buffers_.floats(*open, 1);
+        if (all.size() != count)
+            fail("a mesh whose lists don't match");
+        part.colours.resize(count);
+        for (std::size_t i = 0; i < count; i++)
+            part.colours[i] = {65535, 65535, 65535, storedShare(all[i])};
+        model_.materials[*part.material].bakedOcclusion = true;
     }
 
     void readSkins() {
@@ -437,6 +504,53 @@ private:
         return out;
     }
 
+    std::optional<std::size_t> readCopies(const Json& from) {
+        const Json& attributes = child(from, "attributes");
+        if (attributes.empty())
+            return std::nullopt;
+        const std::size_t accessors = list(document(), "accessors").size();
+        const auto translation = place(attributes, "TRANSLATION", accessors);
+        const auto rotation = place(attributes, "ROTATION", accessors);
+        const auto scale = place(attributes, "SCALE", accessors);
+        const auto colour = place(attributes, "_COLOR_0", accessors);
+        const std::array key{translation, rotation, scale, colour};
+        if (const auto known = copiesRead_.find(key); known != copiesRead_.end())
+            return known->second;
+        const auto any = translation ? translation : rotation ? rotation : scale;
+        if (!any)
+            fail("copies without places");
+        const std::size_t count = need(list(document(), "accessors").at(*any), "count");
+        const auto numbersOf = [&](const std::optional<std::size_t>& accessor, std::size_t each) {
+            std::vector<float> all;
+            if (accessor && (all = buffers_.floats(*accessor, each)).size() != count * each)
+                fail("copies whose lists don't match");
+            return all;
+        };
+        const std::vector<float> at = numbersOf(translation, 3);
+        const std::vector<float> turn = numbersOf(rotation, 4);
+        const std::vector<float> size = numbersOf(scale, 3);
+        const bool four =
+            colour && list(document(), "accessors").at(*colour).value("type", std::string()) == "VEC4";
+        const std::vector<float> tint = numbersOf(colour, four ? 4 : 3);
+        Copies made;
+        for (std::size_t i = 0; i < count; i++) {
+            Vector3 position;
+            Quaternion turned;
+            Vector3 scaled{1.0, 1.0, 1.0};
+            if (!at.empty())
+                position = {at[3 * i], at[3 * i + 1], at[3 * i + 2]};
+            if (!turn.empty())
+                turned = {turn[4 * i], turn[4 * i + 1], turn[4 * i + 2], turn[4 * i + 3]};
+            if (!size.empty())
+                scaled = {size[3 * i], size[3 * i + 1], size[3 * i + 2]};
+            made.places.push_back(placement(position, turned, scaled));
+            if (const std::size_t each = four ? 4 : 3; !tint.empty())
+                made.colours.push_back({tint[each * i], tint[each * i + 1], tint[each * i + 2]});
+        }
+        model_.copies.push_back(std::move(made));
+        return copiesRead_[key] = model_.copies.size() - 1;
+    }
+
     void readNodes() {
         const Json& nodes = list(document(), "nodes");
         for (const Json& from : nodes) {
@@ -446,6 +560,8 @@ private:
             node.mesh = place(from, "mesh", model_.meshes.size());
             if (from.contains("extras"))
                 node.extras = from["extras"].dump();
+            if (copied_)
+                node.copies = readCopies(child(child(from, "extensions"), kCopied));
             model_.nodes.push_back(std::move(node));
         }
         for (std::size_t i = 0; i < nodes.size(); i++)
@@ -492,6 +608,9 @@ private:
 
     Chunks chunks_;
     Buffers buffers_;
+    bool copied_;
+    /// By their accessors
+    std::map<std::array<std::optional<std::size_t>, 4>, std::size_t> copiesRead_;
     Model model_;
 };
 
@@ -519,15 +638,17 @@ std::vector<Matrix> Model::worldMatrices() const {
     return world;
 }
 
-Model parseModel(std::span<const std::byte> glb) {
+namespace {
+
+Model parsed(std::span<const std::byte> glb, bool copied) {
     try {
-        return Reader(glb).read();
+        return Reader(glb, copied).read();
     } catch (const Json::exception& e) {
         fail(e.what());
     }
 }
 
-Model loadModel(const std::filesystem::path& file) {
+std::vector<std::byte> bytesOf(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary | std::ios::ate);
     const std::streamoff size = in ? static_cast<std::streamoff>(in.tellg()) : -1;
     if (size < 0)
@@ -536,7 +657,25 @@ Model loadModel(const std::filesystem::path& file) {
     in.seekg(0);
     if (!in.read(reinterpret_cast<char*>(bytes.data()), size))
         throw std::runtime_error("Can't read " + file.string());
-    return parseModel(bytes);
+    return bytes;
+}
+
+} // namespace
+
+Model parseModel(std::span<const std::byte> glb) {
+    return parsed(glb, false);
+}
+
+Model loadModel(const std::filesystem::path& file) {
+    return parsed(bytesOf(file), false);
+}
+
+Model parseCopiedModel(std::span<const std::byte> glb) {
+    return parsed(glb, true);
+}
+
+Model loadCopiedModel(const std::filesystem::path& file) {
+    return parsed(bytesOf(file), true);
 }
 
 } // namespace lcd

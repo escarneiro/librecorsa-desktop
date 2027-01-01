@@ -4,14 +4,17 @@ import LibreCorsa.Native
 import "../garage" as Garage
 import "../race" as Race
 import "../ui" as Ui
+import "power.js" as Power
 
 // The race as a single-seater game lays it out, on rounded glass (the web's F1LikeHud.tsx). Top left the running order, two
 // cars either side of the player; top right the sectors, the lap's clock and the delta; bottom left the circuit in its
 // sectors' colours; bottom centre two round dials with the gear between; bottom right the car from above with its tyres'
-// tread. The left dial has the fuel: no car here has a battery.
+// tread. The left dial has a hybrid's battery, or the fuel.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject tables: model.tables
     readonly property QtObject games: model.games
     readonly property bool lights: racing && race.phase === "lights"
@@ -357,8 +360,12 @@ HudLayout {
         id: dial
 
         readonly property bool shift: hud.model.shift
-        readonly property real fuel: Math.max(0, Math.min(1, hud.tables.fuel.share ?? 0))
-        readonly property bool low: fuel < 0.12
+        // The left dial: the battery's charge, or the fuel; and how hard the motor drives or brakes
+        readonly property real fuel: hud.powered ? hud.power.charge / 100 : Math.max(0, Math.min(1, hud.tables.fuel.share ?? 0))
+        readonly property bool low: !hud.powered && fuel < 0.12
+        readonly property color fuelInk: hud.powered ? Ui.Theme[Power.tone(hud.power.charge)] : low ? hud.loss : hud.chalk
+        readonly property real flow: hud.powered ? Math.max(-1, Math.min(1, hud.power.kw / 350)) : 0
+        readonly property color flowInk: flow > 0.02 ? Ui.Theme.info : flow < -0.02 ? Ui.Theme.gain : "transparent"
         readonly property real revs: Math.max(0, Math.min(1, hud.model.engineRpm / Math.max(1, hud.model.fullRevs)))
         readonly property color revInk: shift ? hud.cyan : revs >= 0.92 ? Ui.Theme.crimson : revs >= 0.82 ? Ui.Theme.caution : hud.chalk
         readonly property var lit: (hud.model.rpm, hud.model.revLights(15))
@@ -384,7 +391,9 @@ HudLayout {
             Hoop { cx: 60; cy: 64; r: 53; from: 0; to: 360; strokeWidth: 1; strokeColor: "#12f5f7fa" }
             Hoop { cx: 326; cy: 64; r: 53; from: 0; to: 360; strokeWidth: 1; strokeColor: "#12f5f7fa" }
             Hoop { cx: 60; cy: 64; r: 46; from: -140; to: 140; strokeWidth: 7; strokeColor: "#1af5f7fa" }
-            Hoop { cx: 60; cy: 64; r: 46; from: -140; to: -140 + 280 * dial.fuel; strokeWidth: 7; strokeColor: dial.fuel <= 0.005 ? "transparent" : dial.low ? hud.loss : hud.chalk }
+            Hoop { cx: 60; cy: 64; r: 46; from: -140; to: -140 + 280 * dial.fuel; strokeWidth: 7; strokeColor: dial.fuel <= 0.005 ? "transparent" : dial.fuelInk }
+            Hoop { cx: 60; cy: 64; r: 37; from: -140; to: 140; strokeWidth: 2.5; strokeColor: hud.powered ? "#14f5f7fa" : "transparent" }
+            Hoop { cx: 60; cy: 64; r: 37; from: Math.min(0, dial.flow) * 140; to: Math.max(0, dial.flow) * 140; strokeWidth: 2.8; strokeColor: dial.flowInk }
             Hoop { cx: 326; cy: 64; r: 46; from: -140; to: 140; strokeWidth: 6.5; strokeColor: "#1af5f7fa" }
             Hoop { cx: 326; cy: 64; r: 46; from: -140; to: -140 + 280 * dial.revs; strokeWidth: 6.5; strokeColor: dial.revs <= 0.005 ? "transparent" : dial.revInk }
         }
@@ -424,9 +433,9 @@ HudLayout {
             x: 60 - width / 2
             y: 64 - height / 2
             spacing: 5
-            Word { anchors.horizontalCenter: parent.horizontalCenter; text: "Fuel" }
-            Tight { objectName: "f1Fuel"; anchors.horizontalCenter: parent.horizontalCenter; text: (hud.tables.fuel.fuel ?? 0).toFixed(1); size: 21; tracking: -0.02 }
-            Word { anchors.horizontalCenter: parent.horizontalCenter; text: hud.tables.fuel.laps !== undefined ? hud.tables.fuel.laps.toFixed(1) + " laps" : "kg" }
+            Word { anchors.horizontalCenter: parent.horizontalCenter; text: hud.powered ? "Batt" : "Fuel" }
+            Tight { objectName: "f1Fuel"; anchors.horizontalCenter: parent.horizontalCenter; text: hud.powered ? Math.round(hud.power.charge) + "%" : (hud.tables.fuel.fuel ?? 0).toFixed(1); size: hud.powered ? 24 : 21; tracking: -0.02 }
+            Word { visible: !hud.powered; anchors.horizontalCenter: parent.horizontalCenter; text: hud.tables.fuel.laps !== undefined ? hud.tables.fuel.laps.toFixed(1) + " laps" : "kg" }
         }
         Rectangle {
             x: 50
@@ -437,8 +446,8 @@ HudLayout {
             antialiasing: true
             color: Ui.Theme.well
             border.width: 1
-            border.color: dial.low ? Ui.Theme.alpha(hud.loss, 0.8) : "#24ffffff"
-            Ui.Icon { anchors.centerIn: parent; name: "fuel"; size: 12; colour: dial.low ? hud.loss : hud.slate }
+            border.color: dial.low ? Ui.Theme.alpha(hud.loss, 0.8) : dial.flowInk.a > 0 ? Ui.Theme.alpha(dial.flowInk, 0.7) : "#24ffffff"
+            Ui.Icon { anchors.centerIn: parent; name: hud.powered ? "ers" : "fuel"; size: 12; colour: dial.low ? hud.loss : dial.flowInk.a > 0 ? dial.flowInk : hud.powered ? Ui.Theme.dim : hud.slate }
         }
         Column {
             x: 326 - width / 2
@@ -500,7 +509,45 @@ HudLayout {
             Heading { anchors.horizontalCenter: parent.horizontalCenter; text: dial.hint; size: 15; color: hud.loss }
         }
         Ui.Icon { visible: dial.shift; x: 223; y: 49; name: "shiftUp"; size: 18; colour: hud.cyan }
+        // What the battery does, with the boost and the wing under it; the aids of a car without one
+        Column {
+            readonly property var said: Power.formula(hud.power)
+            objectName: "f1Energy"
+            visible: hud.powered
+            x: 131
+            y: 84
+            width: 124
+            spacing: 4
+            Ui.UiText { anchors.horizontalCenter: parent.horizontalCenter; role: "title"; size: 10; lineHeightFactor: 1; tracking: 0.08; text: parent.said[0]; color: Ui.Theme[parent.said[1]] }
+            Rectangle {
+                width: 124
+                height: 3
+                radius: 1.5
+                color: "#1affffff"
+                Rectangle { x: 61.5; width: 1; height: 3; color: "#4dffffff" }
+                Rectangle { x: 62 + Math.min(0, dial.flow) * 62; width: Math.abs(dial.flow) * 62; height: 3; radius: 1.5; color: dial.flowInk }
+            }
+        }
         Row {
+            readonly property var pill: Power.formulaPill(hud.power)
+            visible: hud.powered || hud.model.flaps.label !== undefined
+            x: 193 - width / 2
+            y: 103
+            spacing: 6
+            Ui.Badge { objectName: "f1Push"; visible: hud.power.mode !== undefined && hud.power.mode !== ""; size: "hud"; icon: "overtake"; text: parent.pill.word; tone: parent.pill.tone; variant: parent.pill.variant }
+            Ui.Badge {
+                readonly property var flaps: hud.model.flaps
+                objectName: "f1Flaps"
+                visible: flaps.label !== undefined
+                size: "hud"
+                icon: flaps.open ? "drsOpen" : "drsClosed"
+                text: flaps.label ?? ""
+                tone: flaps.open || flaps.armed ? "info" : "neutral"
+                variant: flaps.open ? "solid" : flaps.armed ? "outline" : "soft"
+            }
+        }
+        Row {
+            visible: !hud.powered
             x: 193 - width / 2
             y: 92
             spacing: 12
@@ -538,6 +585,7 @@ HudLayout {
                 scale: 0.95
                 transformOrigin: Item.TopLeft
                 damage: carStatus.hurt
+                open: hud.model.openCar
                 tyreColours: hud.model.tyres.map(t => t.heat ?? "transparent")
             }
             Repeater {

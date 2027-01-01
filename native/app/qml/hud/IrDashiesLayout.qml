@@ -8,10 +8,12 @@ import "../ui" as Ui
 
 // Slate panels with round corners. Top left the standings with gaps, last and best laps, or in practice the lap's timer; top
 // centre the delta; top right the circuit, and in practice the weather; a round radar; bottom centre ten rev lights over the
-// inputs, the gear, the wheel and the electronics. No battery and no moving wing: no car here has them.
+// inputs, the gear, the wheel and the electronics.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject others: model.others
     readonly property QtObject tables: model.tables
     readonly property bool low: height <= 600
@@ -423,9 +425,10 @@ HudLayout {
         property string value
         property color ink: "white"
         property bool works: false
+        property color wordInk: works ? Ui.Theme.caution : hud.dim
         width: 73
         height: 22
-        Word { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 11; weight: 600; text: chip.word; color: chip.works ? Ui.Theme.caution : hud.dim }
+        Word { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 11; weight: 600; text: chip.word; color: chip.wordInk }
         Word { x: parent.width - 6 - width; anchors.verticalCenter: parent.verticalCenter; size: 11; text: chip.value; color: chip.ink }
     }
 
@@ -589,7 +592,16 @@ HudLayout {
                     Chip { visible: hud.racing; word: "Δ"; value: hud.model.delta; ink: hud.model.deltaColor }
                     Chip { word: "TC"; value: chips.tc.off ? "Off" : chips.tc.value; works: chips.tc.working }
                     Chip { word: "ABS"; value: chips.abs.off ? "Off" : chips.abs.value; works: chips.abs.working }
-                    Chip { visible: hud.others.fuel.some === true; width: 150; word: "Fuel"; value: (hud.others.fuel.left ?? "") + " kg" }
+                    Chip { visible: hud.powered; word: "ERS"; value: Math.round(hud.power.charge ?? 0) + "%"; ink: hud.power.kw > 0 ? Ui.Theme.info : "white" }
+                    Chip {
+                        readonly property var flaps: hud.model.flaps
+                        objectName: "irFlaps"
+                        visible: flaps.label !== undefined
+                        width: 150
+                        word: flaps.label ?? ""
+                        wordInk: flaps.open || flaps.armed ? Ui.Theme.info : hud.soft
+                    }
+                    Chip { visible: hud.others.fuel.some === true && !hud.powered; width: 150; word: "Fuel"; value: (hud.others.fuel.left ?? "") + " kg" }
                 }
             }
         }

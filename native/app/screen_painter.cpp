@@ -36,6 +36,11 @@ void write(QPainter& painter, const Stroke& stroke) {
     painter.scale(narrow, 1.0);
     const double left = stroke.align == Stroke::Align::Left ? 0.0 : stroke.align == Stroke::Align::Centre ? -width / 2.0 : -width;
     const double down = stroke.byMiddle ? (metrics.ascent() - metrics.descent()) / 2.0 : 0.0;
+    if (stroke.plate > 0.0) {
+        const double wide =
+            std::min(stroke.widest > 0.0 ? stroke.widest : width + stroke.plate, width + stroke.plate);
+        painter.fillRect(QRectF(-wide / 2.0, -stroke.size / 2.0 - 1.0, wide, stroke.size + 2.0), Qt::black);
+    }
     painter.setFont(font);
     painter.setPen(colourOf(stroke.colour));
     painter.drawText(QPointF(left, down), words);
@@ -49,6 +54,8 @@ Image paintScreen(const CarDash::Change& change) {
     canvas.fill(Qt::transparent);
     QPainter painter(&canvas);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+    painter.scale(static_cast<double>(change.width) / change.units[0],
+                  static_cast<double>(change.height) / change.units[1]);
     for (const Stroke& stroke : change.page) {
         if (stroke.words.empty())
             painter.fillRect(QRectF(stroke.box[0], stroke.box[1], stroke.box[2], stroke.box[3]), colourOf(stroke.colour));

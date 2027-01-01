@@ -182,12 +182,18 @@ std::vector<BannerItem> bannerItems(const BannerNews& news) {
             lasts(Kind::Yellow, ItemTone::Caution, 46);
         for (const RaceCall& call : race->calls) {
             using Said = RaceCall::Kind;
-            const bool bad = call.kind == Said::Penalty || call.kind == Said::Out;
-            const bool urgent = call.kind == Said::Warning || call.kind == Said::Investigation;
-            const ItemTone tone = bad                           ? ItemTone::Loss
-                                  : call.kind == Said::Green    ? ItemTone::Gain
-                                  : call.kind == Said::NoAction ? ItemTone::Neutral
-                                                                : ItemTone::Caution;
+            const bool bad = call.kind == Said::Penalty || call.kind == Said::Out ||
+                             call.kind == Said::Disqualified || call.kind == Said::Removed ||
+                             call.kind == Said::DriveThrough || call.kind == Said::StopGo;
+            const bool urgent =
+                call.kind == Said::Warning || call.kind == Said::Investigation || call.kind == Said::ToPits;
+            const bool plain = call.kind == Said::NoAction || call.kind == Said::Served ||
+                               call.kind == Said::Rescinded || call.kind == Said::Message ||
+                               call.kind == Said::Ghosted;
+            const ItemTone tone = bad                        ? ItemTone::Loss
+                                  : call.kind == Said::Green ? ItemTone::Gain
+                                  : plain                    ? ItemTone::Neutral
+                                                             : ItemTone::Caution;
             out.push_back({.kind = Kind::Call,
                            .tone = tone,
                            .priority = bad      ? 90
@@ -344,6 +350,10 @@ BannerLine bannerLine(const BannerItem& item, const BannerNews& news, SpeedUnit 
             out.icon = "penalty";
             out.tag = "Penalty";
             break;
+        case Said::Note:
+            out.icon = "info";
+            out.tag = "Race";
+            break;
         case Said::Warning:
             out.icon = "warning";
             out.tag = "Warning";
@@ -352,13 +362,31 @@ BannerLine bannerLine(const BannerItem& item, const BannerNews& news, SpeedUnit 
             out.icon = "info";
             out.tag = "No action";
             break;
+        case Said::Disqualified:
+        case Said::Removed:
+            out.icon = "penalty";
+            out.tag = "Out";
+            break;
+        case Said::ToPits:
+        case Said::DriveThrough:
+        case Said::StopGo:
+            out.icon = "pitLane";
+            out.tag = call.kind == Said::ToPits ? "Warning" : "Penalty";
+            break;
+        case Said::Served:
+        case Said::Rescinded:
+        case Said::Message:
+        case Said::Ghosted:
+            out.icon = "info";
+            out.tag = "Race";
+            break;
         case Said::Out:
             out.icon = "damage";
             out.tag = "Out";
             break;
         case Said::Flag:
-            out.flag = call.flag == RaceCall::Flag::DoubleYellow ? "doubleYellow" : "yellow";
-            out.tag = "Yellow";
+            out.flag = flagNameOf(call.flag);
+            out.tag = out.flag == "red" ? "Red" : out.flag == "chequered" ? "Finish" : "Yellow";
             break;
         case Said::Green:
             out.flag = "green";

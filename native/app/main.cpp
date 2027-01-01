@@ -16,6 +16,7 @@
 #include "sim/weather.hpp"
 
 #include <QCommandLineParser>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQuickWindow>
@@ -59,6 +60,10 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     lcd::startOnWindows();
 #endif
+    // A clip is encoded by the processor, as the graphics card's encoder failed on one computer with
+    // Qt 6.12.1 and its Mesa: no video at all. Empty is no device to Qt; a player's own choice stands
+    if (!qEnvironmentVariableIsSet("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES"))
+        qputenv("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES", "");
     QGuiApplication app(argc, argv);
     // Qt has taken the system's locale, where C functions may write and expect "0,5". Our files and output
     // have "0.5".
@@ -141,6 +146,15 @@ int main(int argc, char** argv) {
     const QCommandLineOption usage("usage",
                                    "Show the processors' and the graphics card's use from the start (U shows and "
                                    "hides it).");
+    const QCommandLineOption careerStandIns(
+        "career-stand-ins",
+        "Other cars and circuits in the places of the career's own, which aren't here: a JSON file such as "
+        "{\"cars\": {\"liana\": \"mod:...\"}, \"circuits\": {\"rwanda_official\": \"test_pad\"}}.",
+        "file");
+    const QCommandLineOption careerState("career-state",
+                                         "For pictures: the career's screens in one of the states that "
+                                         "native/tools/career-states.ts writes. Nothing of it is kept.",
+                                         "file,state");
     const QCommandLineOption fullGarage(
         "full-garage", "Offer in the Garage what the web version left out in December 2026 too: springs, "
                        "dampers, brakes, differential and more on the Scirocco and cars made on it.");
@@ -205,12 +219,30 @@ int main(int argc, char** argv) {
         "To look at them: the driven car's rear tyres smoke or slide, or all are on "
         "gravel, grass or paved run-off, as in smoke,gravel; or its exhausts give off flames.",
         "list");
-    options.addOptions({effects, weather,    time,      graphics,     validate,     shadows,    selfTest,
-                        timings, tone,       carFile,   trackFile,    modFolder,    view,       at,
-                        braking, dirt,       recording, drive,        autopilot,    player,     feedback,
-                        pits,    crash,      replay,    settingsFile, kit,          fullscreen, windowed,
-                        dev,     odometer,   usage,     fullGarage,   crowdFlashes, flags,      cloudSeed,
-                        field,   fieldApart, ghost});
+    const QCommandLineOption roomServer("room-server",
+                                        "A room server's address, ws://127.0.0.1:8787/api say, for "
+                                        "--room-host and --room-join; the settings' own without it.",
+                                        "address");
+    const QCommandLineOption roomHost(
+        "room-host",
+        "With --player or --autopilot: opens a room of that code there, or of a new one for \"-\".", "code");
+    const QCommandLineOption roomJoin("room-join", "The same, but goes into somebody's room.", "code");
+    const QCommandLineOption roomRace(
+        "room-race",
+        "In a room: the autopilot, if it drives, drives its races too. As the host, one over so many laps "
+        "begins "
+        "once so many are in the room, as in 2,3 or 2,3,rolling or 2,3,standing,5 with minutes to qualify, "
+        "or "
+        "2,3,standing,0,4 with four of the computer's drivers.",
+        "players,laps");
+    const QCommandLineOption roomWatch("room-watch", "With --room-host or --room-join: to watch its races.");
+    options.addOptions({roomServer, roomHost, roomJoin, roomRace, roomWatch});
+    options.addOptions({effects, weather,    time,      graphics,       validate,     shadows,    selfTest,
+                        timings, tone,       carFile,   trackFile,      modFolder,    view,       at,
+                        braking, dirt,       recording, drive,          autopilot,    player,     feedback,
+                        pits,    crash,      replay,    settingsFile,   kit,          fullscreen, windowed,
+                        dev,     odometer,   usage,     fullGarage,     crowdFlashes, flags,      cloudSeed,
+                        field,   fieldApart, ghost,     careerStandIns, careerState});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -346,13 +378,13 @@ int main(int argc, char** argv) {
     }
     for (const QString& folder : options.values(modFolder))
         places.modFolders.emplace_back(folder.toStdString());
-    if (!options.isSet(selfTest)) {
+    if (!options.isSet(selfTest))
         places.own = keptChoice.modFolder ? pathOfText(*keptChoice.modFolder) : usualOwn;
-        if (const QString folder = lcd::repositoryModFolder(); !folder.isEmpty())
-            places.laterFolders.emplace_back(folder.toStdString());
-    }
     places.off.insert(keptChoice.modsOff.begin(), keptChoice.modsOff.end());
     places.builtIn = lcd::builtInFolder().toStdString();
+    // Not in the self-test, which is to find the same everywhere
+    if (const QString folder = lcd::shippedFolder(); !folder.isEmpty() && !options.isSet(selfTest))
+        places.shipped = pathOfText(folder.toStdString());
     const auto game = std::make_shared<const lcd::GameContent>(lcd::readGameContent(places));
     for (const lcd::ContentPackage& package : game->packages)
         for (const std::string& error : package.errors)
@@ -517,6 +549,8 @@ int main(int argc, char** argv) {
                     std::printf("simulation: %.1f us a step, %llu missed, %.2f ms late at most\n",
                                 kept->stepMs * 1000.0, static_cast<unsigned long long>(kept->missed),
                                 kept->longestDelayMs);
+                std::printf("sound: %d gaps so far, %d in the car's\n", window.sound().gaps(),
+                            window.scene().carSoundGaps());
             }
             second = {};
         };
@@ -533,7 +567,29 @@ int main(int argc, char** argv) {
             window.scene().useGarage(lcd::GarageFile(settings.parent_path() / "garage.json"));
             window.scene().useLaps(lcd::LapFiles(settings.parent_path() / "laps"));
             window.scene().useRecord(lcd::DriverRecord(settings.parent_path()));
+            window.scene().careers().useFolder(settings.parent_path());
+            window.scene().room().useFile(settings.parent_path() / "room.json");
+            window.scene().makeUpName();
         }
+        if (options.isSet(careerStandIns)) {
+            QFile file(options.value(careerStandIns));
+            if (!file.open(QIODevice::ReadOnly))
+                return fail("--career-stand-ins: " + file.errorString());
+            if (const std::string wrong = window.scene().standInCareers(file.readAll().toStdString());
+                !wrong.empty())
+                return fail("--career-stand-ins: " + QString::fromStdString(wrong));
+        }
+        if (options.isSet(careerState)) {
+            const QStringList parts = options.value(careerState).split(',');
+            if (const QString wrong = window.scene().careers().showState(parts.first().toStdString(),
+                                                                         parts.value(1).toStdString());
+                !wrong.isEmpty())
+                return fail("--career-state: " + wrong);
+        }
+        if (options.isSet(selfTest) || !settingsPath.isEmpty())
+            window.scene().music().setFolder(
+                options.isSet(selfTest) ? std::filesystem::path(selfTestOwn.path().toStdString()) / "music"
+                                        : pathOfText(lcd::ownMusicFolder().toStdString()));
         window.scene().mods().setPlaces(places, *game, usualOwn);
         if (!options.isSet(selfTest))
             window.scene().mods().converter().setPlaces(
@@ -577,6 +633,27 @@ int main(int argc, char** argv) {
                 window.scene().setLive(true);
             if (!window.scene().live())
                 return fail("This car has no physics to drive it with");
+            if (options.isSet(roomHost) || options.isSet(roomJoin)) {
+                const bool hosts = options.isSet(roomHost);
+                const QString code = options.value(hosts ? roomHost : roomJoin);
+                try {
+                    lcd::OnlineSession::Wish wish;
+                    wish.watches = options.isSet(roomWatch);
+                    wish.server = options.isSet(roomServer) ? options.value(roomServer).toStdString()
+                                                            : window.scene().settings().roomServer;
+                    wish.code = code == "-" ? std::string() : code.toStdString();
+                    wish.hosts = hosts;
+                    window.scene().enterRoom(wish);
+                } catch (const std::exception& e) {
+                    return fail(QString::fromUtf8(e.what()));
+                }
+                if (options.isSet(roomRace)) {
+                    const QStringList race = options.value(roomRace).split(',');
+                    window.scene().raceInRoom(hosts ? race.value(0).toUInt() : 0, race.value(1, "3").toInt(),
+                                              race.value(2) == "rolling", race.value(3).toInt(),
+                                              race.value(4).toInt());
+                }
+            }
             if (options.isSet(replay)) {
                 const QStringList when = options.value(replay).split(',');
                 const double speed = when.size() > 1 ? when[1].toDouble() : 1.0;

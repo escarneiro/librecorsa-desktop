@@ -1,4 +1,5 @@
 #include "content/car_rig.hpp"
+#include "content/track_file.hpp"
 #include "sim/driver_seat.hpp"
 #include "sim/driving_camera.hpp"
 
@@ -67,7 +68,7 @@ TEST_CASE("the views on a car are where the web version has them") {
     int own = 0;
     int without = 0;
     for (const Json& car : reference().at("cars")) {
-        const CarRig rig(carWith(car["cameras"], car["driver"]), car["drop"]);
+        const CarRig rig(carWith(car["cameras"], car["driver"]), car["drop"].get<double>());
         own += car["cameras"].contains("shoulder") && car["driver"];
         without += !car["driver"].get<bool>();
         const CarSeat seat{shiftIn(car["seat"]["cockpit"]), shiftIn(car["seat"]["dash"])};
@@ -120,9 +121,11 @@ TEST_CASE("a seat moves by the web version's steps, within its limits") {
 
 TEST_CASE("every view's camera goes where the web version's does, shaken as it is") {
     REQUIRE(reference().at("drives").size() == 12);
+    const Track track(loadTrack(LCD_REPOSITORY "/test-content/tracks/test_pad/track_data.json"));
     std::map<std::string, double> most;
     double mostMoved = 0.0;
     double worst = 0.0;
+    int bobs = 0;
     for (const Json& drive : reference().at("drives")) {
         const Json& car = reference().at("cars")[drive["car"].get<std::size_t>()];
         const auto modes = drive["modes"].get<std::vector<std::string>>();
@@ -137,7 +140,11 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
         for (auto& [view, eye] : eyes)
             eye.position.z -= shape.middle;
         std::vector<DrivingCamera> cameras(modes.size() + 1);
+        for (DrivingCamera& camera : cameras)
+            camera.setStations(TracksideStations(track));
+        double time = 0.0;
         for (const Json& f : drive["frames"]) {
+            time += f["dt"].get<double>();
             CarPose pose;
             pose.position = vector(f["position"]);
             pose.orientation = turn(f["turn"]);
@@ -145,8 +152,10 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
             pose.longitudinalG = f["g"][0];
             pose.lateralG = f["g"][1];
             pose.verticalG = f["g"][2];
-            const DrivingCamera::Road road{
-                f["travels"].get<std::array<double, 4>>(), {f["kerb"][0], f["kerb"][1]}, f["kmh"]};
+            const DrivingCamera::Road road{f["travels"].get<std::array<double, 4>>(),
+                                           {f["kerb"][0], f["kerb"][1]},
+                                           f["kmh"],
+                                           track.project(pose.position.x, pose.position.z, 0.0).s};
             const DrivingCamera::Head head{
                 .free = drive["head"]["natural"],
                 .driving = f["driving"],
@@ -174,7 +183,13 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
                     f["dt"], view, eye == eyes.end() ? nullptr : &eye->second, pose, shape, road, feel, head);
                 const Json& theirs = f["seen"][i];
                 const Quaternion q = turn(theirs, 3);
-                const double off = std::max({distance(got.place.position, vector(theirs)),
+                // The web's views behind the car bob on kerbs, at any speed; the port's leave that out
+                Vector3 place = vector(theirs);
+                if (traits.chases && road.kerbs.any()) {
+                    place += rotated({0.0, 1.0, 0.0}, pose.orientation) * (-0.018 * std::sin(time * 95.0));
+                    bobs++;
+                }
+                const double off = std::max({distance(got.place.position, place),
                                              distance(got.place.looking, rotated({0.0, 0.0, -1.0}, q)),
                                              distance(got.place.up, rotated({0.0, 1.0, 0.0}, q)),
                                              std::abs(got.fieldOfViewDeg - theirs[7].get<double>())});
@@ -195,6 +210,32 @@ TEST_CASE("every view's camera goes where the web version's does, shaken as it i
     CHECK(most["cockpit"] > 0.001);
     CHECK(mostMoved > 0.05);
     CHECK(most["dash"] > 0.004);
+    CHECK(bobs > 20);
+}
+
+TEST_CASE("a car standing on a kerb is seen standing still, from every view, however much shake is wanted") {
+    const Track track(loadTrack(LCD_REPOSITORY "/test-content/tracks/test_pad/track_data.json"));
+    const CarEye eye{{0.3, 1.0, 0.0}, 0.0, 60.0};
+    const CarPose car;
+    for (std::size_t i = 0; i < kDrivingViews; i++) {
+        const auto view = static_cast<DrivingView>(i);
+        CAPTURE(traitsOf(view).name);
+        DrivingCamera camera;
+        camera.setStations(TracksideStations(track));
+        const auto look = [&] {
+            return camera.update(0.016, view, traitsOf(view).onCar ? &eye : nullptr, car, {},
+                                 {{}, {true, true}, 0.0}, {.shake = 1.0}, {});
+        };
+        // Trackside closes in for the kerb first
+        DrivingCamera::View before = look();
+        for (int k = 0; k < 1000; k++)
+            before = look();
+        for (int k = 0; k < 30; k++) {
+            const DrivingCamera::View now = look();
+            CHECK(distance(now.place.position, before.place.position) < 1e-5);
+            CHECK(distance(now.place.looking, before.place.looking) < 1e-5);
+        }
+    }
 }
 
 TEST_CASE("the camera key and a closed cabin's exposure are the web version's") {
@@ -214,7 +255,7 @@ TEST_CASE("the camera key and a closed cabin's exposure are the web version's") 
         const auto view = static_cast<DrivingView>(i);
         CHECK(drivingViewNamed(traitsOf(view).name) == view);
     }
-    CHECK_FALSE(drivingViewNamed("tv_side"));
+    CHECK_FALSE(drivingViewNamed("orbit"));
 }
 
 TEST_CASE("a held camera stays still in a pause") {

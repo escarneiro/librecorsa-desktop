@@ -24,11 +24,12 @@ GroundPoint onCar(const ContactBody& car, GroundPoint at) {
 
 } // namespace
 
-void CarsTogether::stirAir(std::span<DrivenCar* const> cars) {
+void CarsTogether::stirAir(std::span<DrivenCar* const> cars, std::span<const WakeCar> more) {
     stirring_.clear();
     for (const DrivenCar* car : cars)
         if (car != nullptr)
             stirring_.push_back({car->place().s, car->place().lateral, car->place().forwards});
+    stirring_.insert(stirring_.end(), more.begin(), more.end());
     std::size_t i = 0;
     for (DrivenCar* car : cars) {
         if (car == nullptr)
@@ -44,11 +45,12 @@ double CarsTogether::across(double s, GroundPoint velocity) const {
     return (velocity.x * right.x + velocity.z * right.z) / orElse(js::hypot(right.x, right.z), 1.0);
 }
 
-std::span<const CarTouch> CarsTogether::part(std::span<DrivenCar* const> cars, double now) {
+std::span<const CarTouch> CarsTogether::part(std::span<DrivenCar* const> cars, double now,
+                                             const std::function<bool(std::size_t, std::size_t)>& may) {
     touches_.clear();
     for (std::size_t i = 0; i < cars.size(); i++) {
         for (std::size_t k = i + 1; cars[i] != nullptr && k < cars.size(); k++) {
-            if (cars[k] == nullptr)
+            if (cars[k] == nullptr || (may && !may(i, k)))
                 continue;
             DrivenCar& a = *cars[i];
             DrivenCar& b = *cars[k];

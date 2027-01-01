@@ -1,5 +1,9 @@
 #include "content/body_floor.hpp"
 
+#include "content/extfx_values.hpp"
+
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <string_view>
@@ -16,6 +20,8 @@ constexpr double kEnough = 0.1;
 /// Triangles are taken apart into pieces of this size, as a long leaning one has many heights (m²)
 constexpr double kPiece = 0.002;
 constexpr double kMostCuts = 16.0;
+/// A body noted to stand further than this from its place in the model is a mistake (m)
+constexpr double kMostRise = 0.25;
 
 std::optional<std::size_t> find(const Model& model, std::string_view name) {
     const auto found = std::ranges::find(model.nodes, name, &Node::name);
@@ -110,6 +116,48 @@ std::optional<double> floorGap(const Model& model, const CarData& car) {
             return height;
     }
     return std::nullopt;
+}
+
+Matrix BodySeat::place() const {
+    const double c = std::cos(tilt);
+    const double s = std::sin(tilt);
+    return {1.0,
+            0.0,
+            0.0,
+            0.0, //
+            0.0,
+            c,
+            -s,
+            0.0, //
+            0.0,
+            s,
+            c,
+            0.0, //
+            0.0,
+            -drop - s * about,
+            about - c * about,
+            1.0};
+}
+
+BodySeat bodySeatOf(const Model& model, const CarData& car) {
+    const nlohmann::json notes = carNotes(model, threeTree(model, ""));
+    const auto front = find(model, "WHEEL_LF");
+    const auto rear = find(model, "WHEEL_LR");
+    if (const auto rest = notes.find("bodyRest"); rest != notes.end() && rest->is_object() && front && rear) {
+        const auto rise = [&](const char* axle) {
+            const auto one = rest->find(axle);
+            return one != rest->end() && one->is_number() ? one->get<double>() : HUGE_VAL;
+        };
+        const std::vector<Matrix> world = model.worldMatrices();
+        const double ahead = world[*front][14];
+        const double behind = world[*rear][14];
+        const double atFront = rise("front");
+        const double atRear = rise("rear");
+        if (std::abs(atFront) <= kMostRise && std::abs(atRear) <= kMostRise && ahead > behind)
+            return {-(atFront + atRear) / 2.0, std::atan((atFront - atRear) / (ahead - behind)),
+                    (ahead + behind) / 2.0};
+    }
+    return floorGap(model, car).value_or(0.0);
 }
 
 } // namespace lcd

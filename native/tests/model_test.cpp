@@ -254,6 +254,65 @@ TEST_CASE("a plain model is read, and an impossible one is refused") {
     CHECK_THROWS_AS(lcd::loadModel("/no/such/file.glb"), std::runtime_error);
 }
 
+TEST_CASE("a mesh that doesn't say how it faces does as its triangles do") {
+    std::string text = triangle(kAccessor);
+    text.replace(text.find(R"(, "NORMAL": 0)"), 13, "");
+    const lcd::Model model = lcd::parseModel(glb(text, kData));
+    const lcd::MeshPart& part = model.meshes[0].parts[0];
+    REQUIRE(part.vertices.size() == 3);
+    for (const lcd::Vertex& v : part.vertices)
+        CHECK(v.normal == std::array{0.0F, 0.0F, 1.0F});
+    // Without places there is nothing to draw
+    std::string lost = triangle(kAccessor);
+    lost.replace(lost.find(R"("POSITION": 0, )"), 15, "");
+    CHECK_THROWS_AS(lcd::parseModel(glb(lost, kData)), std::runtime_error);
+}
+
+TEST_CASE("the colours at a model's vertices are read, however the file keeps them") {
+    // The triangle, then its colours in a view of their own
+    const auto coloured = [](const std::string& accessor, const std::vector<float>& colours) {
+        std::vector<float> data = kData;
+        data.insert(data.end(), colours.begin(), colours.end());
+        const std::string bytes = std::to_string(data.size() * 4);
+        return lcd::parseModel(glb(R"({"asset": {"version": "2.0"}, "buffers": [{"byteLength": )" + bytes +
+                                       R"(}], "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0,
+            "byteOffset": 36, "byteLength": )" +
+                                       std::to_string(colours.size() * 4) + R"(}], "accessors": [)" +
+                                       kAccessor + ", " + accessor +
+                                       R"(], "meshes": [{"primitives": [{"attributes": {"POSITION": 0,
+            "NORMAL": 0, "COLOR_0": 1}}]}]})",
+                                   data))
+            .meshes[0]
+            .parts[0]
+            .colours;
+    };
+    using Colours = std::vector<lcd::VertexColour>;
+    CHECK(lcd::parseModel(glb(triangle(kAccessor), kData)).meshes[0].parts[0].colours.empty());
+    // Too much and too little are brought in; without an alpha it is there whole
+    CHECK(coloured(R"({"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"})",
+                   {0.0F, 0.5F, 1.0F, -1.0F, 2.0F, 0.25F, 1.0F, 1.0F, 1.0F}) ==
+          Colours{{0, 32768, 65535, 65535}, {0, 65535, 16384, 65535}, {65535, 65535, 65535, 65535}});
+    CHECK(coloured(R"({"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4"})",
+                   {0.0F, 0.2F, 0.4F, 0.6F, 1.0F, 1.0F, 1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F}) ==
+          Colours{{0, 13107, 26214, 39321}, {65535, 65535, 65535, 0}, {0, 0, 0, 65535}});
+    const auto packed = [](const auto& numbers) {
+        std::vector<float> out(sizeof numbers / sizeof(float));
+        std::memcpy(out.data(), numbers.data(), sizeof numbers);
+        return out;
+    };
+    CHECK(coloured(
+              R"({"bufferView": 1, "componentType": 5121, "normalized": true, "count": 3, "type": "VEC4"})",
+              packed(std::array<std::uint8_t, 12>{0, 1, 2, 3, 128, 254, 255, 0, 7, 8, 9, 10})) ==
+          Colours{{0, 257, 514, 771}, {32896, 65278, 65535, 0}, {1799, 2056, 2313, 2570}});
+    CHECK(coloured(
+              R"({"bufferView": 1, "componentType": 5123, "normalized": true, "count": 3, "type": "VEC4"})",
+              packed(std::array<std::uint16_t, 12>{0, 1, 2, 3, 40000, 65534, 65535, 0, 7, 8, 9, 10})) ==
+          Colours{{0, 1, 2, 3}, {40000, 65534, 65535, 0}, {7, 8, 9, 10}});
+    CHECK_THROWS_AS(coloured(R"({"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3"})",
+                             std::vector<float>(9, 1.0F)),
+                    std::runtime_error);
+}
+
 TEST_CASE("damaged files are refused or read, and never worse") {
     const std::vector<std::byte> good = bytesOf(kBonneville);
     REQUIRE(good.size() > 7'000'000);

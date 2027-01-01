@@ -43,19 +43,22 @@ class ModsModel : public QObject {
     Q_PROPERTY(bool usualFolder READ usualFolder NOTIFY changed)
     Q_PROPERTY(bool folderThere READ folderThere NOTIFY changed)
     /// The folder looked in, for what `look` was asked to: {path, shown, above, entries, more, loading,
-    /// hint}, `above` "" at the top. An entry is {name, path, kind, detail}; its kind "folder", "zip",
-    /// "package", "closed" (an archive that can't be read), or a `Convertible`'s, which has {inside, file,
-    /// archive, key, imported} too.
+    /// hint}, `above` "" at the top. An entry is {name, path, kind, detail}; its kind "folder", "archive",
+    /// "package", or a `Convertible`'s, which has {inside, file, archive, key, imported} too.
     Q_PROPERTY(QVariantMap shelf READ shelf NOTIFY shelfChanged)
     /// The keys of the cars and circuits picked for the converter
     Q_PROPERTY(QStringList picked READ picked NOTIFY pickedChanged)
     /// There is a circuit among them
     Q_PROPERTY(bool pickedCircuits READ pickedCircuits NOTIFY pickedChanged)
     Q_PROPERTY(QObject* converter READ converterPanel CONSTANT)
+    /// Whose cars and circuits come with the game: [{title, lead}], for the Credits panel, `lead` in styled text
+    Q_PROPERTY(QVariantList shippedCredits READ shippedCredits NOTIFY changed)
 
 public:
     explicit ModsModel(QObject* parent = nullptr);
     ~ModsModel() override;
+
+    QVariantList shippedCredits() const { return shippedCredits_; }
 
     /// Where packages are, and those found there at the start
     /// @param usual the player's own folder when none was chosen
@@ -84,7 +87,7 @@ public:
     /// Reads the packages again, as when the panel opens
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void switchPackage(const QString& id, bool on);
-    /// A zip or a folder on the disk. On another thread; `busy` says while it runs.
+    /// An archive or a folder on the disk. On another thread; `busy` says while it runs.
     Q_INVOKABLE void importFrom(const QString& path);
     Q_INVOKABLE void remove(const QString& id);
     /// The player's own folder, made if there is none, in the system's file manager
@@ -94,7 +97,7 @@ public:
     Q_INVOKABLE bool useFolder(const QString& path);
     /// Places to start looking from: [{name, path}]; with "game", Assetto Corsa's own first
     Q_INVOKABLE QVariantList startingPoints(const QString& what) const;
-    /// Looks in a folder ("" for the first starting point) for "zip" packages, a "folder" that is one, a
+    /// Looks in a folder ("" for the first starting point) for "archive" packages, a "folder" that is one, a
     /// "place" to keep packages in, or another "game"'s cars and circuits, for which it may be an archive too
     Q_INVOKABLE void look(const QString& path, const QString& what);
     /// Picks one of the shelf's cars and circuits for the converter, or puts it back; all of them, or none
@@ -145,6 +148,7 @@ private:
     int looks_ = 0;
     std::map<QString, std::filesystem::path> removable_;
     std::function<std::string(const std::filesystem::path&)> remover_;
+    QVariantList shippedCredits_;
     QVariantList packages_;
     bool changed_ = false;
     QString busy_;

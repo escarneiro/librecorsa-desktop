@@ -1,5 +1,6 @@
 #include "content/player_settings.hpp"
 
+#include "content/driver_name.hpp"
 #include "content/json_numbers.hpp"
 #include "content/locale_text.hpp"
 #include "content/mod_manifest.hpp"
@@ -101,6 +102,29 @@ constexpr std::initializer_list<const char*> kHudLayouts{
 /// `rounded` to a whole one too, `whole` takes only whole ones in the range, `boolean` takes true or false,
 /// `choice` one of its words, `oneOf` one of its numbers, `autoOr` "auto" or one of its numbers (kept as a
 /// word); anything else, or nothing, leaves the default. `text` is whatever its function makes of a text
+std::string plainText(std::string_view text) {
+    // Not through the middle of a character, which a file can't keep
+    std::size_t end = std::min<std::size_t>(text.size(), 256);
+    while (end > 0 && end < text.size() && (static_cast<unsigned char>(text[end]) & 0xc0) == 0x80)
+        end--;
+    std::string out(text.substr(0, end));
+    std::erase_if(out, [](char c) { return static_cast<unsigned char>(c) < ' ' || c == 0x7f; });
+    return out;
+}
+
+/// The web version's for none
+std::string serverOf(std::string_view text) {
+    std::string out = plainText(text);
+    std::erase(out, ' ');
+    return out.empty() ? kRoomServer : out;
+}
+
+/// "turn:" or "turns:" and an address, else nothing
+std::string relayOf(std::string_view text) {
+    const std::string kept = plainText(text);
+    return kept.starts_with("turn:") || kept.starts_with("turns:") ? kept : std::string();
+}
+
 template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.wholeOrNone({"cockpitFovDeg"}, s.cockpitFieldOfView, kNarrowestView, kWidestView);
     visit.seats({"cameraNudges"}, s.seats);
@@ -129,6 +153,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
     visit.boolean({"autoClutch"}, s.autoClutch);
+    visit.boolean({"autoOvertake"}, s.autoOvertake);
     visit.choice({"padSensitivity"}, s.padSensitivity, {"smooth", "default", "sharp"});
 
     visit.boolean({"pitGuide"}, s.pitGuide);
@@ -215,6 +240,16 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"audio", "uiSound"}, s.audio.uiSound);
     visit.choice({"audio", "uiSoundSet"}, s.audio.uiSoundSet, {"felt", "desk", "marimba"});
     visit.number({"audio", "uiSoundVolume"}, s.audio.uiSoundVolume, 0.0, 1.0);
+    visit.boolean({"audio", "spotter"}, s.audio.spotter);
+    visit.number({"audio", "spotterVolume"}, s.audio.spotterVolume, 0.0, 1.0);
+    visit.choice({"audio", "spotterVoice"}, s.audio.spotterVoice, {"jim", "clare", "geoffrey"});
+    visit.boolean({"audio", "spotterRadio"}, s.audio.spotterRadio);
+    visit.number({"audio", "menuMusic"}, s.audio.menuMusic, 0.0, 1.0);
+    visit.number({"audio", "raceMusic"}, s.audio.raceMusic, 0.0, 1.0);
+    visit.number({"audio", "replayMusic"}, s.audio.replayMusic, 0.0, 1.0);
+    visit.boolean({"audio", "raceMusicOn"}, s.audio.raceMusicOn);
+    visit.names({"audio", "musicOff"}, s.audio.musicOff);
+    visit.boolean({"audio", "musicMuted"}, s.audio.musicMuted);
     visit.choice({"ui", "units", "speed"}, s.speedUnit, {"kmh", "mph"});
     visit.number({"hud", "scale"}, s.hudScale, 0.75, 1.5);
     visit.boolean({"hud", "radar"}, s.radar);
@@ -235,6 +270,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.choice({"hud", "towerGaps"}, s.towerGaps, {"interval", "leader"});
     visit.choice({"hud", "raceMessages"}, s.raceMessages, {"all", "penalties"});
     visit.boolean({"hud", "raceEventCards"}, s.raceCards);
+    visit.boolean({"hud", "preRaceShow"}, s.preRaceShow);
     visit.boolean({"hud", "fullPodium"}, s.fullPodium);
     visit.boolean({"hud", "gtLike", "startCamera"}, s.startCamera);
     visit.boolean({"hud", "gtLike", "order"}, s.gtLike.order);
@@ -312,6 +348,14 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.byPreset({"graphics", "carMirrors"}, s.carMirrors, s.quality != "low");
     visit.boolean({"graphics", "roadDetailBlur"}, s.roadBlur);
     visit.autoOr({"graphics", "maxVisibleCars"}, s.mostCars, {0, 20, 12, 8, 4});
+    visit.text({"profile", "name"}, s.driverName, driverNameOf);
+    visit.boolean({"profile", "generated"}, s.driverNameMadeUp);
+    visit.boolean({"desktop", "nameAsked"}, s.driverNameAsked);
+    visit.text({"desktop", "roomServer"}, s.roomServer, serverOf);
+    visit.text({"desktop", "relay"}, s.relay, relayOf);
+    visit.text({"desktop", "relayUser"}, s.relayUser, plainText);
+    visit.text({"desktop", "relayPassword"}, s.relayPassword, plainText);
+    visit.boolean({"desktop", "hideRoomCode"}, s.hideRoomCode);
     visit.text({"profile", "code"}, s.driverCode, driverCodeOf);
     visit.text({"profile", "color"}, s.driverColour, driverColourOf);
     visit.number({"cameraFeel", "speedFov"}, s.cameraFeel.widening, 0.0, 1.0);
@@ -471,13 +515,14 @@ TunerPreset presetIn(const Json& raw, const TunerPreset& usual) {
     out.shortLabel = text("shortLabel", usual.shortLabel, 4, true);
     const Json* patch = field(raw, "patch");
     if (patch != nullptr && patch->is_object()) {
-        for (std::size_t i = 0; i < kTunerDials; i++)
+        for (std::size_t i = 0; i < kNumberDials; i++)
             out.dials[i] = keptDial(static_cast<TunerDial>(i),
                                     number(field(*patch, std::string(kTunerDialNames[i]).c_str())));
         if (const Json* mode = field(*patch, "ersMode"); mode && mode->is_string())
-            for (const char* known : {"CHR", "LIC", "BAL", "RAC", "PSH"})
-                if (shortened(mode->get<std::string>(), 8, true) == known)
-                    out.ersMode = known;
+            for (std::size_t i = 0; i < kEnergyModes; i++)
+                if (shortened(mode->get<std::string>(), 8, true) == kEnergyModeNames[i])
+                    out.dials[static_cast<std::size_t>(TunerDial::EnergyMode)] =
+                        energyOnDial(static_cast<EnergyMode>(i));
         if (const double mode = number(field(*patch, "driveMode")); std::isfinite(mode))
             out.driveMode = js::round(clamp(mode, 0.0, 7.0));
     }
@@ -486,9 +531,8 @@ TunerPreset presetIn(const Json& raw, const TunerPreset& usual) {
         out.dials[static_cast<std::size_t>(TunerDial::TractionLevel)].reset();
     if (number(field(raw, "absScale")) != kAbsScale)
         out.dials[static_cast<std::size_t>(TunerDial::AbsLevel)].reset();
-    if (out.dials == GarageTuner{} && out.ersMode.empty() && !out.driveMode) {
+    if (out.dials == GarageTuner{} && !out.driveMode) {
         out.dials = usual.dials;
-        out.ersMode = usual.ersMode;
         out.driveMode = usual.driveMode;
     }
     return out;
@@ -496,11 +540,11 @@ TunerPreset presetIn(const Json& raw, const TunerPreset& usual) {
 
 Json jsonOf(const TunerPreset& preset) {
     Json patch = Json::object();
-    for (std::size_t i = 0; i < kTunerDials; i++)
+    for (std::size_t i = 0; i < kNumberDials; i++)
         if (preset.dials[i])
             patch[std::string(kTunerDialNames[i])] = *preset.dials[i];
-    if (!preset.ersMode.empty())
-        patch["ersMode"] = preset.ersMode;
+    if (const auto& mode = preset.dials[static_cast<std::size_t>(TunerDial::EnergyMode)])
+        patch["ersMode"] = kEnergyModeNames[static_cast<std::size_t>(energyAt(*mode))];
     if (preset.driveMode)
         patch["driveMode"] = *preset.driveMode;
     return {{"id", preset.id}, {"name", preset.name},       {"shortLabel", preset.shortLabel},
@@ -619,6 +663,17 @@ struct Reader {
             value = v->get<std::string>();
     }
     void modsOff(Path path, std::vector<std::string>& ids) const { idList(path, ids, kModsOffMost); }
+    /// Files' names among them, so in any letters
+    void names(Path path, std::vector<std::string>& list) const {
+        list.clear();
+        const Json* v = at(doc, path);
+        if (v == nullptr || !v->is_array())
+            return;
+        for (const Json& name : *v)
+            if (name.is_string() && !name.get<std::string>().empty() && list.size() < kModsOffMost &&
+                std::ranges::find(list, name.get<std::string>()) == list.end())
+                list.push_back(name.get<std::string>());
+    }
     void path(Path path, std::optional<std::string>& value) const {
         if (const Json* v = at(doc, path); v && v->is_string() && !v->get<std::string>().empty())
             value = v->get<std::string>();
@@ -859,6 +914,7 @@ struct Writer {
         if (value)
             placeOf(doc, path) = *value;
     }
+    void names(Path path, const std::vector<std::string>& list) const { placeOf(doc, path) = list; }
     void modsOff(Path path, const std::vector<std::string>& ids) const {
         if (!ids.empty() || at(doc, path) != nullptr)
             placeOf(doc, path) = ids;
@@ -1011,6 +1067,7 @@ struct Lister {
     void idList(Path, const std::vector<std::string>&, std::size_t) const {}
     void id(Path, const std::optional<std::string>&) const {}
     void modsOff(Path, const std::vector<std::string>&) const {}
+    void names(Path, const std::vector<std::string>&) const {}
     void path(Path, const std::optional<std::string>&) const {}
     void carSkins(Path, const std::map<std::string, std::string>&) const {}
     // The bindings have a model of their own (app/control_bindings.hpp)
@@ -1108,6 +1165,7 @@ struct Setter {
     void idList(Path, std::vector<std::string>&, std::size_t) const {}
     void id(Path, std::optional<std::string>&) const {}
     void modsOff(Path, std::vector<std::string>&) const {}
+    void names(Path, std::vector<std::string>&) const {}
     void path(Path, std::optional<std::string>&) const {}
     void carSkins(Path, std::map<std::string, std::string>&) const {}
     void keys(KeyBindings&) const {}
@@ -1351,7 +1409,11 @@ WheelSettings withWheelType(const WheelSettings& wheel, const std::string& type)
 
 PlayerSettings SettingsFile::load() {
     problem_.clear();
-    return parsed(read(path_, problem_));
+    const Json doc = read(path_, problem_);
+    PlayerSettings out = parsed(doc);
+    const Json* const said = at(doc, {"profile", "generated"});
+    nameless_ = out.driverName == PlayerSettings{}.driverName && (said == nullptr || !said->is_boolean());
+    return out;
 }
 
 void SettingsFile::save(const PlayerSettings& settings) {

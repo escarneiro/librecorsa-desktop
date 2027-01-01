@@ -17,6 +17,8 @@ namespace lcd {
 
 namespace {
 
+#include "shaders/coloured_field.frag.h"
+#include "shaders/coloured_field.vert.h"
 #include "shaders/field.frag.h"
 #include "shaders/field.vert.h"
 #include "shaders/field_shadow.frag.h"
@@ -30,6 +32,7 @@ struct PartConstants {
     std::uint32_t firstBone;
     std::int32_t toSkinned;
     std::uint32_t cascade;
+    std::int32_t toColours;
 };
 struct CarConstants {
     std::array<float, 4> grime;
@@ -158,8 +161,10 @@ void CarField::createSets(const ModelView& circuit, std::size_t framesInFlight) 
 void CarField::createPipelines(Both& made, bool multisampled) const {
     const std::array layouts{frameLayout_, models_.front().kind.model->textureLayout(), fieldLayout_};
     PipelineOptions options;
-    options.vertex = field_vert;
-    options.fragment = field_frag;
+    const bool coloured =
+        std::ranges::any_of(models_, [](const Model& model) { return model.kind.model->coloured(); });
+    options.vertex = coloured ? std::span<const std::uint32_t>(coloured_field_vert) : field_vert;
+    options.fragment = coloured ? std::span<const std::uint32_t>(coloured_field_frag) : field_frag;
     options.colourFormat = kSceneFormat;
     options.samples = sceneSamples(multisampled);
     options.vertexBytes = sizeof(Vertex);
@@ -230,7 +235,7 @@ void CarField::prepare(std::size_t frame, std::span<const FieldCar> cars, const 
 
 void CarField::fill(std::span<const FieldCar> cars, bool finishes) {
     cars_.clear();
-    ghost_.reset();
+    ghostNodes_.clear();
     std::vector<CarConstants> constants;
     std::vector<Mat4> nodes;
     std::vector<PartState> states;
@@ -240,10 +245,8 @@ void CarField::fill(std::span<const FieldCar> cars, bool finishes) {
         const ModelParts& parts = *model.kind.model;
         if (car.nodes.size() != parts.rest().size() || car.paint >= model.kind.paints.size())
             throw std::logic_error("This isn't a car of that kind");
-        if (car.ghost) {
-            ghost_ = static_cast<std::uint32_t>(cars_.size());
-            ghostNodes_ = car.nodes;
-        }
+        if (car.ghost)
+            ghostNodes_.emplace(static_cast<std::uint32_t>(cars_.size()), car.nodes);
         cars_.push_back({car.kind, car.paint, car.place, car.plainer});
         const bool detailed = finishes && !car.ghost;
         const auto firstNode = static_cast<std::uint32_t>(nodes.size());
@@ -300,7 +303,8 @@ void CarField::look(std::size_t picture, const ModelView::Scene& scene) {
     const Vec3& eye = scene.camera.position;
     pictures_[picture].turned = isTurned(scene.camera.axes);
     pictures_[picture].eye = eye;
-    pictures_[picture].ghost = false;
+    std::vector<std::uint32_t>& ghosts = pictures_[picture].ghosts;
+    ghosts.clear();
     // A metre's pixels, a metre away
     const double pixels = scene.pixelsTall / (2.0 * std::tan(double{scene.camera.fieldOfView} / 2.0));
     std::array<std::optional<std::size_t>, kMostCars> levels;
@@ -309,15 +313,19 @@ void CarField::look(std::size_t picture, const ModelView::Scene& scene) {
         const Model& model = models_[car.model];
         if (!inPicture(toPicture, car.place, model.reach))
             continue;
-        if (i == ghost_) {
-            pictures_[picture].ghost = true;
-            const std::array<std::uint32_t, 1> itself{*ghost_};
-            frames_[frame_].seen->write(std::as_bytes(std::span(itself)),
-                                        (picture * kSeenEach + kSeenEach - 1) * sizeof(std::uint32_t));
+        if (const auto itself = static_cast<std::uint32_t>(i); ghostNodes_.contains(itself)) {
+            ghosts.push_back(itself);
             continue;
         }
         const double away = std::max(0.1, double{distance(car.place, eye)});
         levels[i] = model.size * pixels / away < farPixels_ ? 2U : car.plainer ? 1U : 0U;
+    }
+    if (!ghosts.empty()) {
+        // Each lets the ones behind it through
+        std::ranges::stable_sort(ghosts, std::greater<>{},
+                                 [&](std::uint32_t car) { return distance(cars_[car].place, eye); });
+        frames_[frame_].seen->write(std::as_bytes(std::span(ghosts)),
+                                    (picture * kSeenEach + kGhosts) * sizeof(std::uint32_t));
     }
     group(picture, levels, eye);
 }
@@ -326,7 +334,8 @@ void CarField::lookFromSun(std::size_t cascade, const SunCascade& map) {
     std::array<std::optional<std::size_t>, kMostCars> levels;
     for (std::size_t i = 0; i < cars_.size(); i++)
         // The plainer one's shadow can't be told from the whole one's
-        if (i != ghost_ && reaches(map.draw, cars_[i].place, models_[cars_[i].model].reach))
+        if (!ghostNodes_.contains(static_cast<std::uint32_t>(i)) &&
+            reaches(map.draw, cars_[i].place, models_[cars_[i].model].reach))
             levels[i] = 1U;
     group(cascade, levels, {});
 }
@@ -391,7 +400,8 @@ void CarField::drawShadow(VkCommandBuffer commands, std::size_t cascade) const {
             const PartConstants constants{
                 part.material,  static_cast<std::uint32_t>(part.node),
                 part.index,     part.skin ? parts.skins()[*part.skin].first : kNoBones,
-                part.toSkinned, static_cast<std::uint32_t>(cascade)};
+                part.toSkinned, static_cast<std::uint32_t>(cascade),
+                part.toColours};
             vkCmdPushConstants(commands, pipeline.layout(), kBothStages, 0, sizeof constants, &constants);
             for (const Group& group : picture.groups[m]) {
                 const ModelParts::Part::Triangles& triangles = part.levels[group.level];
@@ -415,7 +425,7 @@ void CarField::drawSolid(VkCommandBuffer commands) const {
 
 void CarField::drawSeeThrough(VkCommandBuffer commands) const {
     draw(commands, kScene, scene_, true);
-    drawGhost(commands, kScene, scene_);
+    drawGhosts(commands, kScene, scene_);
 }
 
 void CarField::prepareAside(std::uint32_t picture, const ModelView::Scene& scene) {
@@ -430,7 +440,7 @@ void CarField::drawAsideSeeThrough(VkCommandBuffer commands, std::uint32_t pictu
     draw(commands, kFirstAside + picture, aside_, true);
     // In the mirrors, but not in what the player's car reflects
     if (picture == ModelView::kMirrorsAside || picture == ModelView::kStripAside)
-        drawGhost(commands, kFirstAside + picture, aside_);
+        drawGhosts(commands, kFirstAside + picture, aside_);
 }
 
 void CarField::setPart(VkCommandBuffer commands, const Pipeline& pipeline, const ModelParts& parts,
@@ -444,14 +454,21 @@ void CarField::setPart(VkCommandBuffer commands, const Pipeline& pipeline, const
     vkCmdSetDepthWriteEnable(commands, look.depthWrite ? VK_TRUE : VK_FALSE);
     const PartConstants constants{part.material,  static_cast<std::uint32_t>(part.node),
                                   part.index,     part.skin ? parts.skins()[*part.skin].first : kNoBones,
-                                  part.toSkinned, 0};
+                                  part.toSkinned, 0,
+                                  part.toColours};
     vkCmdPushConstants(commands, pipeline.layout(), kBothStages, 0, sizeof constants, &constants);
 }
 
-void CarField::drawGhost(VkCommandBuffer commands, std::size_t picture, const Both& pipelines) const {
-    if (!pictures_[picture].ghost)
-        return;
-    const Seen& car = cars_[*ghost_];
+void CarField::drawGhosts(VkCommandBuffer commands, std::size_t picture, const Both& pipelines) const {
+    for (std::size_t i = 0; i < pictures_[picture].ghosts.size(); i++)
+        drawGhost(commands, picture, pipelines, i);
+}
+
+void CarField::drawGhost(VkCommandBuffer commands, std::size_t picture, const Both& pipelines,
+                         std::size_t ghost) const {
+    const std::uint32_t which = pictures_[picture].ghosts[ghost];
+    const Seen& car = cars_[which];
+    const std::vector<Mat4>& nodes = ghostNodes_.at(which);
     const Model& model = models_[car.model];
     const ModelParts& parts = *model.kind.model;
     // Each part lets the ones behind it through: the farthest first
@@ -459,8 +476,8 @@ void CarField::drawGhost(VkCommandBuffer commands, std::size_t picture, const Bo
     for (const std::vector<ModelParts::Part>* list : {&model.solid, &model.seeThrough})
         for (const ModelParts::Part& part : *list)
             if (part.levels[0].indexCount > 0)
-                order.emplace_back(
-                    distance(transform(ghostNodes_[part.node], part.centre), pictures_[picture].eye), &part);
+                order.emplace_back(distance(transform(nodes[part.node], part.centre), pictures_[picture].eye),
+                                   &part);
     std::ranges::stable_sort(order, std::greater<>{}, &std::pair<float, const ModelParts::Part*>::first);
     const Pipeline& pipeline = *pipelines[wet_ ? 1 : 0].seeThrough;
     parts.bind(commands);
@@ -472,7 +489,8 @@ void CarField::drawGhost(VkCommandBuffer commands, std::size_t picture, const Bo
         vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout(), 1, 1, &textures,
                                 0, nullptr);
         vkCmdDrawIndexed(commands, part->levels[0].indexCount, 1, part->levels[0].firstIndex,
-                         part->firstVertex, static_cast<std::uint32_t>(picture * kSeenEach + kSeenEach - 1));
+                         part->firstVertex,
+                         static_cast<std::uint32_t>(picture * kSeenEach + kGhosts + ghost));
     }
 }
 

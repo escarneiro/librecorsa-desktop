@@ -8,6 +8,9 @@ import "../ui"
 Column {
     id: credits
 
+    /// [{title, lead, car}]
+    property var shipped: []
+
     readonly property bool twoColumns: width >= 2 * 320 + 32
     readonly property real columnWidth: twoColumns ? (width - 32) / 2 : width
 
@@ -26,6 +29,9 @@ Column {
         { title: "Physics data",
           lead: "Volkswagen Scirocco GTX 16V, the road car the Bonneville's physics build on: from the Assetto Corsa car by "
                 + link("https://www.gtplanet.net/forum/members/pfalzdriver.315633/", "Pfalzdriver") + ", used in LibreCorsa with the author's permission." },
+        { title: "Spotter",
+          lead: "Its three voices, by " + link("https://github.com/adamikoo", "adamikoo") + " with " + link("https://huggingface.co/hexgrad/Kokoro-82M", "Kokoro-82M")
+                + " · " + link("http://www.apache.org/licenses/LICENSE-2.0", "Apache 2.0") },
         { title: "Circuit",
           lead: "Test Pad, made for LibreCorsa from code · " + link("https://creativecommons.org/publicdomain/zero/1.0/", "CC0 1.0") }
     ]
@@ -66,6 +72,54 @@ Column {
         lineHeightFactor: 1.375
         wrapMode: Text.Wrap
         text: "A native desktop version of LibreCorsa, the open-source racing sim, ported from its web version to C++, Vulkan, Qt and SDL, and checked against it."
+    }
+
+    // Who made the cars and circuits that come with the game, from their own packages. None in a build without them.
+    Column {
+        objectName: "shippedCredits"
+        width: parent.width
+        visible: credits.shipped.length > 0
+        spacing: 12
+
+        Repeater {
+            model: [
+                { heading: "The cars", rows: credits.shipped.filter(c => c.car) },
+                { heading: "The circuits", rows: credits.shipped.filter(c => !c.car) }
+            ]
+            delegate: Column {
+                id: kind
+
+                required property var modelData
+
+                width: parent.width
+                visible: modelData.rows.length > 0
+                spacing: 12
+
+                UiText {
+                    width: parent.width
+                    role: "title"
+                    text: kind.modelData.heading
+                }
+                Grid {
+                    width: parent.width
+                    columns: credits.twoColumns ? 2 : 1
+                    columnSpacing: 32
+
+                    Repeater {
+                        model: kind.modelData.rows
+                        delegate: CreditRow {
+                            width: credits.columnWidth
+                        }
+                    }
+                }
+            }
+        }
+        UiText {
+            width: parent.width
+            topPadding: 14
+            role: "title"
+            text: "The game"
+        }
     }
 
     Grid {

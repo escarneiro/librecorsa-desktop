@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/race_drivers.hpp"
+#include "career/driven_round.hpp"
 #include "hud/podium_board.hpp"
 #include "sim/podium.hpp"
 #include "sim/show_cameras.hpp"
@@ -26,8 +27,9 @@ class RaceShow : public QObject {
     Q_PROPERTY(QString podium READ podiumStage NOTIFY podiumChanged)
     /// The first three among the cars: {position, code, colour, player}, the first first
     Q_PROPERTY(QVariantList places READ places NOTIFY podiumChanged)
-    /// {podium: [{position, code, colour, player, gap, tone}], rest: as podium, apart, laps, fastest: {code,
-    /// colour, player, lap}}, empty without it
+    /// A driver is RaceDrivers::driver's.
+    /// {podium: [{position, ...driver, gap, tone}], rest: as podium, apart, laps, round, fastest: {...driver,
+    /// lap}, championship: {scored, place, moved, total}}, empty without it
     Q_PROPERTY(QVariantMap board READ board NOTIFY boardChanged)
     /// Of the board's time, 0 to 1
     Q_PROPERTY(double boardShare READ boardShare NOTIFY boardTimeChanged)
@@ -44,8 +46,14 @@ public:
         /// None without one
         std::shared_ptr<const RaceState> race;
         RaceDrivers drivers;
+        /// What the race does to the player's championship, in a career's round
+        std::optional<career::Championship> career{};
+        /// The round it is, in words; "" outside a career
+        QString round{};
         /// The race's result is on the screen
         bool result = false;
+        /// The show before the round is on, or to come at these lights: no other camera then
+        bool preRace = false;
         /// Since the last frame, 0 in a pause
         double seconds = 0.0;
     };
@@ -93,6 +101,9 @@ private:
     Podium::Stage told_ = Podium::Stage::None;
     std::shared_ptr<const RaceState> race_;
     RaceDrivers drivers_;
+    std::optional<career::Championship> career_;
+    QString round_;
+    std::optional<career::Championship> shownCareer_;
     hud::PodiumBoard board_;
     QVariantMap shownBoard_;
 };

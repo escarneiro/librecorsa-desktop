@@ -5,6 +5,7 @@
 #include "app/hud_tables.hpp"
 #include "hud/blade.hpp"
 #include "hud/cars_about.hpp"
+#include "hud/flap_words.hpp"
 #include "hud/frame_rate.hpp"
 #include "hud/hud_map.hpp"
 #include "hud/hud_notices.hpp"
@@ -66,6 +67,20 @@ class HudModel : public QObject {
     Q_PROPERTY(double fullRevs READ fullRevs NOTIFY changed)
     Q_PROPERTY(double rpmBar READ rpmBar NOTIFY changed)
     Q_PROPERTY(QColor rpmColor READ rpmColor NOTIFY changed)
+    /// A hybrid's battery, in the revs' place: charge, bar, colour, word, wordColour; empty for other cars
+    Q_PROPERTY(QVariantMap energy READ energy NOTIFY changed)
+    /// What else the layouts say of it (empty without a battery): {charge (percent), kw (below 0 it charges),
+    /// state (hud::EnergyState: "deploy"), boosts (the driver's button), of2026, overtake ("", "on", "auto",
+    /// "available", "locked", "lowGrip"), lowGrip, mode ("Attack", empty without one), code ("PSH"), most,
+    /// regen (kW, what the driver has set for the motor, on a car with such dials)}
+    Q_PROPERTY(QVariantMap power READ power NOTIFY powerChanged)
+    /// The moving wing (hud::FlapReadout): {label, open, armed, queued, onStraights}; empty on a car without
+    /// one
+    Q_PROPERTY(QVariantMap flaps READ flaps NOTIFY powerChanged)
+    /// A single-seater: drawn so from above
+    Q_PROPERTY(bool openCar READ openCar NOTIFY powerChanged)
+    /// What is said of it at the top centre: {badge, text, tone, variant, icon}, or empty
+    Q_PROPERTY(QVariantMap flapNotice READ flapNotice NOTIFY powerChanged)
     Q_PROPERTY(QString lapClock READ lapClock NOTIFY changed)
     Q_PROPERTY(bool lapInvalid READ lapInvalid NOTIFY changed)
     /// The clock's tag, upper case, and its colour
@@ -305,6 +320,9 @@ public:
     void setOneTyre(bool one) { oneTyre_ = one; }
     /// What takes the car back from the autopilot: a key's name, or none for a pedal
     void setTakeOverKey(const QString& key) { takeOverKey_ = key; }
+    /// The free camera is up, and the control that leaves it: its `control`'s name, or a gamepad's `button`
+    /// by its number, or empty when none does
+    void setFreeCamera(std::optional<QVariantMap> leftBy) { freeCamera_ = std::move(leftBy); }
     /// The `hud.raceMessages` setting
     void setMessages(hud::RaceMessages shows) { messages_ = shows; }
     /// The `hud.noticeSize` setting's "compact"
@@ -329,6 +347,11 @@ public:
     double fullRevs() const { return revRange_[1]; }
     double rpmBar() const { return r_.rpmBar; }
     QColor rpmColor() const { return colour(r_.rpmTone); }
+    QVariantMap energy() const;
+    QVariantMap power() const { return power_; }
+    QVariantMap flaps() const { return flaps_; }
+    bool openCar() const { return openCar_; }
+    QVariantMap flapNotice() const { return flapNotice_; }
     QString lapClock() const { return text(r_.lapClock); }
     bool lapInvalid() const { return r_.lapInvalid; }
     QString tag() const;
@@ -429,6 +452,7 @@ signals:
     void lapOpenChanged();
     void suspensionChanged();
     void noticesChanged();
+    void powerChanged();
     void noticesCompactChanged();
     void limitsChanged();
     void pitChanged();
@@ -445,6 +469,7 @@ signals:
 private:
     static QString text(const std::string& s) { return QString::fromStdString(s); }
     void updatePit(const DriveState& car);
+    void updatePower(const DriveState& car, hud::EnergyState state, double nowMs);
     void updateLimits(const DriveState& car, const RaceDrivers& drivers);
     void updateDamage(const DriveState& car, std::uint64_t runId, double nowMs);
     void updateInputs(const DriveState& car, std::uint64_t runId);
@@ -516,6 +541,7 @@ private:
     std::optional<hud::SuspensionCard> suspensionCard_;
     QVariantMap suspension_;
     QString takeOverKey_;
+    std::optional<QVariantMap> freeCamera_;
     QVariantMap inputOff_;
     bool oneTyre_ = false;
     hud::TyreAdvice tyreAdvice_;
@@ -526,6 +552,13 @@ private:
     hud::BladeReadings r_;
     hud::WrongWayWatch wrongWayWatch_;
     hud::FuelUse fuelUse_;
+    hud::HeldEnergy energy_;
+    std::optional<std::uint64_t> energyRun_;
+    QVariantMap power_;
+    QVariantMap flaps_;
+    QVariantMap flapNotice_;
+    bool openCar_ = false;
+    hud::FlapNotices flapNotices_;
     hud::LowFuelWatch lowFuelWatch_;
     bool wrongWay_ = false;
     std::optional<hud::LowFuelWatch::Notice> lowFuel_;

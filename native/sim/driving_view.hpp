@@ -10,7 +10,7 @@ namespace lcd {
 
 /// Where a driven car is watched from: the web's `CameraMode`s (render/camera-modes.ts) that the port has,
 /// its own view over the hood, and the one that the player turns round the car. The camera key goes through
-/// the first nine.
+/// the first nine; the last two have keys of their own.
 enum class DrivingView {
     Cockpit,
     Dash,
@@ -23,9 +23,13 @@ enum class DrivingView {
     Around,
     Shoulder,
     ChaseLow,
-    Helicopter
+    Helicopter,
+    /// The cameras beside the track (sim/trackside_cameras)
+    Trackside,
+    /// Flown by the player (sim/free_camera): never kept
+    Free
 };
-inline constexpr std::size_t kDrivingViews = 12;
+inline constexpr std::size_t kDrivingViews = 14;
 
 /// When a view has the HUD's mirror, if the player leaves it to the game (hud/hud_mirror)
 enum class HudMirror {

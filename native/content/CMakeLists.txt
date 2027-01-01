@@ -5,6 +5,8 @@ find_package(nlohmann_json REQUIRED CONFIG)
 find_package(ICU REQUIRED COMPONENTS uc i18n)
 find_package(PkgConfig REQUIRED)
 find_package(ZLIB REQUIRED)
+# Older ones read few RAR 4 archives ("Parsing filters is unsupported")
+find_package(LibArchive 3.8 REQUIRED)
 pkg_check_modules(LCD_WEBP REQUIRED IMPORTED_TARGET libwebp)
 find_path(LCD_STB_DIR stb_image.h PATH_SUFFIXES stb REQUIRED DOC "Folder of stb_image.h")
 
@@ -37,6 +39,10 @@ add_library(lcd_content STATIC
     car_lamps.hpp
     cabin.cpp
     cabin.hpp
+    formula_car.cpp
+    formula_car.hpp
+    car_look.cpp
+    car_look.hpp
     car_mirrors.cpp
     car_mirrors.hpp
     car_livery.cpp
@@ -64,6 +70,10 @@ add_library(lcd_content STATIC
     convertible.cpp
     convertible.hpp
     crowd.cpp
+    city_streets.cpp
+    city_streets.hpp
+    scenery.cpp
+    scenery.hpp
     crowd.hpp
     flag_posts.cpp
     flag_posts.hpp
@@ -71,6 +81,8 @@ add_library(lcd_content STATIC
     marshal_stations.hpp
     dash_page.cpp
     dash_page.hpp
+    gt3_dash.cpp
+    gt3_dash.hpp
     extfx_values.cpp
     extfx_values.hpp
     game_content.cpp
@@ -92,6 +104,10 @@ add_library(lcd_content STATIC
     lamp_parts.cpp
     driver_record.cpp
     driver_record.hpp
+    js_json.cpp
+    js_json.hpp
+    driver_name.cpp
+    driver_name.hpp
     lap_file.cpp
     lap_file.hpp
     whole_file.cpp
@@ -103,6 +119,8 @@ add_library(lcd_content STATIC
     mod_manifest.hpp
     mod_store.cpp
     mod_store.hpp
+    packed_archive.cpp
+    packed_archive.hpp
     zip_file.cpp
     zip_file.hpp
     model.cpp
@@ -122,6 +140,8 @@ add_library(lcd_content STATIC
     visual_road.cpp
     seam_fill.cpp
     shadow_casters.cpp
+    sight_blockers.cpp
+    sight_blockers.hpp
     circuit_walls.cpp
     other_car.cpp
     other_car.hpp
@@ -149,9 +169,14 @@ set_source_files_properties(ktx2.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
-    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP ZLIB::ZLIB)
+    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP ZLIB::ZLIB LibArchive::LibArchive)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
 lcd_embed(lcd_content cars/nissan-r33-jgtc.json kSkylineR33)
+lcd_embed(lcd_content cars/amg-gt3.json kAmgGt3)
+lcd_embed(lcd_content cars/lc-gt3.json kLcGt3)
+lcd_embed(lcd_content cars/lc-lmdh.json kLcLmdh)
+lcd_embed(lcd_content cars/lc25.json kLc25)
+lcd_embed(lcd_content cars/lc26.json kLc26)
 lcd_embed(lcd_content cars/nissan-r32-jtcc.json kSkylineR32)
 lcd_embed(lcd_content cars/stand-in-driver.glb kStandInDriver)
 lcd_embed(lcd_content setup-share-cars.json kShareCars)

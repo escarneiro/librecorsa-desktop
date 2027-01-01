@@ -167,6 +167,25 @@ bool canStillCover(double gap, double closing) {
     return gap > 0.6 * kRacerLength + 0.8 * js::max(0.0, closing);
 }
 
+BatteryUse batteryUse(const BatteryChoice& of) {
+    // Below the one it saves, until it is over the other
+    constexpr double kEmpty = 0.18;
+    constexpr double kBack = 0.28;
+    // Alone it saves below this, and goes on up to the other
+    constexpr double kAlone = 0.45;
+    constexpr double kAloneUntil = 0.55;
+    /// s
+    constexpr double kHolds = 2.0;
+    const double charge = std::isfinite(of.charge) ? clamp(of.charge, 0.0, 1.0) : 1.0;
+    const bool saves = of.before == BatteryUse::Saves;
+    if (of.flagged || charge <= kEmpty || (saves && charge < kBack))
+        return BatteryUse::Saves;
+    const BatteryUse wanted = of.fights                                             ? BatteryUse::Attacks
+                              : of.alone && charge < (saves ? kAloneUntil : kAlone) ? BatteryUse::Saves
+                                                                                    : BatteryUse::Even;
+    return wanted != of.before && of.since < kHolds ? of.before : wanted;
+}
+
 double pressureFrom(double gap, double closing) {
     if (!std::isfinite(gap) || gap <= 0.0 || gap >= 24.0 || closing < -2.5)
         return 0.0;
@@ -195,7 +214,7 @@ std::optional<Slip> slipUnder(const UnderPressure& of, double seconds, double no
         out.kind = Slip::Kind::ExitSnap;
     else
         return std::nullopt;
-    out.severity = js::max(0.25, js::min(1.0, (0.45 + 0.55 * dice()) * (0.7 + 0.3 * of.pressure)));
+    out.severity = js::max(0.25, js::min(1.0, (0.45 + 0.55 * dice()) * of.costs * (0.7 + 0.3 * of.pressure)));
     const double chance = dice();
     out.seconds = out.kind == Slip::Kind::Lockup       ? 1.1 + 0.6 * chance
                   : out.kind == Slip::Kind::MissedApex ? 0.9 + 0.5 * chance

@@ -31,6 +31,20 @@ void PitCrew::newRun() {
     repair();
 }
 
+void PitCrew::goBack(const CarDamage::Parts& then) {
+    stops_.goBack();
+    immobile_.reset();
+    found_.reset();
+    tow_.cancel();
+    hold_ = 0.0;
+    towAsked_ = toBox_ = toGrid_ = false;
+    damage_.putBack(then);
+    car_.vehicle().damage = damage_.effects();
+    damaged_ = damage_.reading();
+    hits_ = car_.wallImpacts();
+    out_ = 0.0;
+}
+
 void PitCrew::repair() {
     damage_.repair();
     damaged_.reset();

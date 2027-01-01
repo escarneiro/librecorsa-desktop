@@ -15,6 +15,8 @@ namespace lcd {
 
 namespace {
 
+#include "shaders/coloured.frag.h"
+#include "shaders/coloured.vert.h"
 #include "shaders/model.frag.h"
 #include "shaders/model.vert.h"
 #include "shaders/shadow.frag.h"
@@ -66,6 +68,7 @@ struct FrameConstants {
     std::array<float, 4> roadLamps;
     std::array<WetLampConstants, kMostRoadLamps> wetLamps;
     std::array<WetBeamConstants, kMostRoadBeams> wetBeams;
+    std::array<WetBeamConstants, kMostOthersBeams> othersBeams;
     /// How dirty the car is, how wet and how fast, and whether a car's surfaces have their detail
     std::array<float, 4> carGrime;
     std::array<float, 4> carGround;
@@ -94,6 +97,7 @@ struct PartConstants {
     std::uint32_t cascade;
     float share;
     std::uint32_t tyre;
+    std::int32_t toColours;
 };
 static_assert(offsetof(PartConstants, glow) == 80 && sizeof(PartConstants) <= 128, "as model.glsl's, and what every card takes");
 
@@ -170,7 +174,8 @@ VkDescriptorSetLayout ModelView::makeFrameLayout(Descriptors& descriptors) {
         VkDescriptorSetLayoutBinding{7, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{8, texture, 1, fragment, nullptr},
         VkDescriptorSetLayoutBinding{9, texture, 1, fragment, nullptr},
-        VkDescriptorSetLayoutBinding{10, texture, 1, fragment, nullptr}};
+        VkDescriptorSetLayoutBinding{10, texture, 1, fragment, nullptr},
+        VkDescriptorSetLayoutBinding{11, storage, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr}};
     return descriptors.layout(bindings);
 }
 
@@ -189,11 +194,12 @@ void ModelView::writeFrameSet(const Descriptors& descriptors, VkDescriptorSet se
     for (std::uint32_t binding = 7; const VkDescriptorImageInfo& picture : around.road.descriptors())
         descriptors.write(set, binding++, texture, picture);
     descriptors.write(set, 10, texture, around.environment.surroundings());
+    descriptors.write(set, 11, storage, whole(model.colours().handle()));
 }
 
 std::vector<VkDescriptorPoolSize> ModelView::frameSetSizes(std::uint32_t sets) {
     return {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets},
-            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets * 3},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, sets * 4},
             {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, sets * 7}};
 }
 
@@ -238,8 +244,9 @@ void ModelView::setPaint(const LiveryPaint& paint) {
 void ModelView::createPipelines(Target& target) const {
     const std::array layouts{frameLayout_, model_->textureLayout()};
     PipelineOptions options;
-    options.vertex = model_vert;
-    options.fragment = model_frag;
+    // Shaders of their own for coloured vertices, so that the others' pixels pay nothing for them
+    options.vertex = model_->coloured() ? std::span<const std::uint32_t>(coloured_vert) : model_vert;
+    options.fragment = model_->coloured() ? std::span<const std::uint32_t>(coloured_frag) : model_frag;
     options.colourFormat = kSceneFormat;
     options.samples = sceneSamples(target.multisampled);
     options.vertexBytes = sizeof(Vertex);
@@ -331,6 +338,8 @@ void ModelView::prepare(std::size_t frame, const Shown& shown, const Scene& scen
     };
     show(2, shown.reflects, reflects_[frame]);
     show(10, shown.mirrored ? std::optional(shown.mirrored->picture) : std::nullopt, mirrored_[frame]);
+    beams_.assign(shown.beams.begin(), shown.beams.end());
+    beamsShaped_ = shown.beamsShaped;
     mirroredFrom_ = shown.mirrored ? std::optional(shown.mirrored->from) : std::nullopt;
     aim(scene_, frame, scene);
 }
@@ -366,7 +375,9 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
         four(std::array{road.rain, scene.wet.rings, static_cast<double>(scene.wet.detail)},
              around_.road.drying() ? 1.0 : 0.0),
         {},
-        {static_cast<float>(scene.wet.lamps.size()), static_cast<float>(scene.wet.beams.size())},
+        {static_cast<float>(scene.wet.lamps.size()), static_cast<float>(scene.wet.beams.size()),
+         static_cast<float>(beams_.size()), beamsShaped_ ? 1.0F : 0.0F},
+        {},
         {},
         {},
         {scene.carFinishes ? scene.grime.dirt : 0.0F, carWet > kDryCar ? carWet : 0.0F, scene.grime.fast,
@@ -385,9 +396,11 @@ void ModelView::aim(Target& target, std::size_t picture, const Scene& scene) {
         return WetLampConstants{four(lamp.at, std::max(kLeastLamp, lamp.radius)), four(lamp.light, 0.0),
                                 four(lamp.aim.value_or(Vector3{0.0, 0.0, 1.0}), lamp.aim ? lamp.edge : -2.0)};
     });
-    std::ranges::transform(scene.wet.beams, constants.wetBeams.begin(), [](const RoadBeam& beam) {
+    const auto lit = [](const RoadBeam& beam) {
         return WetBeamConstants{four(beam.at, beam.strength), four(beam.aim, std::max(1.0, beam.range))};
-    });
+    };
+    std::ranges::transform(scene.wet.beams, constants.wetBeams.begin(), lit);
+    std::ranges::transform(beams_, constants.othersBeams.begin(), lit);
     for (std::size_t i = 0; i < std::min(scene.headlamps.size(), kHeadlamps); i++) {
         const LampSpot& lamp = scene.headlamps[i];
         const auto three = [](const auto& a, const auto& b, const auto& c, double w) {
@@ -506,7 +519,8 @@ void ModelView::drawShadow(VkCommandBuffer commands, std::size_t frame, const Su
                                       {},
                                       static_cast<std::uint32_t>(cascade),
                                       1.0F,
-                                      tyreOf(part)};
+                                      tyreOf(part),
+                                      part.toColours};
         vkCmdPushConstants(commands, pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof constants,
                            &constants);
@@ -557,7 +571,8 @@ void ModelView::draw(VkCommandBuffer commands, const Target& target, std::size_t
                                 {},
                                 0,
                                 share,
-                                tyreOf(part)};
+                                tyreOf(part),
+                                part.toColours};
         if (const auto lit = glow_.find({part.node, part.piece}); lit != glow_.end()) {
             constants.glows = glowsThrough(lit->second.through);
             std::ranges::transform(lit->second.light, constants.glow.begin(),

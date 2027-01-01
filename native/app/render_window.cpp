@@ -24,6 +24,15 @@ namespace lcd {
 
 namespace {
 
+/// The gamepads fly the camera with them, so they move no cursor
+std::vector<InputDevice> withoutSticks(std::vector<InputDevice> devices) {
+    for (InputDevice& device : devices)
+        if (device.gamepad)
+            for (InputAxis& axis : device.axes)
+                axis.value = 0.0;
+    return devices;
+}
+
 /// A little above the screen's rate, so that presenting sets the pace wherever it does its job
 constexpr double kOverScreenRate = 1.03;
 constexpr double kUsualScreenRate = 60.0;
@@ -44,7 +53,7 @@ ShownCar shownCar(const LoadedCar& car) {
 }
 
 ShownCircuit shownCircuit(const LoadedTrack& track) {
-    return {track.scenery, track.road, track.crowd};
+    return {track.scenery, track.road, track.crowd, track.beside};
 }
 
 /// As the model itself is painted, which takes no room on the card besides
@@ -69,7 +78,8 @@ namespace {
 
 std::unique_ptr<CarRig> rigOf(const LoadedCar& car) {
     const CarData data = car.data.value_or(CarData{});
-    return std::make_unique<CarRig>(car.model, car.bodyDrop, data.wheelLock, shapeOf(data).middle);
+    return std::make_unique<CarRig>(car.model, car.seat, data.wheelLock, shapeOf(data).middle,
+                                    car.mod ? car.mod->look : CarLook{});
 }
 
 std::vector<std::unique_ptr<CarRig>> rigsOf(const std::vector<LoadedFieldCar>& field) {
@@ -111,6 +121,7 @@ RenderWindow::RenderWindow(QVulkanInstance& instance, std::shared_ptr<const Game
         followSettings();
         followLivery();
         UiCues::instance().follow(scene_.settings().audio);
+        scene_.music().follow(scene_.settings().audio);
     });
     UiCues::instance().listenWhile(
         [this] { return !scene_.live() || scene_.paused() || scene_.replaying(); });
@@ -187,6 +198,7 @@ void RenderWindow::windowStateChanged() {
 // Before QWindow's destructor takes the surface away. The interface goes first: it draws with the renderer's
 // device.
 RenderWindow::~RenderWindow() {
+    scene_.music().close();
     UiCues::instance().close();
 }
 
@@ -200,6 +212,7 @@ SceneControls::Content RenderWindow::content() const {
             .walls = track_->walls.get(),
             .startLamps = &track_->startLamps,
             .flagPanels = &track_->flagPanels,
+            .stations = track_->stations ? &*track_->stations : nullptr,
             .car = rig_.get(),
             .dash = &car_->dash,
             .wheels = &car_->wheels,
@@ -226,12 +239,17 @@ SceneControls::Content RenderWindow::content() const {
 }
 
 std::vector<OtherCars::Kind> RenderWindow::others() const {
+    return kindsOf(field_, fieldRigs_);
+}
+
+std::vector<OtherCars::Kind> RenderWindow::kindsOf(const std::vector<LoadedFieldCar>& field,
+                                                   const std::vector<std::unique_ptr<CarRig>>& rigs) const {
     std::vector<OtherCars::Kind> out;
-    for (std::size_t i = 0; i < field_.size(); i++) {
-        const LoadedFieldCar& kind = field_[i];
-        OtherCars::Kind& other = out.emplace_back(kind.own ? kind.own.get() : car_.get(),
-                                                  kind.own ? fieldRigs_[i].get() : rig_.get(),
-                                                  std::vector<std::vector<std::size_t>>());
+    for (std::size_t i = 0; i < field.size(); i++) {
+        const LoadedFieldCar& kind = field[i];
+        OtherCars::Kind& other =
+            out.emplace_back(kind.own ? kind.own.get() : car_.get(), kind.own ? rigs[i].get() : rig_.get(),
+                             std::vector<std::vector<std::size_t>>());
         for (const LiveryPaint& paint : kind.paints)
             other.hidden.push_back(paint.hidden);
     }
@@ -302,6 +320,59 @@ void RenderWindow::finishGhost() {
     } else if (ghostWanted_.empty() && ghost_.car) {
         show(nullptr);
     }
+}
+
+void RenderWindow::followOnline() {
+    using namespace std::chrono_literals;
+    const std::vector<net::SharedRoad::Look> wanted = scene_.onlineLooks();
+    if (onlineLoading_.valid()) {
+        if (onlineLoading_.wait_for(0s) != std::future_status::ready)
+            return;
+        std::optional<LoadedOnline> loaded = onlineLoading_.get();
+        onlineLooks_ = std::move(onlineReading_);
+        onlineBeside_ = onlineReadingBeside_;
+        // Unless the player changed cars or left the room meanwhile
+        if (loaded && onlineBeside_ == car_->id && !wanted.empty()) {
+            std::vector<std::unique_ptr<CarRig>> rigs = rigsOf(loaded->field);
+            try {
+                if (renderer_)
+                    renderer_->setModels(shownCar(*car_), shownCircuit(*track_),
+                                         shownCars(loaded->field, ghostPaint_, ghost_.car.get()));
+            } catch (const std::exception& e) {
+                std::fprintf(stderr, "Another player's car can't be shown: %s\n", e.what());
+                return;
+            }
+            std::vector<OtherCars::Worn> worn;
+            for (const auto& [kind, paint] : loaded->worn)
+                worn.push_back({kind, paint});
+            // The scene lets go of the last ones first
+            scene_.setOnlineCars(kindsOf(loaded->field, rigs), worn, loaded->theirs);
+            std::swap(field_, loaded->field);
+            std::swap(fieldRigs_, rigs);
+            // Not a race's or practice's any more
+            fieldWish_ = {};
+            scene_.setGhostBody(ghostBody());
+            return;
+        }
+    }
+    if (wanted.empty())
+        onlineLooks_.clear();
+    if (wanted.empty() || loading_.valid() || (wanted == onlineLooks_ && onlineBeside_ == car_->id))
+        return;
+    onlineReading_ = wanted;
+    onlineReadingBeside_ = car_->id;
+    std::vector<std::shared_ptr<const LoadedCar>> before;
+    for (const LoadedFieldCar& kind : field_)
+        before.push_back(kind.own);
+    // The car shown stays while this reads: `finishLoading` waits for it
+    onlineLoading_ = std::async(std::launch::async, [wanted, before, game = game_, shown = car_.get()] {
+        try {
+            return std::optional(loadOnline(wanted, *game, *shown, before));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "Another player's car can't be read: %s\n", e.what());
+            return std::optional<LoadedOnline>();
+        }
+    });
 }
 
 void RenderWindow::setField(FieldWish wish) {
@@ -383,7 +454,7 @@ void RenderWindow::startLoading() {
 
 void RenderWindow::finishLoading() {
     using namespace std::chrono_literals;
-    if (!loading_.valid() || loading_.wait_for(0s) != std::future_status::ready)
+    if (!loading_.valid() || loading_.wait_for(0s) != std::future_status::ready || onlineLoading_.valid())
         return;
     Loaded loaded = loading_.get();
     if (!loaded.problem.empty()) {
@@ -537,8 +608,13 @@ bool RenderWindow::event(QEvent* event) {
     }
     if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
         scene_.noteKey(*static_cast<QKeyEvent*>(event));
+        // The free camera's before the replay's and the car's
+        if (event->type() == QEvent::KeyPress && scene_.flyKey(*static_cast<QKeyEvent*>(event)))
+            return true;
         // A replay's own keys, before a button of its bar that has the focus
         if (event->type() == QEvent::KeyPress && scene_.replayKey(*static_cast<QKeyEvent*>(event)))
+            return true;
+        if (event->type() == QEvent::KeyPress && scene_.watchKey(*static_cast<QKeyEvent*>(event)))
             return true;
         // While the player drives every key is the car's: the interface would move its focus with Tab and the
         // arrows
@@ -619,10 +695,12 @@ bool RenderWindow::tryDrawFrame() {
             renderer_ = std::make_unique<Renderer>(vulkanInstance()->vkInstance(), surface, shownCar(*car_),
                                                    shownCircuit(*track_),
                                                    shownCars(field_, ghostPaint_, ghost_.car.get()));
+        renderer_->onPicture = [this](std::span<const std::byte> rgba) { scene_.clip().take(rgba); };
     }
     finishLoading();
     finishLivery();
     finishGhost();
+    followOnline();
     if (!overlay_) {
         overlay_ = std::make_unique<QmlOverlay>(*this, *renderer_, page_, pageProperties_, scene_, input_,
                                                 sound_, force_);
@@ -645,6 +723,7 @@ bool RenderWindow::tryDrawFrame() {
     // The settings as well: those read at the start come without a change
     UiCues::instance().follow(scene_.settings().audio);
     UiCues::instance().update();
+    scene_.followMusic();
     // The game has this frame's buttons before the menus act on them: Start on the title screen starts the car,
     // and the game must see that press as held already, not as a new one that pauses it
     scene_.setGamepad(readPad(input_.all()));
@@ -657,14 +736,23 @@ bool RenderWindow::tryDrawFrame() {
     scene_.bindings().update(input_.all(), nowMs);
     Navigation::instance().hold(scene_.bindings().holdsMenus());
     if (overlay_)
-        overlay_->menuPads(input_.all(), nowMs);
+        overlay_->menuPads(scene_.fliesCamera() ? withoutSticks(input_.all()) : input_.all(), nowMs);
     force_.update(bound.axes);
     scene_.setWheelBusy(force_.running());
     sound_.update();
+    ClipModel& clip = scene_.clip();
+    clip.setShown(pixels.height());
+    if (clip.waits()) {
+        if (clip.drawnAll())
+            renderer_->finishPictures();
+        scene_.steer();
+        return false;
+    }
+    // A clip is drawn as fast as it can be
     pacer_.setCap(scene_.settings().fpsCap);
-    if (!pacer_.shouldDraw(
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch())
-                .count())) {
+    if (!clip.running() && !pacer_.shouldDraw(std::chrono::duration<double, std::milli>(
+                                                  std::chrono::steady_clock::now().time_since_epoch())
+                                                  .count())) {
         scene_.steer();
         return false;
     }
@@ -679,7 +767,15 @@ bool RenderWindow::tryDrawFrame() {
     scene.carHidden.insert(scene.carHidden.end(), car_->paint.hidden.begin(), car_->paint.hidden.end());
     for (const CarDash::Change& screen : scene_.takeScreens())
         renderer_->setCarPicture(screen.texture, paintScreen(screen));
-    return renderer_->drawFrame(scene);
+    if (const auto size = clip.wanted())
+        scene.keep = {static_cast<std::uint32_t>(size->width), static_cast<std::uint32_t>(size->height)};
+    const std::uint64_t before = renderer_->framesDrawn();
+    const bool shown = renderer_->drawFrame(scene);
+    if (renderer_->framesDrawn() != before)
+        scene_.keepClipSound();
+    else
+        clip.wasLost();
+    return shown;
 }
 
 void RenderWindow::drawFrame() {

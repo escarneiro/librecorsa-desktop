@@ -20,7 +20,8 @@ struct ForceCues {
 /// (the web's playback to a wheel it drives itself, `wheel-ffb.ts`)
 class ForceBuzz {
 public:
-    static constexpr double kKerbAmplitude = 0.12;
+    /// 2.5 times the web's 0.12, of which a geared wheel lets nothing through
+    static constexpr double kKerbAmplitude = 0.3;
     static constexpr double kAbsHz = 25.0;
     static constexpr double kAbsAmplitude = 0.1;
     static constexpr double kSlideHz = 27.0;

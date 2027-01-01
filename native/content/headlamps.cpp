@@ -87,6 +87,7 @@ constexpr double kGlassLow = 4.5;
 constexpr double kGlassHigh = 10.0;
 constexpr double kGlassLit = 3.0;
 constexpr double kGlassPictured = 6.0;
+constexpr double kGlassParts = 8.0;
 
 // How a wet road mirrors the tail lamps, and the brake lamps
 constexpr double kTailInRoad = 0.35;
@@ -127,6 +128,13 @@ bool isNoTailLamp(const std::string& name) {
         "glass|caliper|disc|drum|reflector",
         std::regex::icase | std::regex::optimize);
     return hasWord(name, kNames);
+}
+/// The lights of its buttons and its screen are no lamps of the car's
+bool onSteeringWheel(const Model& model, std::size_t node) {
+    for (std::optional<std::size_t> at = node; at; at = model.nodes[*at].parent)
+        if (model.nodes[*at].name == "STEER" || model.nodes[*at].name == "STEER_BASE")
+            return true;
+    return false;
 }
 bool isCover(const std::string& name) {
     static const std::regex kNames("(?:light|lamp)s?_?(?:glass|lens|cover)|lens",
@@ -198,8 +206,15 @@ void Headlamps::placeRear(const std::vector<Place>& lamps) {
 }
 
 Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::string& classId, double middle,
-                     double bodyDrop) {
-    const Usual& usual = usualOf(classId);
+                     const BodySeat& seat, const LampPlan* plan) {
+    Usual usual = usualOf(classId);
+    if (plan) {
+        usual.halfWidth = plan->halfWidth;
+        usual.height = plan->height;
+        usual.frontAt = plan->frontAt;
+        usual.flare = plan->flare;
+        usual.rearFlare = plan->rearFlare;
+    }
     any_ = usual.front;
     colour_ = linearOf(usual.colour);
     intensity_ = usual.intensity;
@@ -221,6 +236,15 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
                    {{-usual.rearHalfWidth, rearHeight, usual.rearAt}}});
     else
         placeRear({{{0.0, rearHeight, usual.rearAt}}});
+    if (plan && !plan->rear.empty()) {
+        std::vector<Place> rear;
+        for (const auto& [x, y, z, size] : plan->rear) {
+            rear.push_back({{x, y, z}, size});
+            if (x > 0.01)
+                rear.push_back({{-x, y, z}, size});
+        }
+        placeRear(rear);
+    }
 
     const ThreeTree tree = threeTree(model, "");
     const Json notes = carNotes(model, tree);
@@ -230,8 +254,9 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             notes.contains("wheelCentres") ? threeIn(notes["wheelCentres"], wheel) : std::nullopt;
         return centre ? std::optional((*centre)[2]) : std::nullopt;
     };
+    const Matrix bodyPlace = seat.place();
     const Vector3 toChassis{
-        0.0, -bodyDrop, middle - 0.5 * (axle("WHEEL_LF").value_or(1.5) + axle("WHEEL_LR").value_or(-1.5))};
+        0.0, 0.0, middle - 0.5 * (axle("WHEEL_LF").value_or(1.5) + axle("WHEEL_LR").value_or(-1.5))};
 
     // Those the mod places itself
     std::vector<Place> frontLights;
@@ -245,7 +270,7 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             continue;
         const bool front = kind == "headlight";
         const auto [x, y, z] = *position;
-        const Vector3 at = Vector3{x, y, z} + toChassis;
+        const Vector3 at = transformed({x, y, z}, bodyPlace) + toChassis;
         // The converter puts a lamp whose part it doesn't find in the middle of the car
         if (front ? at.z <= kEnds : at.z >= -kEnds)
             continue;
@@ -262,7 +287,7 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             to.push_back({at, size});
         }
     }
-    bool measured = false;
+    bool measured = plan != nullptr;
     if (any_ && frontLight) {
         placeFront(frontLights);
         colour_ = hueOf(*frontLight).value_or(colour_);
@@ -346,8 +371,8 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
         LampBox box = boxOf(model, mesh);
         if (box.empty())
             continue;
-        box.low = box.low + toChassis;
-        box.high = box.high + toChassis;
+        box.low = transformed(box.low, bodyPlace) + toChassis;
+        box.high = transformed(box.high, bodyPlace) + toChassis;
         const auto across = [&](double height) {
             return box.high.y >= height - 0.16 && box.low.y <= height + 0.16;
         };
@@ -388,7 +413,7 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             place(foundRear, box.low.z);
 
         const std::size_t node = *mesh.node;
-        if (material.unlit || lamps.lights(node, mesh.part))
+        if (material.unlit || lamps.lights(node, mesh.part) || onSteeringWheel(model, node))
             continue;
         const bool front = (!atBack && (isHeadlamp(material.name) || isHeadlamp(mesh.name))) ||
                            (atFront && !isNoHeadlamp(material.name) && !isNoHeadlamp(mesh.name) &&
@@ -437,6 +462,45 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
     for (std::vector<Place>* flares : {&frontFlares_, &rearFlares_})
         for (Place& flare : *flares)
             flare.at.z -= toChassis.z;
+}
+
+void Headlamps::lightParts(Model& model, std::span<const LampIsland> islands) {
+    if (islands.empty())
+        return;
+    // Those of one material together, as they share its picture
+    std::map<std::size_t, std::vector<Glass*>> byMaterial;
+    for (Glass& glass : glass_) {
+        const std::optional<std::size_t>& mesh = model.nodes[glass.node].mesh;
+        if (mesh && model.meshes[*mesh].parts[glass.part].material)
+            byMaterial[*model.meshes[*mesh].parts[glass.part].material].push_back(&glass);
+    }
+    for (const auto& [index, all] : byMaterial) {
+        std::vector<std::array<float, 2>> places;
+        for (const Glass* glass : all) {
+            const MeshPart& part = model.meshes[*model.nodes[glass->node].mesh].parts[glass->part];
+            for (const std::uint32_t corner : part.indices)
+                places.push_back(part.vertices[corner].uv);
+        }
+        // The tail lamps may have the same one
+        Material lit = model.materials[index];
+        const std::optional<std::size_t> own = lit.baseColorTexture;
+        const int size = own ? std::clamp(model.images[model.textures[*own].image].width, 64, 1024) : 512;
+        std::optional<Image> mask = islandMask(places, islands, size);
+        if (!mask)
+            continue;
+        Texture texture = own ? model.textures[*own] : Texture{};
+        texture.image = model.images.size();
+        model.images.push_back(std::move(*mask));
+        lit.emissiveTexture = model.textures.size();
+        lit.emissive = {};
+        model.textures.push_back(texture);
+        for (Glass* glass : all) {
+            model.meshes[*model.nodes[glass->node].mesh].parts[glass->part].material = model.materials.size();
+            glass->parts = true;
+            glass->pictured = false;
+        }
+        model.materials.push_back(std::move(lit));
+    }
 }
 
 Vector3 Headlamps::lifted(const Vector3& lamp) {
@@ -546,6 +610,7 @@ std::vector<PartGlow> Headlamps::glass(Beam beam, bool lit) const {
         return out;
     for (const Glass& glass : glass_) {
         const double strength = beam == Beam::High  ? kGlassHigh
+                                : glass.parts       ? kGlassParts
                                 : glass.pictured    ? kGlassPictured
                                 : beam == Beam::Low ? kGlassLow
                                                     : kGlassLit;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/car_data.hpp"
+#include "sim/driver_tuning.hpp"
 #include "sim/flags.hpp"
 #include "sim/own_pace.hpp"
 #include "sim/racecraft.hpp"
@@ -60,6 +61,8 @@ struct RoadCar {
     bool lost = false;
     /// Share of its grip that damage has left it
     double grip = 1.0;
+    /// Of a hybrid's battery, 0 to 1
+    double charge = 1.0;
     /// The player passed it under a flag, and owes it its place
     bool owed = false;
     /// Its driver isn't busy with anything but racing
@@ -109,6 +112,8 @@ struct Course {
     /// And under a flag
     double lift = 1.0;
 
+    BatteryUse battery = BatteryUse::Even;
+
     /// For a driver's errors: none in the first lap, or while it has lost the car anyway
     bool mayErr = false;
     /// Its steadiness is the driver's own
@@ -122,6 +127,9 @@ public:
     /// @param track has to live as long
     explicit TrafficPlan(const Track& track) : track_(track) {}
 
+    /// What everybody is taken for from now on
+    void setClass(const RaceClass& to) { class_ = &to; }
+
     /// Everybody is where they start from
     /// @param launched they are on their way already
     void start(std::size_t cars, bool launched);
@@ -134,6 +142,8 @@ public:
     void freeLane(std::size_t car) { memories_[car].startLane.reset(); }
     /// What it was about to do
     void forget(std::size_t car);
+    /// Nobody counts as slow any more
+    void forgetSlow();
 
     /// From now on, how fast they roll up to the start (m/s): each keeps its place in two lines, as `formUp`
     /// has it. None once the flag is green
@@ -145,11 +155,17 @@ public:
     /// Yellow flags come out for whom the others have to go round, and go in again
     void raiseYellows(double seconds, double now);
     /// The virtual safety car is out
-    void hold(bool held) { held_ = held; }
+    /// @param obeyed the player drives behind it as it has to: slow, but nothing is wrong with it
+    void hold(bool held, bool obeyed = false) {
+        held_ = held;
+        obeyed_ = held && obeyed;
+    }
     /// Who is so slow that something is wrong with it: under a flag anybody may pass it all the same
     void findSlow(double seconds, double now);
     const YellowZones& yellows() const { return yellows_; }
     bool isSlow(std::size_t car) const { return slow_[car]; }
+    /// Beside the road: nobody loses a place there
+    bool isOff(const RoadCar& car) const;
     /// The same as `blocks`, but as things are now
     bool standsInWay(std::size_t car, double now) { return judge(car, now); }
 
@@ -201,6 +217,10 @@ private:
             double until = 0.0;
         };
         std::optional<GoingWide> goingWide;
+
+        /// And since when
+        BatteryUse battery = BatteryUse::Even;
+        double batterySince = -std::numeric_limits<double>::infinity();
     };
     /// Where a car will be in the next moments
     static constexpr std::size_t kMoments = 15;
@@ -228,6 +248,7 @@ private:
     bool queues(const RoadCar& car) const;
     bool isTooSlow(std::size_t car, double now) const;
     bool holdsPlace(const RoadCar& car, const RoadCar& before) const;
+    void callOff(Work& w) const;
     const Path& pathOf(std::size_t car);
     double cornerSpeed(const RoadCar& me, double corner) const;
 
@@ -250,6 +271,7 @@ private:
     std::optional<Conflict> meet(const Meeting& of);
 
     const Track& track_;
+    const RaceClass* class_ = &kGtClass;
     std::vector<RoadCar> cars_;
     std::vector<Memory> memories_;
     std::vector<bool> blocking_;
@@ -257,8 +279,11 @@ private:
     std::vector<std::size_t> order_;
     std::optional<double> rolling_;
     std::optional<double> greenAt_;
+    /// Of the last `look`
+    double now_ = 0.0;
     YellowZones yellows_;
     bool held_ = false;
+    bool obeyed_ = false;
     /// For how long each has been slow (s)
     std::vector<double> slowFor_;
     std::vector<bool> slow_;

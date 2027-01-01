@@ -4,6 +4,10 @@
 layout(location = 5) flat in uint thisCar;
 #define THIS_CAR thisCar
 #endif
+#ifdef COPIES
+// Its place is the vertices' matter
+#define THIS_COPY 0
+#endif
 #include "model.glsl"
 #include "tyre_look.glsl"
 #include "sun_shadow.glsl"
@@ -37,6 +41,12 @@ layout(location = 1) in vec2 uv;
 layout(location = 2) in vec3 place;
 layout(location = 3) in float there; // Less than 1 for a cable drawn wider than it is
 layout(location = 4) in vec3 atPart; // In the part's own space, but in metres
+#ifdef COLOURS
+layout(location = 6) in vec4 tint;
+#endif
+#ifdef COPIES
+layout(location = 7) in float shown; // How much of it its level draws
+#endif
 layout(location = 0) out vec4 outColour;
 
 const float PI = 3.141592653589793;
@@ -45,6 +55,7 @@ const float PI = 3.141592653589793;
 #include "lighting.glsl"
 #include "road.glsl"
 #include "wet.glsl"
+#include "livery.glsl"
 
 /// A non-metal's reflection seen squarely, as glass and lacquer have it
 const float PLAIN_REFLECTION = 0.04;
@@ -52,6 +63,9 @@ const float PLAIN_REFLECTION = 0.04;
 /// their texture adds to its alpha: halving evens out the holes, and a far crown would fall under the cut and vanish
 const float LEAF_REFLECTION = 0.2;
 const float LEAF_ALPHA = 0.6;
+
+/// How much of a body's baked shading the sun's light takes: its shadows are too coarse for the gaps in a wing
+const float BAKED_DIRECT = 0.35;
 
 /// Where each pixel has one sample, a fence whose texture is this many halvings away turns from strands into a veil, and
 /// the veil's least alpha (alpha-coverage.ts): strands thinner than a pixel would break into crawling dots
@@ -71,6 +85,17 @@ float halvings() {
     vec2 stepY = dFdy(uv) * texels;
     return 0.5 * log2(max(max(dot(stepX, stepX), dot(stepY, stepY)), 1e-8));
 }
+
+#ifdef COPIES
+/// How much of a card is left as it turns its edge to the eye: its leaves would smear into long strokes (EDGE_FADE)
+float turnedToEye() {
+    vec2 texels = vec2(textureSize(baseColour, 0));
+    vec2 stepX = dFdx(uv) * texels;
+    vec2 stepY = dFdy(uv) * texels;
+    float facing = abs(stepX.x * stepY.y - stepX.y * stepY.x) / max(max(dot(stepX, stepX), dot(stepY, stepY)), 1e-8);
+    return smoothstep(0.12, 0.42, facing);
+}
+#endif
 
 /// The same on metal brushed along `t`
 vec3 brushedHighlight(vec3 n, vec3 t, vec3 b, vec3 toEye, vec3 toSun, vec3 f0, float f90, float roughness) {
@@ -102,14 +127,32 @@ float smoothed(float roughness, float turn, vec3 bumpsX, vec3 bumpsY) {
 void main() {
     Material m = materials[material];
     vec4 colour = texture(baseColour, uv);
+    // How much of the sky a car's own body leaves here (vertex-occlusion.ts), and what the sun loses by it
+    float baked = 1.0;
     float painted = colour.a;
     colour *= m.baseColour;
+#ifdef COLOURS
+    if (m.occlusionStrength < 0.0)
+        baked = clamp(tint.a, 0.0, 1.0);
+    else
+        colour *= tint;
+#endif
     colour.a *= there;
-    vec3 metalRough = texture(metallicRoughness, FINISHES ? laid(m.metalRoughAt, m.plus.xy) : uv).rgb;
-    if (FINISHES)
+    bool projected = FINISHES && (coat.kind.x == 1.0 || coat.kind.x == 3.0);
+    bool mapped = FINISHES && coat.kind.x == 2.0;
+    vec3 inCar = vec3(0.0);
+    float carbon = 0.0;
+    if (projected) {
+        inCar = normalize(transpose(mat3(placeOfPart())) * normal);
+        vec4 paint = coat.kind.x == 3.0 ? laidOnFormula(baseColour, atPart, inCar) : laidOn(baseColour, atPart, inCar);
+        colour.rgb = paint.rgb;
+        carbon = paint.a;
+    }
+    vec3 metalRough = texture(metallicRoughness, FINISHES && !mapped ? laid(m.metalRoughAt, m.plus.xy) : uv).rgb;
+    if (FINISHES && !mapped)
         metalRough.gb = mix(vec2(1.0), metalRough.gb, m.shows.yz);
-    vec3 bump = texture(normalMap, uv).xyz * 2.0 - 1.0;
-    float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);
+    vec3 bump = texture(normalMap, FINISHES ? laid(m.bumpAt, m.coatPlus.zw) : uv).xyz * 2.0 - 1.0;
+    float occlusion = baked * (1.0 + max(m.occlusionStrength, 0.0) * (texture(occlusionMap, uv).r - 1.0));
     uint glows = glowsOfPart();
     vec3 glowing = glows == 0 ? m.emissive.rgb : glowOfPart();
     if (glows < 3 && m.closer.w == 0.0)
@@ -129,15 +172,27 @@ void main() {
     vec3 acrossX = cross(surface, placeX);
     vec3 tangent = acrossY * uvX.x + acrossX * uvY.x;
     vec3 bitangent = acrossY * uvX.y + acrossX * uvY.y;
+    float bumps = projected || mapped ? coat.kind.z : 1.0;
     float longest = max(dot(tangent, tangent), dot(bitangent, bitangent));
-    float scale = longest == 0.0 ? 0.0 : up.w * face * m.normalScale * inversesqrt(longest);
+    float scale = longest == 0.0 ? 0.0 : up.w * face * m.normalScale * bumps * inversesqrt(longest);
     vec3 n = surface;
     if (m.normalScale != 0.0)
         n = normalize((tangent * bump.x - bitangent * bump.y) * scale + surface * bump.z);
 
-    float roughness = m.roughness * metalRough.g;
-    float metallic = m.metallic * metalRough.b;
+    float roughness = (projected || mapped ? coat.finish.x : m.roughness) * metalRough.g;
+    float metallic = (projected || mapped ? coat.finish.y : m.metallic) * metalRough.b;
     float distant = length(eye.xyz - place);
+    if (projected) {
+        float twill = weave(atPart, inCar, distant) * carbon;
+        roughness = mix(roughness, 0.36, carbon * 0.72) + 0.055 * twill;
+        colour.rgb *= 1.0 + 0.14 * twill;
+    }
+    if (FINISHES && m.finish.x == 2.0) {
+        vec3 tows = carbonTows(atPart, normalize(transpose(mat3(placeOfPart())) * normal), distant);
+        roughness = 0.32 + 0.06 * tows.y;
+        colour.rgb *= 1.0 + 0.2 * tows.y;
+        n = withHeight(n, placeX, placeY, vec2(dFdx(tows.x), -dFdy(tows.x)), face);
+    }
     vec2 blur = several.zw;
     bool detailed = several.y > 0.0;
     if (m.closer.w > 0.0)
@@ -199,9 +254,9 @@ void main() {
     // A car's finishes
     vec4 grime = grimeOfCar();
     bool finished = FINISHES && grime.w > 0.0;
-    float clearcoat = m.clearcoat;
+    float clearcoat = projected || mapped ? coat.finish.z : m.clearcoat;
     if (FINISHES && clearcoat > 0.0)
-        clearcoat *= texture(clearcoatMap, laid(m.coatAt, m.coatPlus.xy)).r;
+        clearcoat *= texture(clearcoatMap, mapped ? uv : laid(m.coatAt, m.coatPlus.xy)).r;
     vec3 coatNormal = surface;
     float dirt = finished && m.finish.w == 2.0 && grime.x > 1e-3 ? dirtOnCar(atPart, place) : 0.0;
     if (dirt > 0.0) {
@@ -244,8 +299,13 @@ void main() {
     vec3 coatX = FINISHES ? dFdx(coatNormal - surface) : vec3(0.0);
     vec3 coatY = FINISHES ? dFdy(coatNormal - surface) : vec3(0.0);
 
+#ifdef COPIES
+    if (m.leaf > 0.0)
+        colour.a *= (1.0 + m.shows.w * max(0.0, halvings())) * (m.finish.x > 0.0 ? turnedToEye() : 1.0);
+#else
     if (m.leaf > 0.0)
         colour.a *= 1.0 + LEAF_ALPHA * max(0.0, halvings());
+#endif
     float covered = 1.0;
     float veil = 1.0;
     if (several.x == 0.0) {
@@ -261,10 +321,21 @@ void main() {
         discard;
     }
 
+#ifdef COPIES
+    if (shown < 1.0) {
+        // A pattern over the screen decides which pixels, or which of two counts of a pixel's samples
+        float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (several.x > 0.0 && m.coverage > 0.0)
+            covered *= clamp(shown + (dither - 0.5) * 0.25, 0.0, 1.0);
+        else if (dither >= shown)
+            discard;
+    }
+#endif
+
     vec3 toEye = normalize(eye.xyz - place);
     vec3 toSun = daylight.toSun.xyz;
     roughness = smoothed(roughness, turn, bumpsX, bumpsY);
-    float mirrors = m.specular.a;
+    float mirrors = projected || mapped ? coat.kind.y : m.specular.a;
     if (FINISHES)
         mirrors *= texture(specularMap, laid(m.specularAt, m.plus.zw)).a;
     vec3 plain = min(PLAIN_REFLECTION * m.specular.rgb, vec3(1.0)) * mirrors;
@@ -307,7 +378,7 @@ void main() {
     vec3 direct = vec3(0.0);
     vec3 overNap = vec3(0.0);
     // On the lacquer, which lies smooth over the bumps, but for its own
-    float roughnessC = clearcoat > 0.0 ? smoothed(m.clearcoatRoughness, turn, coatX, coatY) : 1.0;
+    float roughnessC = clearcoat > 0.0 ? smoothed(projected || mapped ? coat.finish.w : m.clearcoatRoughness, turn, coatX, coatY) : 1.0;
     vec3 onCoat = vec3(0.0);
     float into = dot(back.xyz, eye.xyz - place);
     // The sun, where it lands and nothing stands before it, and then the headlamps
@@ -374,13 +445,18 @@ void main() {
     float shows = (finished ? m.shows.x : 1.0) * daylight.surroundings;
     around *= shows;
     vec3 fill = mix(daylight.fromBelow.rgb, daylight.fromAbove.rgb, 0.5 * n.y + 0.5);
+#ifndef FIELD
+    for (int i = 0; i < int(roadLamps.z); i++)
+        fill += OTHERS_LIGHT * beamLight(othersBeams[i], n, place, roadLamps.w > 0.0);
+#endif
     vec3 diffuse = matt * notReflected * (fill + around * PI);
     vec3 mirroring = n;
+    bool lifted = FINISHES && m.finish.x == 3.0;
     if (brushed) {
         vec3 bent = normalize(cross(cross(beside, toEye), beside));
         mirroring = normalize(mix(bent, n, square(square(1.0 - BRUSHED * (1.0 - roughness)))));
     }
-    vec3 before = reflected(mirroring, toEye, roughness);
+    vec3 before = lifted ? liftedReflection(mirroring, toEye, roughness) : reflected(mirroring, toEye, roughness);
     if (WET && water.mirrors > 0.0 && roadAround.w > 0.0) {
         // What is around the car, not the sky alone
         float last = float(textureQueryLevels(carSurroundings) - 1);
@@ -398,6 +474,9 @@ void main() {
     mirrored *= mix(1.0, MARK_REFLECTION, road.marks);
     float mirrorOcclusion =
         clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+    float bakedDirect = mix(1.0, baked, BAKED_DIRECT);
+    direct *= bakedDirect;
+    onCoat *= bakedDirect;
     vec3 light = direct + diffuse * occlusion + mirrored * mirrorOcclusion + glowing + overNap;
 
     // A layer of clear lacquer on top

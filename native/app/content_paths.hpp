@@ -17,6 +17,9 @@ QString builtInFolder();
 /// exist.
 QString ownModFolder();
 
+/// The player's own folder of music, beside it. It needn't exist.
+QString ownMusicFolder();
+
 /// The tools that convert other games' content, as they come with the program (native/converter); empty for a
 /// program built without them
 QString converterBundle();
@@ -24,8 +27,9 @@ QString converterBundle();
 /// Where they are set up, with what they run on: on this computer only, as it is hundreds of megabytes
 QString converterFolder();
 
-/// While running from the repository the web version's `public/mods`, if there is one; empty otherwise
-QString repositoryModFolder();
+/// The cars and circuits sent with the program (native/packaging/content/pack.py makes them; the repository has none);
+/// empty where there are none
+QString shippedFolder();
 
 /// The recorded lap the panel plays, made by the trace recorder and kept out of packages: empty when this
 /// computer has none.

@@ -70,8 +70,8 @@ TEST_CASE("a driven car's vibrations") {
     }
     CHECK(most == doctest::Approx(lcd::ForceBuzz::kKerbAmplitude).epsilon(0.02));
     CHECK(least == doctest::Approx(-lcd::ForceBuzz::kKerbAmplitude).epsilon(0.02));
-    // At 60 Hz the buzz moves about 0.09 in 2 ms at most
-    CHECK(biggestJump < 0.1);
+    // At 60 Hz the buzz moves about 0.225 in 2 ms at most
+    CHECK(biggestJump < 0.25);
     // The ABS pulses: all on, then all off the other way
     lcd::ForceBuzz abs;
     for (double t = 0.001; t < 0.5; t += 0.002)
@@ -102,14 +102,15 @@ TEST_CASE("a driven car's vibrations are the web version's waves") {
     CHECK(grass.at(0.008, {}) == 0.0);
     CHECK(grass.at(0.01, {.rough = 0.5}) == exactly(0.03151093985408255));
 
-    // The kerb's phase: nothing on the first call, then on by the time between calls, but never more than 0.05 s
-    // (here a whole turn at 20 Hz) and never back
+    // The kerb's phase: nothing on the first call, then on by the time between calls, but never more than
+    // 0.05 s (here a whole turn at 20 Hz) and never back. It is 2.5 times the web's, which a geared wheel
+    // swallows
     lcd::ForceBuzz kerb;
     CHECK(kerb.at(1.0, {.kerb = 0.8, .kerbHz = 20.0}) == 0.0);
-    CHECK(kerb.at(1.01, {.kerb = 0.8, .kerbHz = 20.0}) == exactly(0.09130142556433474));
-    CHECK(kerb.at(1.2, {.kerb = 0.8, .kerbHz = 20.0}) == exactly(0.09130142556433474));
-    CHECK(kerb.at(1.1, {.kerb = 0.8, .kerbHz = 20.0}) == exactly(0.09130142556433474));
-    CHECK(kerb.at(1.103, {.kerb = 0.8, .kerbHz = 33.0}) == exactly(0.09148601678565302));
+    CHECK(kerb.at(1.01, {.kerb = 0.8, .kerbHz = 20.0}) == exactly(2.5 * 0.09130142556433474));
+    CHECK(kerb.at(1.2, {.kerb = 0.8, .kerbHz = 20.0}) == exactly(2.5 * 0.09130142556433474));
+    CHECK(kerb.at(1.1, {.kerb = 0.8, .kerbHz = 20.0}) == exactly(2.5 * 0.09130142556433474));
+    CHECK(kerb.at(1.103, {.kerb = 0.8, .kerbHz = 33.0}) == exactly(2.5 * 0.09148601678565302));
 }
 
 #ifdef __linux__

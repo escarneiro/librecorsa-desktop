@@ -104,8 +104,9 @@ PlannedLimits::PlannedLimits(const MeasuredLimits& measured, double grip)
 }
 
 double PlannedLimits::held(const std::vector<double>& limit, double v, double pressing) const {
+    const double more = pressing - kGravity;
     return js::max(0.5, between(m_.speeds, limit, v, false) * kGravity +
-                            limit.front() * (pressing - kGravity)) *
+                            limit.front() * (more > 0.0 ? more * m_.pressedShare : more)) *
            grip_;
 }
 

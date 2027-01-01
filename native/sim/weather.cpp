@@ -129,6 +129,7 @@ Weather::Weather(double length, const Start& start)
     rain_ = sky.rain;
     water_ = sky.water;
     onLine_.fill(sky.onLine);
+    humidity_ = usualForecast(start.kind, start.hour, start.seed).front().humidity;
     air_ = airTemperature(hour_, cloud_, rain_);
     road_ = roadTemperature(hour_, cloud_, rain_, wetness(water_));
     const double bearing = sky.from * 45.0 * kDegree;
@@ -139,8 +140,53 @@ void Weather::follow(const ForecastNow& now) {
     cloud_ = now.cloud;
     rain_ = now.rain;
     air_ = now.air;
+    humidity_ = now.humidity;
     wind_ = now.wind;
     drying_ = (1.35 - 0.7 * (now.humidity / 100.0)) * (0.85 + 0.012 * now.windSpeed);
+}
+
+Weather::Told Weather::told() const {
+    Told out{.start = start_,
+             .hour = hour_,
+             .passed = passed_,
+             .cloud = cloud_,
+             .rain = rain_,
+             .water = water_,
+             .road = road_,
+             .onLine = {}};
+    for (const double share : onLine_)
+        out.onLine.push_back(js::round(share * 100.0) / 100.0);
+    return out;
+}
+
+Weather::Weather(double length, const Told& told) : Weather(length, told.start) {
+    near(told, 1.0);
+}
+
+bool Weather::hear(const Told& other) {
+    if (other.start == start_) {
+        near(other, 0.5);
+        return false;
+    }
+    *this = Weather(length_, other);
+    return true;
+}
+
+void Weather::near(const Told& other, double share) {
+    const auto towards = [share](double& own, double theirs) { own += (theirs - own) * share; };
+    // Over midnight the short way
+    double hours = other.hour - hour_;
+    hours -= 24.0 * js::round(hours / 24.0);
+    hour_ = std::fmod(std::fmod(hour_ + hours * share, 24.0) + 24.0, 24.0);
+    towards(passed_, other.passed);
+    towards(cloud_, other.cloud);
+    towards(rain_, other.rain);
+    towards(water_, other.water);
+    towards(road_, other.road);
+    // Each computer sweeps the line with the cars it sees
+    if (other.onLine.size() == onLine_.size())
+        for (std::size_t i = 0; i < onLine_.size(); i++)
+            towards(onLine_[i], other.onLine[i]);
 }
 
 void Weather::restart() {

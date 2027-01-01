@@ -358,7 +358,10 @@ AidDials Autopilot::dials(const CarData& car, double wet) const {
         };
         out.levels = {.traction = between(data.dry.traction, data.wet.traction),
                       .tractionCut = between(data.dry.tractionCut, data.wet.tractionCut),
-                      .abs = between(data.dry.abs, data.wet.abs)};
+                      .abs = between(data.dry.abs, data.wet.abs),
+                      .slide = data.dry.slide && data.wet.slide
+                                   ? std::optional(between(*data.dry.slide, *data.wet.slide))
+                                   : data.dry.slide};
     } else if (wet <= kWet && mastery() > 0.0) {
         out.levels.abs = data.dry.abs > 0 ? std::max(3, static_cast<int>(js::round(data.dry.abs - mastery()))) : 0;
     }
@@ -449,6 +452,7 @@ DriverInput Autopilot::drive(const Vehicle& vehicle, std::optional<double> near,
     const double flex = 0.5 * (car.wheels[0].steeringFlex + car.wheels[1].steeringFlex);
     input.steer =
         clamp(-(steering.angle - flex) / vehicle.lock(), -1.0, 1.0);
+    input.flaps = car.flaps.available && !car.flaps.opening && input.throttle > 0.95;
     return input;
 }
 

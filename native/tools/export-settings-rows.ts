@@ -19,6 +19,7 @@ import {
   assistLevel,
   assistSliders,
   autoClutch,
+  autoOvertake,
   autoGearbox,
   brakeHelp,
   cameraFeelRows,
@@ -34,6 +35,7 @@ import {
   lapSummary,
   engineeringTelemetry,
   playerNames,
+  preRaceShow,
   radar,
   hudAdvanced,
   hudSize,
@@ -52,6 +54,7 @@ import {
   keyboardFeel,
   masterVolume,
   maxVisibleCars,
+  menuMusic,
   mute,
   noticeSize,
   pedalHelpStrength,
@@ -62,6 +65,9 @@ import {
   quality,
   raceEventCards,
   raceMessages,
+  raceMusic,
+  raceMusicOn,
+  replayMusic,
   RACING_LINE_OPTION_ROWS,
   realism,
   racingLine,
@@ -72,6 +78,10 @@ import {
   fpsCounter,
   sharpLow,
   speedUnit,
+  spotterOn,
+  spotterRadio,
+  spotterVoice,
+  spotterVolume,
   steerStick,
   temperatureUnit,
   throttleHelp,
@@ -113,15 +123,10 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
   steerStick: { hint: "Stick pedals move to the other stick, and looking around is off while the right one steers", why: "the port's row says it once, whichever stick steers" },
   // SettingsScreen says the key the player chose
   muted: { hint: null, why: "the key may be another" },
-  driverBody: {
-    hint: "In the view from inside the car. From outside the driver always shows.",
-    why: "the port has no replays or Trackside TV yet",
-  },
   sharpLow: { hint: "Renders Low preset at Medium resolution", why: "the port has no automatic quality" },
   // The port plays these through SDL's force feedback, as every other force
   ffbSlip: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
   ffbShift: { hint: null, why: "the port plays it on any wheel, not only through WebHID" },
-  kerbs: { off: "Kerb sounds come later", why: "the port has no kerb sounds yet" },
   // SettingsScreen says what the chosen one does
   realism: { hint: null, why: "it changes with the choice, and rows are written once" },
   practiceDamage: { hint: null, why: "it changes with the choice, and rows are written once" },
@@ -163,14 +168,14 @@ const PORT_TEXT: Record<string, { hint?: string | null; details?: Record<string,
     hint: "Penalties only hides the off-track notice, and calls that end without one. Penalties, warnings and disqualifications always show.",
     why: "the port has no flags yet, which the web names",
   },
-  // The cameras beside the track come with replays (milestone 9); with none saved the port starts behind the car
+  // With none saved the port starts behind the car
   camera: {
-    options: DRIVING_CAMERA_MODES.filter((mode) => mode !== "tv_side"),
+    options: [...DRIVING_CAMERA_MODES],
     added: [{ id: "hood", label: "Hood", detail: "Ahead of the windscreen", before: "nose" }],
     labels: { nose: "Bumper" },
     details: { nose: "Low at the front of the car" },
     def: "chase",
-    why: "the port has no cameras beside the track yet, and a hood view of its own",
+    why: "the port has a hood view of its own",
   },
 };
 
@@ -301,7 +306,7 @@ add(assistLevel, "assistLevel");
 const levelWrites = Object.fromEntries(
   optionsOf(assistLevel).map((o) => [o.id, writes(assistLevel, o.id)]),
 );
-for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, ghost, pitGuide, autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength, realism, practiceDamage]) add(row);
+for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, ghost, pitGuide, autoGearbox, autoClutch, autoOvertake, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength, realism, practiceDamage]) add(row);
 for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]) add(row);
 // Controls
 for (const row of keyboardFeel) add(row);
@@ -356,6 +361,7 @@ add(shiftBeep);
 add(hudAdvanced.find((row) => row.id === "mapMode")!);
 add(noticeSize);
 add(raceMessages);
+add(preRaceShow);
 add(fullPodium);
 for (const row of gtLikeRows) add(row);
 for (const row of GT_SIM_ROWS) add(row);
@@ -372,7 +378,7 @@ add(roadDetailBlur);
 // What Auto stands for changes with the preset: SettingsScreen says it
 add(maxVisibleCars);
 for (const row of cameraFeelRows) add(row);
-for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume]) add(row);
+for (const row of [masterVolume, kerbVolume, mute, uiSoundOn, uiSoundSet, uiSoundVolume, spotterVolume, spotterOn, spotterVoice, spotterRadio, menuMusic, raceMusicOn, raceMusic, replayMusic]) add(row);
 
 // What the assist levels write besides the preset (auto clutch on below Sim), the presets' sliders, the feels'
 const special = {
@@ -405,6 +411,13 @@ const texts = {
     sound: settingsText.audio.sound,
     interfaceSound: settingsText.audio.interfaceSound,
     interfaceSoundOff: settingsText.rows.uiSound.off,
+    cockpitCues: settingsText.audio.cockpitCues,
+    spotterOff: settingsText.rows.spotter.off,
+    music: settingsText.audio.music,
+    menuTracks: settingsText.audio.menuTracks,
+    raceTracks: settingsText.audio.raceTracks,
+    resultsTracks: settingsText.audio.resultsTracks,
+    raceMusicOff: settingsText.rows.raceMusic.off,
   },
   // The port has no time trial yet
   maxVisibleCars: settingsText.rows.maxVisibleCars.options,
@@ -426,7 +439,7 @@ const texts = {
     camera: {
       ...Object.fromEntries(
         (["title", "adjustSeat", "adjustSeatHint", "adjustSeatOff", "adjust", "resetSeats", "resetSeatsOff", "resetSeatsButton",
-          "resetSeatsTitle", "resetSeatsConfirm", "resetSeatsBody"] as const).map((k) => [k, settingsText.display.camera[k]]),
+          "resetSeatsTitle", "resetSeatsConfirm", "resetSeatsBody", "freeCamera", "freeCameraHint", "tvCamera"] as const).map((k) => [k, settingsText.display.camera[k]]),
       ),
       speedTitle: settingsText.display.camera.speedTitle,
       // No headset or three screens in the port

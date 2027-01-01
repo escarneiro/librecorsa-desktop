@@ -351,19 +351,45 @@ def read_car_data(car_dir):
     acd = os.path.join(car_dir, 'data.acd')
     if not os.path.isfile(acd):
         return loose
-    packed = read_acd(acd, car_dir)
+    packed = read_acd(acd, os.path.basename(os.path.normpath(car_dir)))
+    if not has_ini(packed):
+        # A folder that was renamed: the name it had, as its other files still say it
+        packed = next((p for p in (read_acd(acd, n) for n in former_names(car_dir)) if has_ini(p)), packed)
     if acd_reads(packed) or not unpacked:
         return packed
     return loose
+
+
+def former_names(car_dir):
+    """The names a car folder may have had before it was renamed: its sound bank's, its sounds' events' and its models'
+    (mod-data.ts `formerNames`)"""
+    sfx = os.path.join(car_dir, 'sfx')
+    names = set()
+    for f in os.listdir(sfx) if os.path.isdir(sfx) else []:
+        if re.search(r'\.bank$', f, re.I) and not re.search(r'\.strings\.bank$', f, re.I):
+            names.add(f[:-5].lower())
+        elif f.lower() == 'guids.txt':
+            text = open(os.path.join(sfx, f), 'rb').read().decode('latin1')
+            names.update(n.lower() for n in re.findall(r'event:/cars/([^/\s]+)/', text, re.I))
+    for f in os.listdir(car_dir):
+        if re.search(r'\.kn5$', f, re.I):
+            names.add(re.sub(r'_lod_?[a-z0-9]$', '', f[:-4], flags=re.I).lower())
+    return sorted(names - {os.path.basename(os.path.normpath(car_dir)).lower(), 'collider', 'common', 'showroom'})
+
+
+def has_ini(files):
+    """Whether a data.acd was decoded with the right key: its car.ini has a section's head on a line of its own"""
+    car = next((v for k, v in files.items() if k.lower() == 'car.ini'), '')
+    return re.search(r'^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$', car, re.M) is not None
 
 
 def acd_reads(files):
     """Whether a decoded data.acd is the car's data, as mod-data.ts judges it: a car.ini that reads as an INI, and no
     file locked by Content Manager's or an extension's protection (one encoded line in place of its values)"""
     lower = {k.lower(): v for k, v in files.items()}
-    car = lower.get('car.ini')
-    if car is None or not re.search(r'^[ \t]*\[[A-Z0-9_]+\][ \t]*\r?$', car, re.M):
+    if not has_ini(files):
         return False
+    car = lower['car.ini']
 
     def sealed(text):
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -374,9 +400,9 @@ def acd_reads(files):
     return not (any(k.startswith('cm_decrypt_key') for k in lower) and not re.search(r'^\s*\[BASIC\]', car, re.M | re.I))
 
 
-def read_acd(acd, car_dir):
+def read_acd(acd, folder_name):
     """A data.acd's files, decoded with the key Assetto Corsa makes from the car folder's name"""
-    key = [ord(c) for c in acd_key(os.path.basename(os.path.normpath(car_dir)))]
+    key = [ord(c) for c in acd_key(folder_name)]
     d = open(acd, 'rb').read()
     out, o = {}, 0
     while o < len(d):
@@ -772,8 +798,11 @@ PRESETS = {
         skin_variants={'5_sebring_1967': 'sebring'},
     ),
 }
-# What an automatic preset can't find in a car's data, by car folder: shift lights a script drives rather than
-# digital_instruments.ini (`rev_leds`, as read_rev_leds gives them, on the body nodes `led_nodes`)
+# A body standing further than this from its place in the model at rest (m) is a mistake in its data
+BODY_REST_MAX = 0.15
+
+# What an automatic preset can't find in a car's data, by car folder: parts to leave out or to pose, a txMaps alpha that
+# marks no chrome (mark_maps_alpha_coverage), shift lights a script drives rather than digital_instruments.ini (`rev_leds`, as read_rev_leds gives them, on the body nodes `led_nodes`)
 AUTO_EXTRAS = {
     # vityaz's BMW M6 GT3: the dash's eight lights as its extension/Display/leds.lua lights them, all flashing at 4 Hz
     # from 6500 rpm
@@ -784,6 +813,64 @@ AUTO_EXTRAS = {
                            for i in range(8)],
                   'blinkRpm': 6500, 'blinkHz': 4},
     ),
+    # iballobar13's Mazda MX-5 NE GT4: the rear wing (and its moving bolts) at the setup's default angle, 40 of 0-70,
+    # where the kn5 has it at 0 (setup.ini WING_2, aero.ini WING_2 ANGLE, wing_animations.ini ANIMATION_0). Its txMaps
+    # alphas are UV coverage, 0 or 1 and nothing between, as on the Copa Montana and the JS P4: read as chrome they
+    # baked the body's 16 px paint at 1292x2048 and turned parts of the seat, belts and interior trim to chrome
+    'ib13_mazda_mx5_ne_gt4': dict(
+        part_poses={'REAR_WING': ('Rear_Wing.ksanim', 57), 'GEO_Bolts_RW_Move': ('Rear_Wing.ksanim', 57)},
+        maps_alpha_coverage=True,
+    ),
+    'ib13_copa_montana': dict(maps_alpha_coverage=True),
+    # Pessio Garage's Euro NASCAR: four bodies on one chassis, each a folder of its own whose liveries go into one
+    # entry's skins folder (`euronascar`), so each livery's id names its body
+    **{folder: dict(skin_ids={n: f'{body}-{n}' for n in numbers})
+       for folder, body, numbers in (('pg_euronascar', 'chevrolet', ('48', '54', '8', '88', '89')),
+                                     ('pg_euronascarford', 'ford', ('18', '23', '4', '56', '64', '69')),
+                                     ('pg_euronascarfj', 'fj', ('2', '3', '5')),
+                                     ('pg_euronascarshadow', 'shadow', ('17', '42')))},
+    'ib13_ligier_jsp4': dict(maps_alpha_coverage=True),
+    # iballobar13's Audi R8 Hypercar in the High Downforce kit its physics runs (setup.ini WING_0 at 0, aero.ini
+    # MAP_0): the rear element at its default 42 of 0-60 (aero.ini WING_5 ANGLE, wing_animations.ini ANIMATION_2),
+    # where the kn5 has it at 0. The Low Drag kit's wing and the brake-duct blanks its kit and duct animations show only
+    # away from their defaults (scale 0 at frame 0) are left out; the kn5 has them all in place. The front element has no
+    # animation bound and stays as the kn5 has it
+    'audi_r8_hit': dict(
+        part_poses={'GEO_REGULAR_REAR_WING_ADJ': ('rear_element.ksanim', 69),
+                    'GEO_REGULAR_DRS_MECH_MOVILE': ('rear_element.ksanim', 69)},
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'GEO_LM_REAR_WING',
+                    'GEO_DUCTS_B_FL', 'GEO_DUCTS_B_RF', 'GEO_DUCTS_B_LR', 'GEO_DUCTS_B_RR'),
+        maps_alpha_coverage=True,
+    ),
+    # Yezhrod's Aston Martin V8 Vantage GTE in its 2017 #97 livery. The extension's inner windscreen layer
+    # (window_int.kn5, inserted as LOD_A_GLASS_INTERIOR) is only a scratched film on the inside of the glass the main kn5
+    # already draws, so it is left out with the low-detail cockpit and the belts-on node
+    'Yzd_Aston_Martin_V8_Vantage_GTE': dict(
+        default_skin='97_AMR_2017',
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'LOD_A_GLASS_INTERIOR'),
+    ),
+    # Yezhrod's Nissan GT-R NISMO GT1: the two Sumo Power liveries bring a txMaps of their own (Car_Body_Map.dds, 512
+    # px) whose alpha comes in three steps, 0.15, 0.5 and 0.76, lowest over the black rear. It marks no chrome: the
+    # mod's previews show that rear black. Read as chrome it baked the rear pale lilac, the reflection mask in the
+    # black's hue. The kn5's own specular maps (the cockpit's, the small parts') still mark their metal
+    'Yzd_Nissan_GTR_R35_GT1': dict(maps_alpha_no_metal=('Car_Body_Map.dds',)),
+    # iballobar13's CAT04: its Skin_MAP's alpha is 1 on the UV islands and 0 off them, which marks no chrome
+    'etseibmotorsport_cat04': dict(maps_alpha_coverage=True),
+    # PedroW.C's Global Mazda MX-5 Cup: the number plate (EXT_PLATE) is left out with the broken glass; a cup car
+    # races without one
+    'ks_mazda_mx5_cup_pwc': dict(skip_materials={'DAMAGE_GLASS', 'EXT_PLATE'}),
+    # David125_ITA's Legends '34 Ford coupe
+    'legends_cars_2026': dict(default_skin='82_Kumpula', paint=('maali',)),
+    # Yezhrod's Oreca 07 (2022): the one livery folder whose name is not ASCII keeps its umlaut in its id
+    'yzd_oreca_07_2022': dict(skin_ids={'2022 #21 M\u00fchlner Motorsport ELMS': '2022_21_muehlner_motorsport_elms'}),
+    # Virtua Simulazioni's McLaren MP4-13: the display plaque and the shadow it casts, on the ground beside the car, sit
+    # under the belts-off node and are left out (with the automatic preset's own two)
+    'vsf1_mclaren-mp413': dict(
+        skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'CINTURE_OFF_SUB5', 'CINTURE_OFF_SUB6', 'CINTURE_OFF_SUB7', 'CINTURE_OFF_SUB8'),
+    ),
+    # A3DR's Lamborghini Diablo SE30 Jota: its rear number plate (the License node) is left out; every livery's plate
+    # carries a stock registration
+    'a3dr_lambo_diablo_se30_jota': dict(skip_nodes=('COCKPIT_LR', 'CINTURE_ON', 'License')),
 }
 # The car folders the presets were written for
 PRESET_BY_FOLDER = {'suzuki_liana': 'liana', 'mt_mtr_496r': 'mtr-496r',
@@ -1085,6 +1172,9 @@ def diffuse_dimming(props):
 
 # A txMaps alpha varying this much carries a mask (`metal_mask`)
 METAL_MASK_STD = 0.05
+# A coverage mask is 0 or 1: past this share of its pixels between 0.05 and 0.95 (island edges come to a few %), an
+# alpha is graded and still marks chrome under `maps_alpha_coverage`
+COVERAGE_GRADED_SHARE = 0.10
 
 
 def metal_mask(m, src, size=None):
@@ -1092,17 +1182,36 @@ def metal_mask(m, src, size=None):
     txMaps carry an alpha of 1 all over; a modder who paints one in (the F1 2007 McLaren's skins: about 0.27 on the
     chrome silver, 0.95 on the red and black) marks chrome with its low values: in the mod's renders those pixels
     mirror their surroundings tinted by their own colour, as a metal does (inferred from the renders). A flat alpha,
-    1, or a 0 the exporter never wrote, marks nothing"""
+    1, or a 0 the exporter never wrote, marks nothing. Nor does one a car's `maps_alpha_coverage` names a coverage mask
+    (mark_maps_alpha_coverage): 1 on the UV islands and 0 between them, which a small bake would smear onto the body. A
+    graded alpha on such a car is still read as chrome (the Copa Montana's grille badge, whose txMaps is its icon at
+    0.55: its gold). Nor does the alpha of a txMaps a car's `maps_alpha_no_metal` names, graded or not"""
     t = m['maps'].get('txMaps')
-    if 'MultiMap' not in m['shader'] or t not in src:
+    if 'MultiMap' not in m['shader'] or t not in src or m.get('maps_alpha_no_metal'):
         return None
     a = decode(src[t]).getchannel('A')
+    if m.get('maps_alpha_coverage'):
+        full = np.asarray(a, np.float32) / 255.0
+        if np.mean((full > 0.05) & (full < 0.95)) < COVERAGE_GRADED_SHARE:
+            return None
     if size is not None and a.size != tuple(size):
         a = a.resize(tuple(size), Image.BILINEAR)
     a = np.asarray(a, np.float32) / 255.0
     if a.std() < METAL_MASK_STD:
         return None
     return 1.0 - a
+
+
+def mark_maps_alpha_coverage(materials, preset):
+    """With `maps_alpha_coverage` (a car's AUTO_EXTRAS), every material's txMaps alpha that is 0 or 1 is read as where
+    the exporter drew the UV islands, not as chrome (metal_mask); the materials on a txMaps `maps_alpha_no_metal` names
+    (any case) read none from its alpha"""
+    no_metal = {t.lower() for t in preset.get('maps_alpha_no_metal', ())}
+    for m in materials:
+        if preset.get('maps_alpha_coverage'):
+            m['maps_alpha_coverage'] = True
+        if (m['maps'].get('txMaps') or '').lower() in no_metal:
+            m['maps_alpha_no_metal'] = True
 
 
 def baked_image(key, src, mats, limit):
@@ -3057,8 +3166,24 @@ def synthetic_model(spec):
     return materials, nodes
 
 
+def body_rest(stance, shift, front_wheel, rear_wheel):
+    """How much higher (m) than in the model the body stands over each axle at rest, for the CAR node's `bodyRest`.
+    `stance` (--stance): the height of the kn5's origin over the road at the front and rear axle and its pitch about that
+    origin (degrees, + nose down). `shift` put the model's tyres on the road. None without one, or with one no car has"""
+    if not stance:
+        return None
+    front, rear, pitch = stance
+    slope = math.tan(math.radians(pitch))
+    rise = {'front': front - shift[1] - slope * front_wheel[2], 'rear': rear - shift[1] - slope * rear_wheel[2]}
+    if not all(math.isfinite(v) and abs(v) <= BODY_REST_MAX for v in rise.values()):
+        print(f'  body at rest: {rise} is no place for it, left as modelled')
+        return None
+    print(f"  body at rest: {rise['front'] * 1000:+.1f} mm at the front axle, {rise['rear'] * 1000:+.1f} mm at the rear")
+    return {k: round(float(v), 4) for k, v in rise.items()}
+
+
 def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_tex, jpeg_quality, loaded=None,
-         ext_state=None):
+         ext_state=None, stance=None):
     MATERIALS = preset['materials']
     kn5_path = os.path.join(car_dir, kn5_name or preset.get('kn5') or f'{os.path.basename(os.path.normpath(car_dir))}.kn5')
     textures, materials, nodes = loaded if loaded is not None else read_kn5(kn5_path)
@@ -3771,6 +3896,7 @@ def port(car_dir, out_path, preset, skin, kn5_name, max_tex, small_tex, normal_t
         'wheelCentres': wheel_centres,
         'tyreRadius': tyre_radius,
         'tyreHalfWidth': tyre_half_width,
+        **({'bodyRest': rest} if (rest := body_rest(stance, shift, lf, lr)) else {}),
         'wheelbaseM': round(lf[2] - lr[2], 5),
         'trackWidthM': {'front': round(lf[0] - rf[0], 5), 'rear': round(lr[0] - rr[0], 5)},
         'steer': {'pivot': r3(pivot), 'columnAxis': [round(float(v), 5) for v in column]},
@@ -3855,6 +3981,9 @@ def main():
     ap.add_argument('--report', default=None,
                     help='also write what was made as JSON: the preset (and what an automatic one found), the rig '
                          'measurements and the skins')
+    ap.add_argument('--stance', default=None, metavar='FRONT,REAR,PITCH',
+                    help="the height (m) of the model's origin over the road at each axle at rest in Assetto Corsa, and "
+                         "its pitch about it (degrees, + nose down): ac-physics-patch.ts `acBodyStance`")
     ap.add_argument('--detect', default=None, metavar='MODEL.json|CAR',
                     help="run an automatic preset's detection on a model described in JSON (`synthetic_model`), or on a "
                          "car folder (beside its own preset's choices, when it has one), and print what it finds")
@@ -3908,6 +4037,7 @@ def main():
         title = str(ui.get('name') or '').strip() or None
         preset = auto_preset(a.car_dir, loaded, data, kn5_name, title=title)
         preset.update(AUTO_EXTRAS.get(os.path.basename(os.path.normpath(a.car_dir)), {}))
+        mark_maps_alpha_coverage(loaded[1], preset)
         # Material/shader replacements from both extension/ext_config.ini and the selected skin's ext_config.ini
         target_skin = a.skin or preset['default_skin']
         full_cfg = ac_ext_config.load_car_ext_config(a.car_dir, target_skin)
@@ -3941,13 +4071,15 @@ def main():
     skins_left_out = []
     with np.errstate(all='ignore'):
         extras, skin_files = port(a.car_dir, a.out, preset, a.skin or preset['default_skin'], a.kn5, a.max_tex,
-                                  a.small_tex, a.normal_tex, a.jpeg_quality, loaded=loaded, ext_state=ext_state)
+                                  a.small_tex, a.normal_tex, a.jpeg_quality, loaded=loaded, ext_state=ext_state,
+                                  stance=[float(v) for v in a.stance.split(',')] if a.stance else None)
         if a.skins_out:
             kn5 = os.path.join(a.car_dir, a.kn5 or preset.get('kn5') or
                                f'{os.path.basename(os.path.normpath(a.car_dir))}.kn5')
             # The model read afresh for the skins: the first copy let go before, so a large one isn't held twice
             loaded = None
             textures, materials, kn5_nodes = read_kn5(kn5)
+            mark_maps_alpha_coverage(materials, preset)
             if preset.get('part_nodes'):
                 add_model_replacements(a.car_dir, os.path.basename(kn5), textures, materials, kn5_nodes,
                                        mirror_names={n for _, n in read_mirrors(read_car_data(a.car_dir))})

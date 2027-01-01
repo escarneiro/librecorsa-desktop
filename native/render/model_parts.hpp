@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -42,6 +43,8 @@ public:
 
     /// CarLevels: whole, in the middle distance, and far away
     static constexpr std::size_t kLevels = 3;
+    /// Its vertices are white (model.glsl's NO_COLOURS)
+    static constexpr std::int32_t kNoColours = std::numeric_limits<std::int32_t>::min();
     /// Some triangles with one material, at one place
     struct Part {
         struct Triangles {
@@ -65,6 +68,8 @@ public:
         std::optional<std::size_t> skin;
         /// From a vertex's number to its place in skinned()
         std::int32_t toSkinned;
+        /// To its place in colours(), or kNoColours
+        std::int32_t toColours = kNoColours;
         bool casts;
     };
     struct Look {
@@ -93,6 +98,10 @@ public:
     void bind(VkCommandBuffer commands) const;
     const Buffer& materials() const { return *materials_; }
     const Buffer& skinned() const { return *skinned_; }
+    /// MeshPart::colours of all that have any
+    const Buffer& colours() const { return *colours_; }
+    /// Whether any has: only then its shaders have to read them
+    bool coloured() const { return coloured_; }
     /// Of set 1 of the shaders: a material's pictures
     VkDescriptorSetLayout textureLayout() const { return textureLayout_; }
     /// As Model::materials, and then one for parts without
@@ -116,7 +125,7 @@ public:
     /// @param frame which of the frames in flight this is; the card has finished its last one
     void renewPictures(VkCommandBuffer commands, std::size_t frame);
 
-    /// One of its liveries on the card: other colour textures for some materials
+    /// One of its liveries on the card: other colour textures for some materials, and another finish
     class Paint {
     public:
         /// @param of has to last as long as this
@@ -127,6 +136,8 @@ public:
 
     private:
         std::vector<std::unique_ptr<TextureImage>> images_;
+        /// Of those with a finish of their own
+        std::vector<std::unique_ptr<Buffer>> coats_;
         std::optional<Descriptors> descriptors_;
         /// As ModelParts::looks()
         std::vector<VkDescriptorSet> sets_;
@@ -136,9 +147,17 @@ private:
     void loadGeometry(Upload& upload, const Model& model, const CarLevels* levels);
     void loadMaterials(Upload& upload, const Model& model);
     void createLooks(const Model& model);
-    /// @param colour in place of the model's own colour texture; none to keep it
+    /// In place of a material's own pictures
+    struct Repaint {
+        /// None to keep it
+        const TextureImage* colour = nullptr;
+        /// How rough, how metallic and how lacquered it is
+        const TextureImage* finish = nullptr;
+        /// Its Coat, if it isn't the material's own
+        const Buffer* coat = nullptr;
+    };
     void writeTextures(const Descriptors& descriptors, VkDescriptorSet set, std::size_t material,
-                       const TextureImage* colour) const;
+                       const Repaint& repaint) const;
 
     const Device& device_;
     const SurfaceMaps& surfaces_;
@@ -146,12 +165,16 @@ private:
     std::optional<Buffer> indices_;
     std::optional<Buffer> materials_;
     std::optional<Buffer> skinned_;
+    std::optional<Buffer> colours_;
+    bool coloured_ = false;
     /// As Model::textures; empty where nothing uses one
     std::vector<std::unique_ptr<TextureImage>> textures_;
     /// The same for textures that hold numbers; a file may use one as both
     std::vector<std::unique_ptr<TextureImage>> dataTextures_;
     /// For materials without a texture: changes nothing
     std::optional<TextureImage> white_;
+    /// The Coat that says a material keeps its own
+    std::optional<Buffer> bare_;
     /// To be put on the card, by texture, and for each frame in flight what it reads them from
     std::map<std::size_t, Image> renewed_;
     std::map<std::size_t, std::vector<std::unique_ptr<Buffer>>> staged_;

@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace lcd {
@@ -37,6 +38,18 @@ public:
         /// Of each livery, what of the model isn't there
         std::vector<std::vector<std::size_t>> hidden;
     };
+    /// What one of the cars is, by its place among the models and their liveries
+    struct Worn {
+        std::size_t kind = 0;
+        std::size_t paint = 0;
+
+        bool operator==(const Worn&) const = default;
+    };
+    /// Other players' cars, each as it is told
+    void setContent(std::vector<Kind> kinds, const std::vector<Worn>& cars, const Track& track);
+    /// Which of them are drawn see-through, without a shadow or lamps, as the player drives through them;
+    /// none when empty
+    void setGhosts(std::vector<bool> ghosts) { ghosts_ = std::move(ghosts); }
     /// Of this many cars, the models in turn, each in its liveries in turn
     /// @param apart Traffic::Wish::apart
     void setContent(std::vector<Kind> kinds, std::size_t cars, const Track& track,
@@ -122,6 +135,9 @@ private:
         bool there = true;
         std::optional<OtherCar::Drawn> drawn;
     };
+    void setKinds(std::vector<Kind> kinds, const Track& track);
+    void add(const Worn& worn, double ahead, double lane);
+    bool isGhost(std::size_t car) const { return car < ghosts_.size() && ghosts_[car]; }
     /// On the road at a place of the lap
     void place(Car& car, double s, const Player& player, Ground& ground) const;
     /// Where its driver has it
@@ -135,6 +151,7 @@ private:
     std::vector<CarShape> shapes_;
     std::vector<Car> cars_;
     std::vector<SeenCar> seen_;
+    std::vector<bool> ghosts_;
     const Track* track_ = nullptr;
     std::optional<double> apart_;
     std::optional<double> s_;

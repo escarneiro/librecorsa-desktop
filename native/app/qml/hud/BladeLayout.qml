@@ -703,9 +703,21 @@ HudLayout {
                         size: 52
                         tracking: -0.03
                     }
-                    TightLabel {
+                    Row {
                         anchors.right: parent.right
-                        text: hud.model.speedUnit
+                        spacing: 8
+
+                        FlapTag {
+                            visible: flaps.open || flaps.armed || flaps.queued || false
+                            anchors.verticalCenter: parent.verticalCenter
+                            flaps: hud.model.flaps
+                            height: 14
+                            pad: 4
+                        }
+                        TightLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: hud.model.speedUnit
+                        }
                     }
                 }
             }
@@ -751,8 +763,80 @@ HudLayout {
                     }
                 }
             }
-            // Revs: a car without a hybrid shows them in the energy's place
+            // A hybrid's battery; other cars have the revs in its place
             Item {
+                readonly property var energy: hud.model.energy
+
+                visible: energy.charge !== undefined
+                x: blade.deltaX + blade.deltaW
+                width: blade.rpmW
+                height: parent.height
+                Rule {}
+                TightLabel {
+                    x: 16
+                    y: 10
+                    width: parent.width - 32
+                    elide: Text.ElideRight
+                    text: parent.energy.title ?? ""
+                    color: hud.cyan
+                }
+                Tight {
+                    id: charge
+                    x: 16
+                    y: 10 + 10 + 7
+                    text: parent.energy.charge ?? ""
+                    size: 27
+                }
+                Tight {
+                    anchors.left: charge.right
+                    anchors.leftMargin: 5
+                    anchors.baseline: charge.baseline
+                    text: "%"
+                    size: 11
+                    color: hud.slate
+                }
+                Rectangle {
+                    readonly property string look: parent.energy.look ?? "text"
+                    readonly property color ink: parent.energy.wordColour ?? hud.slate
+
+                    objectName: "hudEnergyWord"
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: charge.verticalCenter
+                    width: energyWord.implicitWidth + (look === "plate" || look === "frame" ? 8 : 0)
+                    height: 14
+                    color: look === "plate" ? ink : "transparent"
+                    border.width: look === "frame" ? 1 : 0
+                    border.color: ink
+
+                    Tight {
+                        id: energyWord
+
+                        anchors.centerIn: parent
+                        text: parent.parent.energy.word ?? ""
+                        size: 10
+                        weight: 800
+                        tracking: 0.08
+                        font.capitalization: Font.AllUppercase
+                        font.strikeout: parent.look === "crossed"
+                        color: parent.look === "plate" ? hud.voidInk : parent.ink
+                    }
+                }
+                Rectangle {
+                    x: 16
+                    y: parent.height - 10 - height
+                    width: parent.width - 32
+                    height: 5
+                    color: hud.titanium
+                    Rectangle {
+                        width: parent.width * (parent.parent.energy.bar ?? 0)
+                        height: parent.height
+                        color: parent.parent.energy.colour ?? hud.slate
+                    }
+                }
+            }
+            Item {
+                visible: hud.model.energy.charge === undefined
                 x: blade.deltaX + blade.deltaW
                 width: blade.rpmW
                 height: parent.height

@@ -53,3 +53,18 @@ TEST_CASE("each graphics preset draws what the web version's does") {
         CHECK(plan.sharpness == doctest::Approx(expected.at("sharpness").get<double>()).epsilon(1e-6));
     }
 }
+
+TEST_CASE("a circuit has fewer trees with plainer graphics, and High keeps their detail further out") {
+    using Quality = lcd::GraphicsChoice::Quality;
+    const auto plan = [](Quality quality) { return lcd::graphicsPlan({quality, 1.0, false, false}, 1.0); };
+    CHECK(plan(Quality::Low).trees == 0.5);
+    CHECK(plan(Quality::Medium).trees == 0.8);
+    CHECK(plan(Quality::High).trees == 1.0);
+    CHECK(plan(Quality::Low).treesReach == 1.0);
+    CHECK(plan(Quality::Medium).treesReach == 1.0);
+    CHECK(plan(Quality::High).treesReach == 1.25);
+    // CITY_REACH
+    CHECK(plan(Quality::Low).cityReach == 0.6);
+    CHECK(plan(Quality::Medium).cityReach == 0.8);
+    CHECK(plan(Quality::High).cityReach == 1.0);
+}

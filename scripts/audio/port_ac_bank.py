@@ -1828,6 +1828,12 @@ def port_engine_from_bank(
                     part = part if len(part) >= int((LOOP_S + XFADE_S + 0.05) * RATE) else raw_x
                     loop = make_seamless_loop(part, LOOP_S, XFADE_S, RATE)
                 native = rms(raw_x)
+                # `levelFx`: the tracks' chains of an automatic port, which leaves them out of its loops; the bank's other
+                # events are levelled against the engine as it sounds through them (many a mod's EQ lifts it by 5 dB)
+                rec["heard"] = 1.0
+                if rec.get("levelFx"):
+                    through = apply_track_effects(loop, rec["levelFx"], bake_rate(rec, float(cfg.get("idleRpm") or 0.0), limiter))
+                    rec["heard"] = rms(through) / max(1e-9, rms(loop))
                 if rec.get("fx"):
                     # `trackEffects`: the loop through its tracks' chains as heard at its typical rate; the recording's
                     # level taken through them too, so the mix keeps what the chains add
@@ -1861,7 +1867,8 @@ def port_engine_from_bank(
         # a bank whose class plays louder than the common level
         if spec.get("levelDb"):
             scale *= 10.0 ** (float(spec["levelDb"]) / 20.0)
-        scales[view] = scale
+        heard = [sum((native * rec.get("heard", 1.0) * _table_at(rec["gain"], r) * at) ** 2 for rec, native, at in full) for r in grid]
+        scales[view] = scale * float(np.sqrt(np.mean(power) / max(1e-18, np.mean(heard))))
         specs[view] = {}
         files: set[str] = set()
         for layer in ("on", "off"):
@@ -2499,13 +2506,25 @@ def port_events_from_bank(
     # Gear changes: the `state` sheet's upper half is an up-shift, its lower half a down-shift
     gear = spec.get("gear")
     if gear:
+        # `anyGears`: a view without an event or with a silent one has no sound, one with several recordings at once its
+        # loudest, and parameters of the event's own are held as the automatic engine port holds them
+        lenient = bool(spec.get("anyGears"))
+        others = {tables.param_name(p): float(AUTO_HELD.get(tables.param_name(p), tables.params[p]["min"])) for p in tables.params} if lenient else {}
         for view in ("int", "ext"):
+            if lenient and view not in gear:
+                continue
             insts = event_instruments(tables, gear[view])
             for role, state in (("gear_up", 1.0), ("gear_down", 0.0)):
-                values = {"state": state, "Distance": float(spec.get("distanceM", 1.0))}
+                values = {**others, "state": state, "Distance": float(spec.get("distanceM", 1.0))}
                 active = [i for i in sounding(insts, values) if i["wav"] is not None]
                 # (A multi instrument: its recordings, one picked per change)
                 multis = [i for i in sounding(insts, values) if i["wav"] is None and i["playlist"]]
+                if lenient:
+                    active = [i for i in active if i["wav"] in tables.wav_index]
+                    both = sorted(active + multis, key=lambda i: -instrument_level_db(tables, i, values))[:1]
+                    if not both:
+                        continue
+                    active, multis = [i for i in both if i["wav"] is not None], [i for i in both if i["wav"] is None]
                 if len(active) + len(multis) != 1:
                     raise ValueError(f"{gear[view]}: {len(active)} recordings and {len(multis)} multi instruments at state {state}")
                 if multis:
@@ -2650,6 +2669,43 @@ def port_events_from_bank(
     manifest["silentEvents"] = silent
 
 
+# What Assetto Corsa's own mixer takes from each kind of a car's events (dB: the volumes of the buses grp_transmission,
+# grp_gear_int... in content/sfx/common.bank, which every car's bank plays through). The engine's events come out 4 dB
+# louder than their buses say, by their second panner (measured with the game's own FMOD 1.8 on eight cars, 0.4 to 9 dB
+# with their equalisers and 4 in the middle; the gears' events as said, to 0.1 dB)
+AC_ENGINE_PAN_DB = 4.0
+AC_MIXER_DB = {"engine_int": -3.0 + AC_ENGINE_PAN_DB, "engine_ext": -4.0 + AC_ENGINE_PAN_DB, "transmission": -11.5, "gear_int": -9.0, "gear_ext": -10.0}
+
+
+def port_auto_events(cfg: dict[str, Any], out_dir: Path, bank: LazyBank, ffmpeg: str | None, manifest: dict[str, Any],
+                     scales: dict[str, float], used_samples: set[str]) -> None:
+    """An automatic port's transmission and gear changes (`autoEvents`), by port_events_from_bank: at their events' own
+    level against the engine, per view and through the game's mixer (`AC_MIXER_DB`), and silent where the event is. An event that can't be followed is left out, and
+    said"""
+    tables = FmodEventTables(bank.bank_path)
+    # (The GUIDs.txt beside a bank often lists events that it hasn't got)
+    names = {path.rsplit("/", 1)[-1] for guid, path in tables.event_paths.items() if guid in tables.events}
+    # (The engine's event can have another name: its view's bus all the same)
+    mixer = {**AC_MIXER_DB, **{cfg["engineFromBank"][v]["event"]: AC_MIXER_DB[f"engine_{v}"] for v in ("int", "ext")}}
+    specs: list[tuple[str, dict[str, Any]]] = []
+    if "transmission" in names:
+        specs.append(("transmission", {"transmission": {"event": "transmission", "auto": True}}))
+    gears = {v: f"gear_{v}" for v in ("int", "ext") if f"gear_{v}" in names}
+    if gears:
+        specs.append(("gear changes", {"gear": gears, "distanceM": AUTO_HELD["Distance"], "anyGears": True}))
+    for what, spec in specs:
+        try:
+            port_events_from_bank({**cfg, "eventsFromBank": {**spec, "spatialDb": mixer}}, out_dir, bank, ffmpeg, manifest, scales, used_samples)
+        except (KeyError, ValueError, StopIteration) as err:
+            print(f"  its {what} couldn't be followed ({type(err).__name__}: {err}): left out", file=sys.stderr)
+    manifest.pop("silentEvents", None)
+    if not manifest["transmission"]:
+        manifest.pop("transmissionMix", None)
+    whine = max((g for t in manifest["transmission"] for _s, g in t["gain"]), default=0.0)
+    shots = [f"{o['role']} {o['fsbName']} x{o['gain']:.2f}" for o in manifest["oneshots"] if o["role"].startswith("gear_")]
+    print(f"[port_ac_bank] transmission {'silent' if not whine else f'x{whine:.3f}'}, gear changes: {', '.join(shots) or 'silent'}", file=sys.stderr)
+
+
 def port_car(
     car_id: str, cfg: dict[str, Any], ffmpeg: str | None, banks_root: Path = BANKS_ROOT, bank: LazyBank | None = None
 ) -> dict[str, Any]:
@@ -2702,6 +2758,10 @@ def port_car(
         if from_bank is None:
             raise SystemExit(f"{car_id}: eventsFromBank needs engineFromBank (its levels are on the engine's scale)")
         port_events_from_bank(cfg, out_dir, int_bank, ffmpeg, manifest, from_bank["scales"], used_samples)
+    # `autoEvents`: an automatic port's transmission and gear changes, from their events too
+    auto_events = bool(cfg.get("autoEvents")) and from_bank is not None
+    if auto_events:
+        port_auto_events(cfg, out_dir, int_bank, ffmpeg, manifest, from_bank["scales"], used_samples)
     for view, bank in (("int", int_bank), ("ext", ext_bank)) if from_bank is None else ():
         for layer in ("on", "off"):
             items = cfg["engine"][view][layer]
@@ -2768,7 +2828,7 @@ def port_car(
 
     # 3. Transmission loops
     trans_cfg = cfg.get("transmission", [])
-    if events_port:
+    if events_port or auto_events:
         pass
     elif trans_cfg:
         for tr_item in trans_cfg:
@@ -2889,6 +2949,8 @@ def port_car(
         # (`deriveLimiter`: the limiter derived from the engine all the same)
         if cfg["eventsFromBank"].get("deriveLimiter") and "limiter" not in {o["role"] for o in manifest["oneshots"]}:
             existing_roles.discard("limiter")
+    if auto_events:
+        existing_roles |= {"gear_up", "gear_down", "shift_cut"}
     # The highest recordings (the bank's own, by root, with `engineFromBank`): sources of the derived one-shots
     specs = from_bank["specs"] if from_bank else {v: {lay: [e["sample"] for e in cfg["engine"][v][lay]] for lay in ("on", "off")} for v in ("int", "ext")}
     # (A layer an automatic port's engine event hasn't got: the other's)
@@ -3874,9 +3936,10 @@ def _event_recordings(tables: FmodEventTables, name: str) -> list[dict[str, Any]
 
 def auto_event_sounds(tables: FmodEventTables, samples: list[dict[str, Any]], boost: float, engine: set[int]) -> dict[str, Any]:
     """The config's other sounds (as auto_config names them) from the bank's events instead of sample names: the skid,
-    traction control, transmission, turbo and limiter loops and the gear, backfire and blow-off one-shots, each from the
-    event AC plays it with. A recording the engine events play (`engine`) is never one of them. A bank whose
-    transmission event plays nothing gets no gearbox whine made up from its engine (`deriveTransmission` false)"""
+    traction control, turbo and limiter loops and the backfire and blow-off one-shots, each from the event AC plays it
+    with. A recording the engine events play (`engine`) is never one of them. The transmission and the gear changes are
+    ported as their events mix them (`autoEvents`), never made up from the engine or a backfire: many a bank leaves them
+    all but silent, in one view or in both"""
     by_index = {int(s["index"]): s for s in samples}
     spec = lambda i: f"{by_index[i]['name']}#{i}"  # noqa: E731
     long_enough = lambda i, s=0.6: i in by_index and by_index[i]["seconds"] >= s and i not in engine  # noqa: E731
@@ -3887,22 +3950,10 @@ def auto_event_sounds(tables: FmodEventTables, samples: list[dict[str, Any]], bo
     tc = [r["sample"] for v in ("int", "ext") for r in _event_recordings(tables, f"tractioncontrol_{v}") if long_enough(r["sample"])]
     if tc:
         cfg["tractionControl"] = spec(tc[0])
-    # The transmission: the recording pitched by the road speed over the widest range (its root the speed it plays at
-    # its own pitch, the player's key for it)
-    trans = _event_recordings(tables, "transmission")
+    # The transmission and the gear changes keep their events' own levels, pitches and views (`port_auto_events`)
+    cfg["autoEvents"] = True
     cfg["deriveTransmission"] = False
     cfg["deriveBackfires"] = False
-    pitched = [r for r in trans if r["of"] is None and long_enough(r["sample"]) and r["inst"]["root"] > 1.0
-               and re.search(r"drivetrain|speed", tables.param_name(r["inst"]["autopitchParam"]), re.I)]
-    if pitched:
-        def span(r: dict[str, Any]) -> float:
-            rngs = [e - s for k, v in r["inst"]["gates"].items() if re.search(r"drivetrain|speed", k, re.I) for s, e in v]
-            return min([min(x, 1000.0) for x in rngs] or [1000.0])
-
-        best = max(pitched, key=span)
-        key = round(float(best["inst"]["root"]) * 2.0 ** (-best["inst"]["pitch"] / 12.0), 1)
-        cfg["transmission"] = [{"layer": "on", "drivetrainSpeed": key, "sample": spec(best["sample"]), "rms": 0.03},
-                               {"layer": "off", "drivetrainSpeed": key, "sample": spec(best["sample"]), "rms": 0.022}]
     turbo = _event_recordings(tables, "turbo")
     if boost > 0:
         loops = [r for r in turbo if r["of"] is None and r["inst"]["loop"] != 0 and long_enough(r["sample"])]
@@ -3915,23 +3966,6 @@ def auto_event_sounds(tables: FmodEventTables, samples: list[dict[str, Any]], bo
            and r["sample"] in by_index and r["sample"] not in engine]
     if bov:
         oneshots["blowoff"] = [spec(bov[0])]
-    # Gear changes: the state sheet's upper half is an up-shift, its lower half a down-shift (gear_int first, the
-    # cockpit's, which the player plays in both views; gear_ext's where the bank has no cockpit one)
-    for ev in ("gear_int", "gear_ext"):
-        rs = [r for r in _event_recordings(tables, ev) if r["sample"] in by_index and r["sample"] not in engine]
-        if not rs:
-            continue
-
-        def state(r: dict[str, Any]) -> float | None:
-            g = (r["of"] or r["inst"]).get("gates", {}).get("state")
-            return None if not g else g[0][0]
-
-        ups = [spec(r["sample"]) for r in rs if (state(r) or 0.0) >= 0.5 or state(r) is None]
-        downs = [spec(r["sample"]) for r in rs if state(r) is not None and state(r) < 0.5]
-        if ups:
-            oneshots["gear_up"] = list(dict.fromkeys(ups))[:4]
-        oneshots["gear_down"] = list(dict.fromkeys(downs or ups))[:4]
-        break
     for view in ("int", "ext"):
         fires = list(dict.fromkeys(spec(r["sample"]) for r in _event_recordings(tables, f"backfire_{view}")
                                    if r["sample"] in by_index and r["sample"] not in engine and by_index[r["sample"]]["seconds"] < 4))
@@ -3939,8 +3973,6 @@ def auto_event_sounds(tables: FmodEventTables, samples: list[dict[str, Any]], bo
             oneshots[f"backfire_{view}"] = fires[:8]
     if oneshots:
         cfg["oneshots"] = oneshots
-    if "backfire_ext" in oneshots:
-        cfg["shiftFallbackSample"] = oneshots["backfire_ext"][0]
     lim = [r["sample"] for r in _event_recordings(tables, "limiter") if long_enough(r["sample"], 0.5)]
     if lim:
         cfg["limiterFallbackSample"] = spec(max(lim, key=lambda i: by_index[i]["seconds"]))
@@ -3961,7 +3993,10 @@ def auto_config_from_events(path: Path, samples: list[dict[str, Any]], limiter: 
     problems = []
     for view, ev in events.items():
         try:
-            mix = auto_engine_view(tables, ev)
+            mix = auto_engine_view(tables, ev, effects=True)
+            for layer in mix["layers"].values():
+                for rec in layer["recordings"]:
+                    rec["levelFx"] = rec.pop("fx", None)
         except ValueError as err:
             problems.append(f"{tables.event_paths.get(ev, view)}: {err}")
             continue
@@ -4012,7 +4047,7 @@ def _unreadable_bank(path: Path) -> str:
 
 
 def port_auto(banks: list[Path], out_dir: Path, limiter: float, idle: float, boost: float, source: str,
-              ffmpeg: str | None) -> dict[str, Any]:
+              ffmpeg: str | None, shift: dict[str, Any] | None = None) -> dict[str, Any]:
     """An automatic config's port (--auto), from the first of `banks` whose engine it finds: by the bank's engine events
     as they mix it (auto_config_from_events), else by its sample names, else by the recordings its engine events play
     one per speed band. A sample that can't be decoded is left out and the config made again without it; what stopped
@@ -4066,6 +4101,9 @@ def port_auto(banks: list[Path], out_dir: Path, limiter: float, idle: float, boo
         if cfg is None:
             continue
         cfg.update(outDir=str(out_dir.resolve()), intBank=str(path))
+        # The gear events play over the engine as the car's own cut and blip shut and open its throttle
+        if cfg.get("autoEvents"):
+            cfg["shift"] = {"style": "sequential", "throttleCut": True, **(shift or {})}
         codec = {int(f.header.mode) for f, _ in bank.items}
         how = {"mix": "its engine events' own mix", "names": "sample names", "events": "its engine events"}[planned]
         print(f"[port_ac_bank] automatic config for {path.name} (engine loops by {how}"
@@ -4104,6 +4142,8 @@ def main() -> None:
     ap.add_argument("--out", type=Path, help="--auto: the folder to write the sound bank into")
     ap.add_argument("--limiter", type=float, help="--auto: the car's limiter (rpm)")
     ap.add_argument("--idle", type=float, default=1000.0, help="--auto: the car's idle (rpm, default 1000)")
+    ap.add_argument("--shift", type=json.loads, default=None, metavar="JSON", help="--auto: the car's own gear change, as "
+                    "the manifest's `shift` (cutS, blip)")
     ap.add_argument("--boost", type=float, default=0.0, help="--auto: the turbo's full boost (bar), 0 for none")
     ap.add_argument("--source", default="", help="--auto: where the sound came from, for the manifest")
     ap.add_argument("--auto-plan", metavar="SAMPLES.json", help="Print the config --auto would make from a sample list "
@@ -4139,7 +4179,7 @@ def main() -> None:
         ffmpeg = None if args.ffmpeg.strip().lower() in ("", "none") else args.ffmpeg
         try:
             summary = port_auto([Path(b).resolve() for b in args.auto], args.out, args.limiter, args.idle, args.boost,
-                                args.source, ffmpeg)
+                                args.source, ffmpeg, args.shift)
         except Exception as err:
             # One sentence for the importer's log instead of a traceback: the car is packaged with a game car's sound
             why = str(err) if isinstance(err, ValueError) else f"{type(err).__name__}: {err}"

@@ -1,6 +1,7 @@
 #include "app/replay_model.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <utility>
@@ -46,6 +47,7 @@ void ReplayModel::update() {
             .playing = player.playing(),
             .speed = player.speed(),
             .car = rerun_->followed(),
+            .highlight = rerun_->highlight() ? static_cast<int>(*rerun_->highlight()) : -1,
             .view = rerun_->view()};
     if (now == now_)
         return;
@@ -62,6 +64,52 @@ QVariantList ReplayModel::laps() const {
         for (const Replay::Lap& lap : rerun_->laps())
             out.append(QVariantMap{{"lap", lap.lap}, {"time", lap.time - rerun_->player.start()}});
     return out;
+}
+
+QVariantList ReplayModel::highlights() const {
+    constexpr std::array kKinds{"contact", "wall", "overtake", "offTrack", "slide", "fastestLap"};
+    QVariantList out;
+    if (!rerun_)
+        return out;
+    const auto code = [this](int car) { return drivers_.code(driverOf(car, drivers_)); };
+    for (const ReplayHighlight& h : rerun_->highlights())
+        out.append(QVariantMap{{"time", h.time - rerun_->player.start()},
+                               {"kind", kKinds[static_cast<std::size_t>(h.kind)]},
+                               {"car", code(h.car)},
+                               {"other", h.other ? code(*h.other) : QString()}});
+    return out;
+}
+
+void ReplayModel::pretendHighlights(std::vector<ReplayHighlight> list) {
+    if (rerun_)
+        rerun_->pretendHighlights(std::move(list));
+    emit opened();
+}
+
+void ReplayModel::playHighlights() {
+    if (!rerun_ || rerun_->highlights().empty())
+        return;
+    rerun_->playHighlights();
+    emit cut();
+    update();
+}
+
+void ReplayModel::skipHighlight() {
+    if (!rerun_ || !rerun_->highlight())
+        return;
+    rerun_->skipHighlight();
+    if (rerun_->highlight())
+        emit cut();
+    else
+        emit jumped();
+    update();
+}
+
+void ReplayModel::leaveHighlights() {
+    if (!rerun_)
+        return;
+    rerun_->leaveHighlights();
+    update();
 }
 
 int ReplayModel::minutes() const {
@@ -105,6 +153,7 @@ void ReplayModel::toggle() {
 void ReplayModel::seek(double time) {
     if (!rerun_)
         return;
+    rerun_->leaveHighlights();
     rerun_->player.seek(rerun_->player.start() + time);
     emit cut();
     update();
@@ -113,6 +162,7 @@ void ReplayModel::seek(double time) {
 void ReplayModel::setSpeed(double speed) {
     if (!rerun_)
         return;
+    rerun_->leaveHighlights();
     rerun_->player.setSpeed(speed);
     emit jumped();
     update();
@@ -121,6 +171,7 @@ void ReplayModel::setSpeed(double speed) {
 void ReplayModel::step(int by) {
     if (!rerun_)
         return;
+    rerun_->leaveHighlights();
     rerun_->player.step(by);
     emit jumped();
     update();

@@ -218,6 +218,13 @@ Column {
                         color: place.ink
                         text: place.row.code ?? ""
                     }
+                    Badge {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: place.row.computer === true
+                        variant: "outline"
+                        size: "hud"
+                        text: "AI"
+                    }
                     Rectangle {
                         visible: (place.row.penalty ?? "") !== ""
                         anchors.verticalCenter: parent.verticalCenter

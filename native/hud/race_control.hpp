@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/flags.hpp"
+#include "sim/race.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/track_limits.hpp"
 
@@ -28,6 +29,9 @@ struct RaceCallText {
 RaceCallText raceCallText(const RaceCall& call, bool player,
                           const std::function<std::string(std::size_t)>& nameOf);
 
+/// How that flag is drawn: "yellow", "doubleYellow", "red" or "chequered"
+const char* flagNameOf(RaceCall::Flag flag);
+
 /// The first of race control's calls, the newest first, that shows. Null for none
 const RaceCall* firstCall(std::span<const RaceCall> calls, RaceMessages shows);
 
@@ -45,6 +49,24 @@ struct SafetyCarPlate {
 };
 SafetyCarPlate safetyCarPlate(const SafetyCar::Shown& shown);
 
+/// The flag that a room's race director shows, or what the player has to serve in the pits (the web's
+/// `RaceFlagBanner.tsx`)
+struct DirectorPlate {
+    /// "doubleYellow", "red", "chequered"; empty for what is to be served
+    std::string flag;
+    std::string word;
+    std::string text;
+    /// "112/80", or empty
+    std::string speed;
+    bool tooFast = false;
+    bool urgent = false;
+
+    bool operator==(const DirectorPlate&) const = default;
+};
+/// @param speed the player's (km/h)
+DirectorPlate directorPlate(const RaceState::DirectorFlag& flag, double speed);
+DirectorPlate directorPlate(const RaceState::ToServe& penalty);
+
 /// The flag that is out where the player is
 struct FlagChip {
     enum class Flag { Yellow, DoubleYellow, Blue };
@@ -59,13 +81,14 @@ std::optional<FlagChip> flagChip(Yellow yellow, const std::optional<BlueFlags::S
                                  RaceMessages shows,
                                  const std::function<std::string(std::size_t)>& nameOf);
 
-/// When the blue flag chimes: for each new car, but not again soon, and at race control's warning
+/// When the blue flag is heard: for each new car, but not again soon, and at race control's warning
 /// (the web's `flag-cues.ts`)
 class BlueFlagCue {
 public:
+    enum class Heard { Nothing, Chime, ChimeAndCall };
     /// In each frame
     /// @param now any clock's (s)
-    bool update(double now, const std::optional<BlueFlags::Shown>& blue);
+    Heard update(double now, const std::optional<BlueFlags::Shown>& blue);
 
 private:
     std::optional<BlueFlags::Shown> before_;

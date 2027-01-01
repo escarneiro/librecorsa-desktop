@@ -2,13 +2,15 @@ import QtQuick
 import QtQuick.Shapes
 import "ui"
 
-// A closed car seen from above (the web's TopDownCar), as large as fits here. With `damage` (HudModel's) its zones, and
+// The car seen from above (the web's TopDownCar), as large as fits here. With `damage` (HudModel's) its zones, and
 // with `wheels` its wheels, take the colour of what is broken.
+// A closed one, or with `open` a single-seater.
 Item {
     id: above
 
     property var damage: ({})
     property bool wheels: false
+    property bool open: false
 
     readonly property real frontBroken: damage.front ?? 0
     readonly property real rearBroken: damage.rear ?? 0
@@ -79,7 +81,9 @@ Item {
         x: (above.width - 76 * scale) / 2 - 12 * scale
         y: (above.height - 134 * scale) / 2 - 4 * scale
 
+        OpenCarFromAbove { visible: above.open; damage: above.damage }
         Shape {
+            visible: !above.open
             preferredRendererType: Shape.CurveRenderer
 
             Zone {
@@ -143,10 +147,10 @@ Item {
         Item {
             visible: above.wheels
 
-            Wheel { corner: 0; x: 17; y: 26; width: 9.5; height: 21 }
-            Wheel { corner: 1; x: 73.5; y: 26; width: 9.5; height: 21 }
-            Wheel { corner: 2; x: 17; y: 97; width: 9.5; height: 22 }
-            Wheel { corner: 3; x: 73.5; y: 97; width: 9.5; height: 22 }
+            Wheel { corner: 0; x: 17; y: above.open ? 25 : 26; width: above.open ? 11 : 9.5; height: 21 }
+            Wheel { corner: 1; x: above.open ? 72 : 73.5; y: above.open ? 25 : 26; width: above.open ? 11 : 9.5; height: 21 }
+            Wheel { corner: 2; x: above.open ? 15 : 17; y: 97; width: above.open ? 13 : 9.5; height: above.open ? 24 : 22 }
+            Wheel { corner: 3; x: above.open ? 72 : 73.5; y: 97; width: above.open ? 13 : 9.5; height: above.open ? 24 : 22 }
         }
     }
 }

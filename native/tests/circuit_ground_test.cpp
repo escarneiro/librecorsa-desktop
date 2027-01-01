@@ -284,3 +284,22 @@ TEST_CASE("scanRunoff leaves the bands as modelled and fits only the road collid
     }
     CHECK(moved > 0);
 }
+
+// `ownGround` (upstream's `fromTrackRoot`): the ground beside the road isn't cut away where it lies over it. The road
+// is fitted as before, and with `scanRunoff` every band keeps exactly the model's own corners
+TEST_CASE("a circuit's own ground isn't cut off its road") {
+    const lcd::Model model = lcd::loadModel(kRepository / "native/tests/pad_model.glb");
+    const std::vector<lcd::GroundLayer> raw = lcd::modelGroundLayers(model, false).value();
+    const std::vector<lcd::GroundLayer> cut = lcd::modelGroundLayers(model, true, true).value();
+    const std::vector<lcd::GroundLayer> own = lcd::modelGroundLayers(model, true, true, true).value();
+    REQUIRE(own.size() == raw.size());
+    CHECK(sameCorners(own.front(), cut.front()));
+    std::size_t shorter = 0;
+    for (std::size_t i = 1; i < raw.size(); i++) {
+        CAPTURE(raw[i].name);
+        CHECK(sameCorners(own[i], raw[i]));
+        shorter += sameCorners(cut[i], raw[i]) ? 0U : 1U;
+    }
+    // The model has ground over its road, so the check above says something
+    CHECK(shorter > 0);
+}

@@ -333,6 +333,38 @@ TEST_CASE("the force is the same with or without a reset between drives") {
     CHECK(drive() == first);
 }
 
+TEST_CASE("every kerb under a front tyre shakes the wheel, if asked") {
+    lcd::FfbSettings settings;
+    settings.kerb = 0.5;
+    lcd::FfbTelemetry car;
+    car.loads.fill(3000.0);
+    car.frontOnKerb = true;
+    const auto shaped = [&](double kmh) {
+        car.speedKmh = kmh;
+        return lcd::FfbShaper().shape(car, settings, 0.002, 0.0, 900.0);
+    };
+    // The web's way: a smooth kerb gives nothing
+    CHECK(shaped(100.0).kerb == 0.0);
+    settings.everyKerb = true;
+    CHECK(shaped(100.0).kerb == doctest::Approx(0.4));
+    CHECK(shaped(100.0).kerbHz == doctest::Approx(100.0 / 3.6));
+    CHECK(shaped(300.0).kerbHz == 40.0);
+    CHECK(shaped(17.5).kerb == doctest::Approx(0.2));
+    CHECK(shaped(17.5).kerbHz == 12.0);
+    CHECK(shaped(4.0).kerb == 0.0);
+    // A hard one more, up to the whole
+    car.frontKerbHits[1] = 1.0;
+    CHECK(shaped(100.0).kerb == 0.5);
+    car.frontKerbHits[1] = 0.1;
+    CHECK(shaped(100.0).kerb == doctest::Approx(0.4));
+    // Off the kerb the hits alone count
+    car.frontOnKerb = false;
+    CHECK(shaped(100.0).kerb == doctest::Approx(0.05));
+    settings.kerb = 0.0;
+    car.frontOnKerb = true;
+    CHECK(shaped(100.0).kerb == 0.0);
+}
+
 TEST_CASE("the force stays within the wheel's for any torque, past the soft lock too") {
     lcd::FfbSettings strong;
     strong.gain = 2.0;

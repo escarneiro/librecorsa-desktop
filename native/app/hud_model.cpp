@@ -252,8 +252,8 @@ QVariantMap HudModel::limitsFoot() const {
 }
 
 void HudModel::updateDamage(const DriveState& car, std::uint64_t runId, double nowMs) {
-    // No car without a roof can be driven yet
-    constexpr bool kOpen = false;
+    // A single-seater
+    const bool isOpen = car.boost.has_value();
     constexpr double kAlertMs = 4000.0;
     if (car.damage != shownDamage_) {
         shownDamage_ = car.damage;
@@ -272,11 +272,12 @@ void HudModel::updateDamage(const DriveState& car, std::uint64_t runId, double n
                        {"corners", corners},
                        {"flats", flats},
                        {"puncture", d->anyPunctured()},
-                       {"overall", d->out ? QStringLiteral("Out") : text(js::text(js::round(d->overall * 100.0)) + "%")},
+                       {"overall",
+                        d->out ? QStringLiteral("Out") : text(js::text(js::round(d->overall * 100.0)) + "%")},
                        {"tone", d->out || d->overall >= 0.7 ? "loss"
                                 : d->overall >= 0.35        ? "caution"
                                                             : "fog"},
-                       {"worst", text(hud::worstPart(*d, kOpen))}};
+                       {"worst", text(hud::worstPart(*d, isOpen))}};
         }
         emit damageChanged();
     }
@@ -285,7 +286,7 @@ void HudModel::updateDamage(const DriveState& car, std::uint64_t runId, double n
     if (std::exchange(alertRun_, runId) != runId || !car.damage || nowMs >= alertEnds_)
         alert.clear();
     if (const auto news = damageAlerts_.update(car.damage, nowMs)) {
-        const hud::DamageAlertWords words = hud::damageAlertWords(*news, kOpen);
+        const hud::DamageAlertWords words = hud::damageAlertWords(*news, isOpen);
         alert = {{"badge", text(words.badge)},
                  {"title", text(words.title)},
                  {"detail", text(words.detail)},
@@ -495,6 +496,17 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     in.engineMap = dialAt(TunerDial::EngineMap).value_or(1.0);
     in.tractionCuts = car.traction < 0.98;
     in.absCuts = car.brakes < 0.98;
+    if (energyRun_ != runId) {
+        energyRun_ = runId;
+        energy_.reset();
+    }
+    if (car.motor)
+        in.energy = {car.motor->charge,
+                     energy_.update(hud::energyStateOf(car.motor->power, car.throttle, car.brake, in.speedKmh,
+                                                       car.boost ? &*car.boost : nullptr),
+                                    nowMs),
+                     car.boost, car.energyMode};
+    updatePower(car, in.energy ? in.energy->state : hud::EnergyState::Neutral, nowMs);
     if (const RaceState* race = car.race.get()) {
         hud::BladeInputs::Race& r = in.race.emplace();
         for (const RaceState::Standing& entry : race->order)
@@ -825,6 +837,15 @@ void HudModel::updateSuspension(const DriveState& car) {
 }
 
 QVariantMap HudModel::inputOffOf(const DriveState& car) const {
+    if (freeCamera_) {
+        const QString how = freeCamera_->isEmpty() ? QStringLiteral("Leave it from the pause menu")
+                                                   : freeCamera_->value("control", "{button}").toString() +
+                                                         QStringLiteral(" to return");
+        return {{"title", QStringLiteral("Free camera")},
+                {"detail", QStringLiteral("Steering and pedals are off · ") + how},
+                {"how", how},
+                {"button", freeCamera_->value("button", -1)}};
+    }
     // The lap after a race's flag is the game's to drive
     if (!car.autopilot || car.coolsDown || (car.race && car.race->phase == RaceState::Phase::Finished))
         return {};
@@ -982,10 +1003,79 @@ QColor HudModel::colour(hud::Tone tone) {
     case hud::Tone::Caution:
     case hud::Tone::Yellow:
         return QColor(0xff, 0xb3, 0x00);
+    case hud::Tone::Dim:
+        return QColor(0x5b, 0x62, 0x75);
     case hud::Tone::Shift:
+    case hud::Tone::Info:
         break;
     }
     return QColor(0x00, 0xe5, 0xff);
+}
+
+QVariantMap HudModel::energy() const {
+    if (!r_.energy)
+        return {};
+    const hud::BladeReadings::Energy& e = *r_.energy;
+    constexpr std::array kLooks{"text", "plate", "frame", "crossed"};
+    return {{"charge", text(e.charge)},
+            {"title", text(e.title)},
+            {"look", QString::fromLatin1(kLooks[static_cast<std::size_t>(e.look)])},
+            {"bar", e.bar},
+            {"colour", colour(e.tone)},
+            {"word", text(e.word)},
+            {"wordColour", colour(e.wordTone)}};
+}
+
+void HudModel::updatePower(const DriveState& car, hud::EnergyState state, double nowMs) {
+    constexpr std::array kStates{"neutral", "deploy",  "braking", "liftCoast", "superclip",
+                                 "trickle", "clipped", "boost",   "overtake"};
+    constexpr std::array kOvertakes{"", "on", "auto", "available", "locked", "lowGrip"};
+    QVariantMap power;
+    if (car.motor) {
+        const BoostReading boost = car.boost.value_or(BoostReading{});
+        power = {{"charge", js::min(100.0, js::max(0.0, car.motor->charge))},
+                 {"kw", js::round(car.motor->power * 10.0) / 10.0},
+                 {"state", QString::fromLatin1(kStates[static_cast<std::size_t>(state)])},
+                 {"boosts", boost.on()},
+                 {"of2026", boost.of2026},
+                 {"overtake", QString::fromLatin1(kOvertakes[static_cast<std::size_t>(boost.overtake)])},
+                 {"lowGrip", boost.lowGrip},
+                 {"mode", car.energyMode ? text(hud::energyModeName(*car.energyMode)) : QString()},
+                 {"code", car.energyMode
+                              ? text(std::string(kEnergyModeNames[static_cast<std::size_t>(*car.energyMode)]))
+                              : QString()}};
+    }
+    if (car.motor)
+        for (const auto& [name, dial] :
+             {std::pair{"most", TunerDial::MotorDeployKw}, {"regen", TunerDial::RegenKw}})
+            if (const auto& kw = tuner_[static_cast<std::size_t>(dial)])
+                power[QLatin1String(name)] = js::round(*kw);
+    QVariantMap flaps;
+    if (car.flaps) {
+        const hud::FlapReadout now = hud::flapReadout(*car.flaps);
+        flaps = {{"label", text(now.label)},
+                 {"open", now.open},
+                 {"armed", now.armed},
+                 {"queued", now.queued},
+                 {"onStraights", now.onStraights}};
+    }
+    QVariantMap notice;
+    if (const auto now = flapNotices_.update(car.flaps, nowMs)) {
+        constexpr std::array kVariants{"solid", "outline", "soft"};
+        constexpr std::array kIcons{"drsOpen", "drsClosed", "overtake"};
+        notice = {{"badge", text(now->badge)},
+                  {"text", text(now->text)},
+                  {"tone", now->look == hud::FlapNotice::Look::Soft ? "neutral" : "info"},
+                  {"variant", QString::fromLatin1(kVariants[static_cast<std::size_t>(now->look)])},
+                  {"icon", QString::fromLatin1(kIcons[static_cast<std::size_t>(now->icon)])}};
+    }
+    if (power == power_ && flaps == flaps_ && notice == flapNotice_ && openCar_ == car.boost.has_value())
+        return;
+    openCar_ = car.boost.has_value();
+    power_ = std::move(power);
+    flaps_ = std::move(flaps);
+    flapNotice_ = std::move(notice);
+    emit powerChanged();
 }
 
 QVariantMap HudModel::beside() const {

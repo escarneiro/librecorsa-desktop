@@ -83,7 +83,7 @@ lcd::TyreSetup tyresOf(const Json& values) {
 
 lcd::GarageTuner tunerOf(const Json& values) {
     lcd::GarageTuner out{};
-    for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+    for (std::size_t i = 0; i < lcd::kNumberDials; i++)
         out[i] = maybeNumber(values.at(i));
     return out;
 }

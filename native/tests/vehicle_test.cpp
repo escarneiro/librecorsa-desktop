@@ -94,6 +94,8 @@ lcd::DriverInput inputsAt(const Json& drive, double t) {
     if (drive.contains("brakes"))
         for (std::size_t i = 0; i < out.brakes.size(); i++)
             out.brakes[i] = courseAt(drive.at("brakes")[i], t);
+    for (const Json& press : drive.value("flaps", Json::array()))
+        out.flaps = out.flaps || (t >= press.get<double>() && t < press.get<double>() + 0.04);
     for (const Json& shift : drive.value("shifts", Json::array())) {
         const double from = shift[0];
         if (!(t >= from && t < from + 0.04))
@@ -118,12 +120,22 @@ void setUp(Vehicle& v, const Json& drive) {
     setup.read("rearDucts", v.setup.rearDucts);
     setup.read("engineBraking", v.setup.engineBraking);
     setup.read("engineMap", v.setup.engineMap);
-    setup.read("coastLock", v.setup.coastLock);
-    setup.read("powerLock", v.setup.powerLock);
+    for (const auto& [name, dial] :
+         {std::pair{"coastLock", &v.setup.coastLock}, std::pair{"midLock", &v.setup.midLock},
+          std::pair{"powerLock", &v.setup.powerLock}})
+        if (drive.contains("setup") && drive["setup"].contains(name))
+            *dial = drive["setup"][name].get<double>();
     setup.read("automaticClutch", v.setup.automaticClutch);
     setup.read("automaticGearbox", v.setup.automaticGearbox);
     setup.read("coldStart", v.setup.coldStart);
     setup.read("wastegate", v.setup.wastegate);
+    setup.read("frontDuctSteps", v.setup.frontDuctSteps);
+    setup.read("rearDuctSteps", v.setup.rearDuctSteps);
+    setup.read("radiatorSteps", v.setup.radiatorSteps);
+    if (drive.contains("setup") && drive["setup"].contains("motorDrive")) {
+        v.setup.motorDrive = drive["setup"]["motorDrive"].get<double>();
+        v.setup.motorCharge = drive["setup"]["motorCharge"].get<double>();
+    }
     if (drive.contains("setup") && drive["setup"].contains("blankets"))
         v.setup.blankets = drive["setup"]["blankets"].get<bool>();
 
@@ -242,6 +254,52 @@ std::optional<Trace> traceOf(std::string name) {
     return std::optional<Trace>(std::in_place, path);
 }
 
+lcd::EnergyCircuit energyCircuitOf(const Json& web) {
+    lcd::EnergyCircuit out;
+    const auto stretch = [](const Json& where) { return lcd::LapStretch{where["fromM"], where["toM"]}; };
+    out.charge = {web["recharge"]["race"], web["recharge"]["practice"], web["recharge"]["timeTrial"]};
+    out.slow = web["curves"] == "rev1";
+    out.dropRate = web["cutRateWps"];
+    for (const Json& one : web["alt1"])
+        out.weaker.push_back(stretch(one));
+    for (const Json& one : web["bigCut"])
+        out.drops.push_back({stretch(one), one["maxW"], one["timeTrialOnly"]});
+    for (const Json& one : web["reset"])
+        out.returns.push_back({stretch(one), one["timeTrialOnly"]});
+    return out;
+}
+
+void startEnergy(Vehicle& v, const Json& drive) {
+    const Json energy = drive.value("energy", Json::object());
+    if (energy.contains("circuit"))
+        v.energy.circuit = std::make_shared<const lcd::EnergyCircuit>(energyCircuitOf(energy["circuit"]));
+    if (drive.contains("brakingAhead"))
+        v.energy.braking = std::make_shared<const lcd::BrakingAhead>(
+            drive["brakingAhead"].get<std::vector<float>>(), drive["lap"]["length"].get<double>());
+    const std::string session = energy.value("session", "practice");
+    v.energy.session = session == "race"        ? lcd::EnergySession::Race
+                       : session == "timeTrial" ? lcd::EnergySession::TimeTrial
+                                                : lcd::EnergySession::Practice;
+    v.energy.overtakeShare = energy.value("share", 1.0);
+    if (energy.contains("runUp"))
+        v.energy.runUpFrom = energy["runUp"].get<double>();
+    if (energy.value("standing", false))
+        v.startFromRest();
+}
+
+void orderEnergy(Vehicle& v, const Json& energy, double t) {
+    const auto in = [t](const Json& span) { return t >= span[0].get<double>() && t < span[1].get<double>(); };
+    const auto during = [&](const char* what) {
+        const Json spans = energy.value(what, Json::array());
+        return std::ranges::any_of(spans, in);
+    };
+    const bool lowGrip = energy.contains("lowGrip") && in(energy["lowGrip"]);
+    v.flapRules.lowGrip = v.energy.lowGrip = lowGrip;
+    v.energy.boosts = during("boosts") && v.canBoost();
+    v.energy.overtakes = during("overtakes");
+    v.energy.moreCharge = energy.contains("more") && in(energy["more"]) ? 500'000.0 : 0.0;
+}
+
 void follow(const Json& drive) {
     std::unique_ptr<lcd::Track> track;
     std::unique_ptr<lcd::Ground> ground = std::make_unique<lcd::FlatGround>();
@@ -279,6 +337,32 @@ void follow(const Json& drive) {
     const double speed = drive.value("at", Json::object()).value("speed", 0.0);
     v.place(place, heading, speed);
     v.state().position.y += drive.value("lift", 0.0);
+    if (drive.contains("charge"))
+        v.state().drive.battery = drive.at("charge").get<double>() * car.hybrid.value().capacity;
+
+    if (drive.contains("lap")) {
+        const Json& lap = drive.at("lap");
+        std::vector<lcd::DrsZone> zones;
+        for (const Json& zone : lap.at("zones"))
+            zones.push_back({std::to_string(zones.size()), zone[0], zone[1], zone[2]});
+        std::vector<lcd::LapWindow> straights;
+        for (const Json& straight : lap.value("straights", Json::array()))
+            straights.push_back({straight[0], straight[1]});
+        v.flapRules.setZones(zones, straights);
+        v.flapRules.lapLength = lap.at("length");
+        v.flapRules.earned = [lap](const lcd::DrsZone& zone) {
+            for (const Json& missed : lap.value("missed", Json::array()))
+                if (std::to_string(missed.get<int>()) == zone.id)
+                    return false;
+            return true;
+        };
+        v.findsLap = [start = place.z, from = lap.at("from").get<double>(),
+                      length = lap.at("length").get<double>()](lcd::GroundPoint where) {
+            return std::fmod(std::fmod((where.z - start + from) / length, 1.0) + 1.0, 1.0);
+        };
+    }
+
+    startEnergy(v, drive);
 
     const Json& names = reference().at("fields");
     std::vector<const Read*> hashed;
@@ -301,6 +385,15 @@ void follow(const Json& drive) {
     for (int k = 0; k <= steps; k++) {
         if (k > 0) {
             const double t = (k - 1) * lcd::kVehicleStep;
+            if (drive.contains("lap") && drive["lap"].contains("barred"))
+                v.flapRules.barred = t >= drive["lap"]["barred"][0].get<double>() &&
+                                     t < drive["lap"]["barred"][1].get<double>();
+            orderEnergy(v, drive.value("energy", Json::object()), t);
+            for (const Json& change : drive.value("modes", Json::array()))
+                if (t >= change[0].get<double>())
+                    v.setup.energyMode = static_cast<lcd::EnergyMode>(
+                        std::ranges::find(lcd::kEnergyModeNames, change[1].get<std::string>()) -
+                        lcd::kEnergyModeNames.begin());
             if (drive.contains("again")) {
                 const Json& again = drive.at("again");
                 if (k - 1 == std::lround(again.at("at").get<double>() / lcd::kVehicleStep))

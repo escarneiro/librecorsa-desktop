@@ -85,7 +85,9 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
                  VK_IMAGE_ASPECT_DEPTH_BIT),
       scene_(device_, kSceneFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
              VK_IMAGE_ASPECT_COLOR_BIT),
-      graded_(device_, kGradedFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+      graded_(device_, kGradedFormat,
+              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
               VK_IMAGE_ASPECT_COLOR_BIT),
       daylight_(skyLight(moment_)), atmosphere_(device_), environment_(device_, atmosphere_),
       shadow_(device_), sky_(device_, atmosphere_, samples_.samples()),
@@ -116,6 +118,7 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
     if (device_.blendsThrough())
         airHaze_.emplace(device_, atmosphere_);
     field_ = fieldOf(field, *car_, *track_, *road_);
+    sceneries_ = sceneriesOf(circuit.sceneries, *track_, *road_);
     setGraphics(plan_);
     try {
         for (Frame& f : frames_)
@@ -148,6 +151,16 @@ std::unique_ptr<CarField> Renderer::fieldOf(std::span<const ShownFieldCar> field
                                       plan_.multisampled);
 }
 
+std::vector<std::unique_ptr<SceneryView>> Renderer::sceneriesOf(std::span<const Scenery> sceneries,
+                                                                const ModelView& circuit,
+                                                                const RoadSurface& road) const {
+    std::vector<std::unique_ptr<SceneryView>> out;
+    for (const Scenery& scenery : sceneries)
+        out.push_back(std::make_unique<SceneryView>(device_, around(road), partsOf(scenery.model), scenery,
+                                                    circuit, kFramesInFlight, plan_.multisampled));
+    return out;
+}
+
 void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::span<const ShownFieldCar> field) {
     auto nextRoad = std::make_unique<RoadSurface>(device_, circuit.road, kFramesInFlight);
     const auto view = [&](std::shared_ptr<ModelParts> parts, bool aside) {
@@ -158,6 +171,7 @@ void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::
     nextCar->setPaint(car.paint);
     auto nextTrack = view(partsOf(circuit.model), true);
     auto nextField = fieldOf(field, *nextCar, *nextTrack, *nextRoad);
+    auto nextSceneries = sceneriesOf(circuit.sceneries, *nextTrack, *nextRoad);
     auto nextCrowd = std::make_unique<CrowdView>(device_, circuit.crowd, kFramesInFlight,
                                                  sceneSamples(plan_.multisampled), nextTrack->frameLayout());
     auto nextGlass = car.mirrors.live() ? std::make_unique<MirrorGlass>(device_, car.mirrors,
@@ -167,6 +181,7 @@ void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::
     device_.waitIdle();
     glassWater_.setGlass(car.glass, car.wipers);
     field_ = std::move(nextField);
+    sceneries_ = std::move(nextSceneries);
     car_ = std::move(nextCar);
     crowd_ = std::move(nextCrowd);
     crowdStandIns_ = circuit.crowd.standIns;
@@ -272,6 +287,8 @@ void Renderer::remakeScene() {
         track_->setMultisampled(plan_.multisampled);
         if (field_)
             field_->setMultisampled(plan_.multisampled);
+        for (const auto& scenery : sceneries_)
+            scenery->setMultisampled(plan_.multisampled);
         crowd_->setSamples(samples, track_->frameLayout());
         if (mirrorGlass_)
             mirrorGlass_->setSamples(samples);
@@ -319,6 +336,15 @@ bool Renderer::drawFrame(const SceneState& scene) {
     GpuTimer& timer = timers_[frame_];
     if (const auto ms = timer.milliseconds())
         gpuMs_ = ms;
+    if (pictures_)
+        pictures_->give(frame_, onPicture);
+    if (scene.keep && (!pictures_ || pictures_->size().width != scene.keep->width ||
+                       pictures_->size().height != scene.keep->height)) {
+        finishPictures();
+        if (!pictures_)
+            pictures_ = std::make_unique<PictureTaker>(device_, kFramesInFlight);
+        pictures_->resize(*scene.keep);
+    }
     std::uint32_t index = 0;
     const VkResult acquired = vkAcquireNextImageKHR(device_.handle(), swapchain_->handle(), kForever,
                                                     frame.acquired, VK_NULL_HANDLE, &index);
@@ -348,6 +374,7 @@ bool Renderer::drawFrame(const SceneState& scene) {
     submit.pSignalSemaphoreInfos = &signal;
     check(vkQueueSubmit2(device_.queue(), 1, &submit, frame.done), "vkQueueSubmit2");
     frame_ = (frame_ + 1) % kFramesInFlight;
+    framesDrawn_++;
 
     const VkSwapchainKHR swapchain = swapchain_->handle();
     VkPresentInfoKHR present{};
@@ -364,6 +391,13 @@ bool Renderer::drawFrame(const SceneState& scene) {
         return false;
     check(presented, "vkQueuePresentKHR");
     return true;
+}
+
+void Renderer::finishPictures() {
+    device_.waitIdle();
+    // The next frame's place is the oldest's
+    for (std::size_t i = 0; pictures_ && i < kFramesInFlight; i++)
+        pictures_->give((frame_ + i) % kFramesInFlight, onPicture);
 }
 
 void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, GpuTimer& timer,
@@ -389,6 +423,8 @@ void Renderer::record(VkCommandBuffer commands, const Swapchain::Image& target, 
     drawScene(commands, scene);
     drawEffects(commands, scene);
     drawGraded(commands, scene);
+    if (scene.keep)
+        pictures_->take(commands, frame_, graded_);
     glass_.prepare(frame_, panes_, static_cast<float>(blur_ * plan_.scale));
     glass_.draw(commands, frame_);
     transition(commands, target.image, VK_IMAGE_ASPECT_COLOR_BIT, unused, kColourTarget);
@@ -425,9 +461,9 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     rings_.advance(scene.seconds, water.rain);
     std::vector<RoadLamp> roadLamps;
     std::vector<RoadBeam> roadBeams;
+    const Vec3& at = scene.camera.position;
+    const Vector3 eye{at[0], at[1], at[2]};
     if (water.mirrorsLamps()) {
-        const Vec3& at = scene.camera.position;
-        const Vector3 eye{at[0], at[1], at[2]};
         roadLamps = pickRoadLamps(scene.roadLamps, eye, plan_.water);
         roadBeams = pickRoadBeams(scene.roadBeams, eye, plan_.water, nightShare(moment_.elevation));
     }
@@ -455,6 +491,12 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                   drawn);
     car_->parts()->renewPictures(commands, frame_);
     ModelView::Shown circuit;
+    const std::vector<RoadBeam> othersBeams =
+        nearestBeams(std::span(scene.roadBeams).subspan(std::min(scene.ownBeams, scene.roadBeams.size())),
+                     eye, plan_.othersBeams);
+    circuit.beams = othersBeams;
+    othersBeamsShown_ = othersBeams.size();
+    circuit.beamsShaped = plan_.othersBeamsShaped;
     if (reflects) {
         const Vec3 car{static_cast<float>(scene.carPlace[0]), static_cast<float>(scene.carPlace[1]),
                        static_cast<float>(scene.carPlace[2])};
@@ -465,6 +507,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     track_->prepare(frame_, circuit, drawn);
     if (field_)
         field_->prepare(frame_, scene.others, drawn, plan_.farCarPixels, reflects);
+    for (const auto& scenery : sceneries_)
+        scenery->prepare(frame_, drawn, plan_.trees, plan_.treesReach, plan_.cityReach);
     crowd_->prepare(
         frame_,
         {.seconds = scene.frozen ? 0.0 : scene.seconds,
@@ -486,6 +530,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
         if (field_)
             field_->drawShadow(commands, i);
         track_->drawShadow(commands, frame_, cascades[i], i);
+        for (const auto& scenery : sceneries_)
+            scenery->drawShadow(commands, i);
     }
     shadow_.end(commands);
     drawReflections(commands, scene, drawn);
@@ -536,6 +582,8 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
     if (field_)
         field_->drawSolid(commands);
     track_->drawSolid(commands, frame_);
+    for (const auto& scenery : sceneries_)
+        scenery->draw(commands);
     crowd_->draw(commands, track_->frameSet(frame_));
     const Particles::View particlesSeen{scene.camera, aspect, daylight_.light, moment_};
     particles_.drawChunks(commands, Particles::Into::Scene, particlesSeen);
@@ -616,10 +664,14 @@ void Renderer::drawReflections(VkCommandBuffer commands, const SceneState& scene
         track_->prepareAside(frame_, side, seen);
         if (field_)
             field_->prepareAside(side, seen);
+        for (const auto& scenery : sceneries_)
+            scenery->prepareAside(side, seen);
         reflections_.beginSide(commands, side);
         if (field_)
             field_->drawAsideSolid(commands, side);
         track_->drawAsideSolid(commands, frame_, side);
+        for (const auto& scenery : sceneries_)
+            scenery->drawAside(commands, side);
         sky_.drawReflected(commands, camera);
         track_->drawAsideSeeThrough(commands, frame_, side);
         if (field_)
@@ -662,10 +714,14 @@ void Renderer::drawBehind(VkCommandBuffer commands, const RearView& view, const 
     track_->prepareAside(frame_, picture, seen);
     if (field_)
         field_->prepareAside(picture, seen);
+    for (const auto& scenery : sceneries_)
+        scenery->prepareAside(picture, seen);
     view.begin(commands);
     if (field_)
         field_->drawAsideSolid(commands, picture);
     track_->drawAsideSolid(commands, frame_, picture);
+    for (const auto& scenery : sceneries_)
+        scenery->drawAside(commands, picture);
     const Particles::View particlesSeen{from.camera, from.aspect, daylight_.light, moment_};
     particles_.drawChunks(commands, Particles::Into::Mirror, particlesSeen);
     sky_.drawBehind(commands, from.camera, from.aspect);

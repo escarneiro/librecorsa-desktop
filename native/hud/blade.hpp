@@ -2,6 +2,7 @@
 
 #include "hud/hud_format.hpp"
 #include "hud/tyre_card.hpp"
+#include "sim/drive_state.hpp"
 
 #include <array>
 #include <optional>
@@ -14,7 +15,27 @@
 namespace lcd::hud {
 
 /// The palette's colours by meaning (`globals.css`, `palette.css`)
-enum class Tone { Chalk, Slate, Gain, Loss, Best, Caution, Red, Green, Yellow, Shift };
+enum class Tone { Chalk, Slate, Gain, Loss, Best, Caution, Red, Green, Yellow, Shift, Info, Dim };
+
+/// What a hybrid's battery is doing (the web's `ErsState`)
+enum class EnergyState { Neutral, Deploy, Braking, LiftCoast, SuperClip, Trickle, Clipped, Boost, Overtake };
+/// @param power the electric motor's (kW, below 0 when it charges)
+/// @param throttle, brake the pedals, 0 to 1
+/// @param boost a single-seater's, or null
+EnergyState energyStateOf(double power, double throttle, double brake, double speedKmh,
+                          const BoostReading* boost = nullptr);
+
+/// The state held for a moment, so that one frame between two others doesn't flicker
+class HeldEnergy {
+public:
+    EnergyState update(EnergyState now, double milliseconds);
+    void reset() { shown_.reset(); }
+
+private:
+    std::optional<EnergyState> shown_;
+    EnergyState next_ = EnergyState::Neutral;
+    double since_ = 0.0;
+};
 
 /// The car and its lap, as the HUD reads them (the web's telemetry)
 struct BladeInputs {
@@ -65,6 +86,17 @@ struct BladeInputs {
     bool tractionCuts = false;
     bool absCuts = false;
 
+    /// A hybrid's
+    struct Energy {
+        /// Percent
+        double charge = 0.0;
+        EnergyState state = EnergyState::Neutral;
+        /// A single-seater's boost and overtake mode, and its way with the battery
+        std::optional<BoostReading> boost{};
+        std::optional<EnergyMode> mode{};
+    };
+    std::optional<Energy> energy;
+
     /// In a race against others
     struct Race {
         /// The best lap of anybody in it (ms)
@@ -105,6 +137,23 @@ struct BladeReadings {
     /// The bar under it, 0 to 1, and its colour
     double rpmBar = 0.0;
     Tone rpmTone = Tone::Chalk;
+
+    /// A hybrid's battery: percent, its bar from 0 to 1, and a word for what it is doing, or none
+    struct Energy {
+        std::string charge;
+        double bar = 0.0;
+        Tone tone = Tone::Info;
+        /// "ERS · Attack"
+        std::string title;
+        std::string word;
+        Tone wordTone = Tone::Info;
+        /// How the word stands: as text, on a plate of its colour, in a frame, or crossed out
+        enum class Look { Text, Plate, Frame, Crossed };
+        Look look = Look::Text;
+
+        bool operator==(const Energy&) const = default;
+    };
+    std::optional<Energy> energy;
 
     /// The lap timing: the running lap's clock, in the loss colour when the lap won't count
     std::string lapClock;
