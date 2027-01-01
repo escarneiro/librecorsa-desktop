@@ -614,6 +614,8 @@ bool RenderWindow::event(QEvent* event) {
         // A replay's own keys, before a button of its bar that has the focus
         if (event->type() == QEvent::KeyPress && scene_.replayKey(*static_cast<QKeyEvent*>(event)))
             return true;
+        if (event->type() == QEvent::KeyPress && scene_.watchKey(*static_cast<QKeyEvent*>(event)))
+            return true;
         // While the player drives every key is the car's: the interface would move its focus with Tab and the
         // arrows
         if (event->type() == QEvent::KeyPress && scene_.takesKeys()) {

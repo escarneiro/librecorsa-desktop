@@ -871,6 +871,51 @@ TEST_CASE("race desk: who comes during a race watches it") {
     CHECK(party[0].race().order.size() == 2);
 }
 
+TEST_CASE("race desk: a host who only watches still drives the computer's drivers") {
+    Party party(2);
+    net::RoomSettings settings = settingsFor(1);
+    settings.computerDrivers = 2;
+    party[0].room->settle(settings);
+    party[0].room->setWatching(true);
+    party.go(1.0);
+    party[0].room->start();
+    party.go(6.0);
+    REQUIRE(party[0].begun.size() == 1);
+    CHECK(party[0].begun[0].outside);
+    CHECK(party[0].begun[0].cars == 3);
+    // Behind them all
+    CHECK(party[0].begun[0].slot == 3);
+    REQUIRE(party[0].begun[0].computers);
+    CHECK(party[0].begun[0].computers->places.size() == 2);
+    CHECK(party[0].desk->race()->watches());
+    CHECK_FALSE(party[0].desk->drives());
+    REQUIRE(party[1].begun.size() == 1);
+    CHECK_FALSE(party[1].begun[0].outside);
+    party.finish(200.0);
+    for (std::size_t i = 0; i < 2; i++) {
+        CHECK(party[i].race().official);
+        CHECK(places(party[i]) == "112");
+        CHECK(party[i].race().results[0].time == party[0].computers[0].finishedAt);
+        CHECK(party[i].race().results.size() == 3);
+    }
+    // The drive is told when it is over
+    party[0].room->end();
+    party.go(1.0);
+    CHECK(party[0].left == 1);
+    CHECK(party[0].desk->computers().empty());
+
+    // Without any there is nothing for its car to do
+    settings.computerDrivers = 0;
+    party[0].room->settle(settings);
+    party[0].room->start();
+    party.go(6.0);
+    CHECK(party[0].desk->race()->watches());
+    CHECK(party[0].begun.size() == 1);
+    party[0].room->end();
+    party.go(1.0);
+    CHECK(party[0].left == 1);
+}
+
 TEST_CASE("race desk: what a car says of itself while it qualifies") {
     Party party(2);
     net::RoomSettings settings = settingsFor(2);

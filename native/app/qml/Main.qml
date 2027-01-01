@@ -75,7 +75,7 @@ Item {
         startEnd: raceBoard.visible && raceBoard.reach > 0 ? raceBoard.reach + 8 : 0
         topTaken: usagePlate.visible ? usagePlate.y + (usagePlate.height + 8) * fit : 0
         // The editor opens on all of it
-        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying
+        visible: model.shown && (hudEditor.visible || (root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.watching
                                                        && !root.scene.preRaceShow.playing && !raceBoard.podiumShown && !raceBoard.resultsShown))
         // Under the Settings screen only the scene shows, blurred (the interface isn't): hidden by opacity, so the
         // focus to go back to stays where it was
@@ -180,7 +180,7 @@ Item {
         objectName: "recoveryAlone"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 20
-        recovery: root.scene.live && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.paused
+        recovery: root.scene.live && !root.scene.watching && !root.scene.hudShown && !root.scene.forPictures && !root.scene.seatPanel && !root.scene.replaying && !root.scene.paused
                     && !raceBoard.podiumShown && !root.scene.preRaceShow.playing
                   ? root.scene.hud.recovery : ({})
         bindings: root.scene.bindings
@@ -479,6 +479,13 @@ Item {
         opacity: root.pageOpen ? 0 : 1
     }
 
+    Online.WatchHud {
+        objectName: "watchHud"
+        anchors.fill: parent
+        scene: root.scene
+        visible: root.scene.watching && root.scene.hudShown && !root.scene.paused && !root.scene.replaying && !root.scene.forPictures
+        opacity: root.pageOpen ? 0 : 1
+    }
     ReplayBar {
         id: replayBar
 

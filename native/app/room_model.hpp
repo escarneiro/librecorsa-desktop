@@ -30,7 +30,7 @@ class RoomModel : public QObject {
     /// words, code, hidden, hosts, protectedByPassword, players, joinFailed, asksPassword, byHand ("",
     /// "offer", "answer", "accepted"), token, inLobby, starting (s, 0 for none), startsQualifying,
     /// qualifying, racing, locked, blocked (why the host can't start), missing (the circuit isn't here as the
-    /// host has it)}
+    /// host has it), watches (this player doesn't drive in the room, or won't in the next one)}
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
     /// [{peer, name, code, colour, me, host, car, ready, lap, wrongCar, relayed, trip, loss, steps,
     /// computer, number, team, director}], the computer's drivers after the others
@@ -105,6 +105,8 @@ public:
     Q_INVOKABLE bool isOwnCode(const QString& code) const;
 
     Q_INVOKABLE void setReady(bool ready);
+    /// To see the room's races without a car in them: here, or in the next room that is joined
+    Q_INVOKABLE void setWatching(bool on);
     Q_INVOKABLE void set(const QString& what, const QString& choice);
     Q_INVOKABLE void start();
     Q_INVOKABLE void callOff();
@@ -191,6 +193,8 @@ private:
     /// The code that was joined
     std::string joined_;
     bool withPassword_ = false;
+    /// The next room's
+    bool watches_ = false;
     bool wasIn_ = false;
     bool over_ = false;
     std::string token_;

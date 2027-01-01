@@ -787,7 +787,9 @@ void DriveThread::lookAtRace() {
     // Some twenty times a second
     constexpr std::uint64_t kEvery = 25;
     Race* const race = others_.race();
-    const std::shared_ptr<const RaceState> given = own_ ? own_->now().race : nullptr;
+    // One that this player only watches isn't their car's
+    const std::shared_ptr<const RaceState> given =
+        own_ && !own_->start().outside ? own_->now().race : nullptr;
     if (race == nullptr && given == nullptr) {
         race_.reset();
         return;

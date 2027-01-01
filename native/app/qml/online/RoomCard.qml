@@ -230,6 +230,17 @@ Card {
         hint: "Passwords are case-sensitive."
         onAccepted: card.join()
     }
+    SettingRow {
+        visible: !card.inRoom
+        label: "Join as a spectator"
+        hint: "Watch the room's races live from any car, without driving"
+
+        Toggle {
+            objectName: "roomWatchOnly"
+            checked: card.status.watches === true
+            onToggled: on => card.room.setWatching(on)
+        }
+    }
     Button {
         objectName: "roomNew"
         visible: card.inRoom && card.status.hosts === true && !card.status.locked

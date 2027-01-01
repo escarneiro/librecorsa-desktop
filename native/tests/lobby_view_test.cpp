@@ -140,7 +140,7 @@ TEST_CASE("what an older host leaves out is as it always was") {
 }
 
 TEST_CASE("the host's choices are kept as they are made, and only those there are") {
-    const std::array<std::pair<const char*, const char*>, 49> good{{{"carClass", "gt3"},
+    const std::array<std::pair<const char*, const char*>, 52> good{{{"carClass", "gt3"},
                                                                     {"carClass", "any"},
                                                                     {"weather", "heavy_rain"},
                                                                     {"weather", "dynamic"},
@@ -188,7 +188,10 @@ TEST_CASE("the host's choices are kept as they are made, and only those there ar
                                                                     {"ghostMode", "off"},
                                                                     {"collisions", "on"},
                                                                     {"collisions", "off"},
-                                                                    {"collisions", "ghost_lap1"}}};
+                                                                    {"collisions", "ghost_lap1"},
+                                                                    {"watchDelay", "15"},
+                                                                    {"watchDelay", "60"},
+                                                                    {"watchDelay", "0"}}};
     RoomSettings settings;
     for (const auto& [what, choice] : good) {
         INFO(what << " " << choice);
@@ -210,14 +213,15 @@ TEST_CASE("the host's choices are kept as they are made, and only those there ar
             }
         }
     }
-    for (const auto& [what, choice] : std::array<std::pair<const char*, const char*>, 21>{
+    for (const auto& [what, choice] : std::array<std::pair<const char*, const char*>, 22>{
              {{"carClass", "gt4"},         {"weather", "snow"},     {"timeOfDay", ""},
               {"timePace", "2"},           {"length", "km"},        {"raceMinutes", "25"},
               {"raceMinutes", "x"},        {"laps", "3x"},          {"laps", ""},
               {"qualifying", "4"},         {"computers", "7"},      {"computers", "-1"},
               {"computerSkill", "101"},    {"computerSkill", "-1"}, {"gridOrder", "best"},
               {"start", "flying"},         {"launch", "on"},        {"rules.trackLimits", "yes"},
-              {"collisions", "protected"}, {"ghostMode", ""},       {"weatherr", "clear"}}}) {
+              {"collisions", "protected"}, {"ghostMode", ""},       {"weatherr", "clear"},
+              {"watchDelay", "20"}}}) {
         INFO(what << " " << choice);
         CHECK_FALSE(withChoice(settings, what, choice));
     }

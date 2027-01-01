@@ -812,6 +812,8 @@ void SceneControls::setPaused(bool paused) {
 }
 
 void SceneControls::restart() {
+    if (watching_)
+        return;
     // A round's qualifying goes on with another flying lap. Its race costs a mulligan, and none is lost to a
     // key pressed by chance
     if (careerDrive_ && racing() && !livePaused_) {
@@ -1039,13 +1041,29 @@ bool SceneControls::sameModel(std::size_t other) const {
     return glass_ != nullptr && &others_.seated(other).car.glass == glass_;
 }
 
+const DriveState& SceneControls::watchedCar() {
+    if (rerun_)
+        return rerun_->followedCar();
+    if (const std::optional<std::size_t> other = followedOther())
+        return *online_->road()->seats()[*other].car;
+    return live_->state();
+}
+
+std::optional<std::size_t> SceneControls::followedOther() const {
+    if (rerun_)
+        return rerun_->followedOther();
+    const std::optional<std::size_t> seat = watching_ && online_ ? online_->watched() : std::nullopt;
+    return seat && *seat < others_.count() ? seat : std::nullopt;
+}
+
 const DriveState& SceneControls::shownCar() {
     return rerun_ ? rerun_->car() : live_->state();
 }
 
 bool SceneControls::canReplay() const {
     // From the race's result, but not from the other shows
-    return hasReplay() && !preRace_.playing() && !show_.takesScreen() && (!show_.films() || resultShown_);
+    return hasReplay() && !watching_ && !preRace_.playing() && !show_.takesScreen() &&
+           (!show_.films() || resultShown_);
 }
 
 bool SceneControls::openReplay(bool fromStart, bool plays) {
@@ -1442,6 +1460,9 @@ std::vector<SceneControls::MenuItem> SceneControls::menu() const {
     // The room's, chosen on its page
     if (online_ && online_->room().lobby())
         std::erase(out, Conditions);
+    // Without a car there is none to set up or put back
+    if (watching_)
+        std::erase_if(out, [](MenuItem item) { return item == GridStart || item == Garage; });
     return out;
 }
 
@@ -3347,7 +3368,10 @@ void SceneControls::followMusic() {
 }
 
 bool SceneControls::hushed() const {
-    return rerun_ ? livePaused_ || clip_.running() || !rerun_->player.sounds() : waiting();
+    if (rerun_)
+        return livePaused_ || clip_.running() || !rerun_->player.sounds();
+    // The player's own engine isn't heard where nobody is watched
+    return watching_ ? stopped() || !followedOther() : waiting();
 }
 
 const HeardCars& SceneControls::hearField(const Camera& camera) {
@@ -3359,7 +3383,7 @@ const HeardCars& SceneControls::hearField(const Camera& camera) {
         return heardField_.silence(by);
     const std::optional<std::size_t> followed = followedOther();
     // Before the others: what they point to is gone when the drive is next asked for anything
-    const DriveState* mine = followed ? &rerun_->car() : nullptr;
+    const DriveState* mine = followed && rerun_ ? &rerun_->car() : nullptr;
     return heardField_.hear(
         othersNow(), [this](std::size_t i) { return soundOfOther(i); }, followed, mine, by,
         std::chrono::duration<double>(since_.time_since_epoch()).count(), !rerun_);
@@ -3521,7 +3545,8 @@ SceneState SceneControls::drawn() {
                             .preRace = preRace_.playing() || (settings_.preRaceShow && preRace_.wantsGrid()),
                             .seconds = waiting() ? 0.0 : seconds},
             settings_);
-        keepRace(raceNow().get());
+        if (!watching_)
+            keepRace(raceNow().get());
         takeFitted(live_->state());
         // A wreck starts anew by itself, once: the car says so for a moment longer
         const bool wrecked = live_->state().wrecked;
@@ -3550,6 +3575,9 @@ SceneState SceneControls::drawn() {
             car = outOfSight(car);
         }
     }
+    // Who only watches has no car on the road
+    if (watching_ && !rerun_)
+        car = outOfSight(car);
     if (!live_) {
         raceModel_.clear();
         resultShown_ = false;
@@ -3568,9 +3596,7 @@ SceneState SceneControls::drawn() {
     state.cabin = cabin_;
     state.toCabin = single(inverted(CarRig::axes(car, shape)));
     state.seconds = seconds;
-    state.frozen = rerun_  ? livePaused_ || !rerun_->player.playing()
-                   : live_ ? waiting()
-                           : driving_ && paused_;
+    state.frozen = rerun_ ? livePaused_ || !rerun_->player.playing() : live_ ? stands() : driving_ && paused_;
     driftClouds(state.frozen ? 0.0 : seconds);
     state.clouds = *clouds_;
     state.carPlace = {car.position.x, car.position.y, car.position.z};
@@ -3581,7 +3607,7 @@ SceneState SceneControls::drawn() {
     moveOthers(state.frozen ? 0.0 : seconds, followedOther() ? watchedCar().pose : onLap);
     throwUp(state.frozen ? 0.0 : seconds, car, state);
     state.spray = spray_.seen();
-    if (live_ && !rerun_ && !preRace_.playing() && !show_.takesScreen()) {
+    if (live_ && !rerun_ && !watching_ && !preRace_.playing() && !show_.takesScreen()) {
         lineGuide_.advance(state.frozen ? 0.0 : seconds, live_->state(), online_ ? lineSettings() : settings_,
                            hud_.gameModel().wantsCorner());
         hud_.gameModel().setCorner(lineGuide_.corner());
@@ -3591,9 +3617,7 @@ SceneState SceneControls::drawn() {
     state.racingLineOpacity = static_cast<float>(settings_.line.opacity);
     marks_.assign(lineGuide_.pits().begin(), lineGuide_.pits().end());
     if (startLamps_ != nullptr)
-        startLamps_->add(marks_, raceModel_.phase() == QLatin1String("lights")
-                                     ? std::optional(raceModel_.lights())
-                                     : std::nullopt);
+        startLamps_->add(marks_, lightsOut());
     judgePosts(state.frozen ? 0.0 : seconds, onLap);
     if (flagPanels_ != nullptr)
         flagPanels_->add(marks_, postFlags_, std::chrono::duration<double>(now.time_since_epoch()).count(),
@@ -3664,7 +3688,7 @@ SceneState SceneControls::drawn() {
     state.carGrime = grimeOn(under, grime_, live_ ? shownCar().place.forwards : 0.0);
 
     // The camera is with the car that is watched
-    CarPose watched = car;
+    CarPose watched = watching_ ? onLap : car;
     CarShape watchedShape = shape;
     std::optional<OtherCars::From> from;
     if (const std::optional<std::size_t> other = followedOther()) {
@@ -3743,7 +3767,7 @@ void SceneControls::moveOthers(double seconds, const CarPose& car) {
     std::vector<std::optional<DriveThread::Other>> driven;
     if (live_)
         driven = othersNow();
-    others_.setGhosts(online_ && !rerun_ ? online_->ghosts() : std::vector<bool>());
+    others_.setGhosts(online_ && !rerun_ && !watching_ ? online_->ghosts() : std::vector<bool>());
     others_.advance(
         player, driven, podium,
         {.lamps = lamps,
@@ -3794,6 +3818,7 @@ void SceneControls::leaveRoom() {
     closeReplay();
     roomTimer_.stop();
     disconnect(&roomTimer_, nullptr, this, nullptr);
+    endWatching();
     online_.reset();
     roomStart_.reset();
     const bool otherWeather = std::exchange(roomWeather_, std::nullopt).has_value() || hostedWeather_;
@@ -3888,6 +3913,7 @@ void SceneControls::followRoom(double seconds) {
     }
     goToRoomsTrack();
     takeRoomOrders();
+    followWatching();
     if (!live_)
         return;
     if (const std::optional<OnlineSession::ForDrive> race = online_->raceForDrive())
@@ -3902,6 +3928,96 @@ void SceneControls::followRoom(double seconds) {
         live_->setQualifying(qualifies);
     if (std::exchange(roomQualifies_, qualifies.has_value()) != roomQualifies_)
         emit menuItemsChanged();
+}
+
+std::optional<int> SceneControls::lightsOut() const {
+    if (!watching_)
+        return raceModel_.phase() == QLatin1String("lights") ? std::optional(raceModel_.lights())
+                                                             : std::nullopt;
+    const std::shared_ptr<const RaceState>& race = online_->desk().state();
+    return race != nullptr && race->phase == RaceState::Phase::Lights ? std::optional(race->lights)
+                                                                      : std::nullopt;
+}
+
+void SceneControls::followWatching() {
+    // A race in which this player has no car is theirs to see: once, as they may leave it for the title
+    // screen
+    const net::RoomRace* const race = online_->desk().race();
+    if (race != nullptr && race->watches() && watchedRace_ != race->start().id && title_ && !driveWaits_ &&
+        !loading_) {
+        watchedRace_ = race->start().id;
+        if (!live_)
+            drive();
+    }
+    const bool watches = live_ && online_->watches();
+    if (!watches) {
+        endWatching();
+        return;
+    }
+    if (!std::exchange(watching_, true)) {
+        watchedBefore_.reset();
+        closeSeatPanel();
+        live_->setPaused(waiting());
+        cutReplay();
+        emit watchingChanged();
+        emit menuItemsChanged();
+    }
+    if (const std::optional<std::size_t> now = online_->watched(); now != watchedBefore_) {
+        watchedBefore_ = now;
+        cutReplay();
+    }
+    watch_.update(online_.get(), Clock::now());
+}
+
+void SceneControls::endWatching() {
+    if (!std::exchange(watching_, false))
+        return;
+    watch_.update(nullptr, Clock::now());
+    if (live_) {
+        live_->setPaused(waiting());
+        cutReplay();
+    }
+    emit watchingChanged();
+    emit menuItemsChanged();
+}
+
+void SceneControls::watchDriver(const QString& peer) {
+    if (watching_)
+        online_->focus().pick(peer.isEmpty() ? std::nullopt : std::optional(peer.toStdString()));
+}
+
+void SceneControls::watchNext(int places) {
+    if (watching_)
+        online_->focus().step(places);
+}
+
+void SceneControls::openRoomPage() {
+    setPaused(true);
+    emit multiplayerAsked();
+}
+
+bool SceneControls::watchKey(const QKeyEvent& press) {
+    if (!watching_ || stopped() || settingsOpen_ || fliesCamera() ||
+        (press.modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)))
+        return false;
+    switch (press.key()) {
+    case Qt::Key_Left:
+    case Qt::Key_Up:
+    case Qt::Key_Backtab:
+        watchNext(-1);
+        return true;
+    case Qt::Key_Right:
+    case Qt::Key_Down:
+    case Qt::Key_Tab:
+        watchNext(press.modifiers().testFlag(Qt::ShiftModifier) ? -1 : 1);
+        return true;
+    case Qt::Key_Space:
+        if (!press.isAutoRepeat())
+            watchDriver({});
+        return true;
+    default:
+        return false;
+    }
 }
 
 void SceneControls::shareWeather(Clock::time_point now) {
@@ -4061,7 +4177,8 @@ void SceneControls::startRoomRace(const net::RaceDesk::Begins& begins) {
                                                rules.trackLimits && rules.penalties ? "auto" : "off"),
                          .damage = damageLevelNamed(rules.damage),
                          .backAt = begins.backAt,
-                         .computers = std::move(computers)});
+                         .computers = std::move(computers),
+                         .outside = begins.outside});
     if (!roomPilot_)
         autopilot_ = false;
     live_->ask([drives = autopilot_](DrivenCar& car) { car.autopilotDrives = drives; });
@@ -4869,6 +4986,19 @@ void SceneControls::workButtons(const ButtonActions::Frame& actions) {
             toggleFreeCamera();
         else if (has(actions.pressed, PadAction::TvCamera))
             toggleTvCamera();
+    } else if (watching_) {
+        if (camera)
+            changeSeat();
+        else if (has(actions.pressed, PadAction::FreeCamera))
+            toggleFreeCamera();
+        else if (has(actions.pressed, PadAction::TvCamera))
+            toggleTvCamera();
+        else if (pressed(MenuButton::Start))
+            setPaused(true);
+        else if (!fliesCamera() && (pressed(MenuButton::Left) || pressed(MenuButton::Right)))
+            watchNext(pressed(MenuButton::Left) ? -1 : 1);
+        else if (!fliesCamera() && pressed(MenuButton::Accept))
+            watchDriver({});
     } else if (resultsOpen_) {
         // Its own too
     } else {

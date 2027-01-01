@@ -224,7 +224,7 @@ Card {
                     }
                     Button {
                         objectName: "roomChangeCar"
-                        visible: line.is.me === true && !card.status.locked && card.room.cars.length > 1
+                        visible: line.is.me === true && !line.is.watches && !card.status.locked && card.room.cars.length > 1
                         size: "sm"
                         variant: "ghost"
                         text: "Change car"
@@ -338,6 +338,18 @@ Card {
         }
     }
 
+    SettingRow {
+        label: card.hosts ? "Run the race from outside, don't drive" : "Watch, don't drive"
+        hint: card.hosts ? "You watch and direct the races from outside, off the grid. This program still runs the room, so keep it open."
+                         : "Follow any car with the cameras. You're left off the grid from the next race."
+
+        Toggle {
+            objectName: "roomWatch"
+            checked: card.status.watches === true
+            onToggled: on => card.room.setWatching(on)
+        }
+    }
+
     // The host pressed Start: everybody sees the seconds left, and the host can call it off
     Well {
         objectName: "roomCountdown"
@@ -396,7 +408,7 @@ Card {
     }
     Button {
         objectName: "roomReady"
-        visible: !card.hosts
+        visible: !card.hosts && card.status.watches !== true
         width: parent.width
         variant: card.ready ? "secondary" : "primary"
         size: "lg"

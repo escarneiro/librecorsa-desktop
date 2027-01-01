@@ -5884,6 +5884,99 @@ const char* SelfTest::tryRaceControl() {
     return back(nullptr);
 }
 
+const char* SelfTest::tryWatching() {
+    SceneControls& scene = window_.scene();
+    QQuickItem* root = window_.overlay()->root();
+    auto* watch = qobject_cast<WatchModel*>(scene.watchObject());
+    const auto item = [root](const char* name) { return visibleItem(root->window()->contentItem(), name); };
+    const auto words = [&item](const char* name) {
+        const QQuickItem* there = item(name);
+        return there != nullptr ? there->property("text").toString() : QString();
+    };
+    const auto next = [&] {
+        onlineStep_++;
+        onlineFrames_ = 0;
+        return nullptr;
+    };
+    if (onlineStep_ == 11) {
+        // A car of one's own again
+        if (onlineFrames_ == 1)
+            scene.leaveRoom();
+        if (scene.watching() || scene.online() != nullptr)
+            return "the room is watched after it was left";
+        if (item("watchHud") != nullptr || !scene.live() || scene.paused())
+            return "the drive doesn't go on after the room";
+        return onlineFrames_ < 10 ? nullptr : next();
+    }
+    if (onlineStep_ == 9 && onlineFrames_ == 1) {
+        scene.setLive(false);
+        scene.setLive(true);
+        auto session = std::make_unique<OnlineSession>();
+        scene.enterRoom(std::move(session));
+        scene.online()->offerByHand();
+        scene.room().setWatching(true);
+    }
+    // Two that drive round, 14 m and 60 m along from the line
+    const Track& track = scene.track();
+    std::vector<net::RemoteCar> cars(2);
+    for (std::size_t i = 0; i < 2; i++) {
+        const TrackSample at = track.sampleAt(i == 0 ? 60.0 : 14.0);
+        net::RemoteCar& car = cars[i];
+        car.peer = i == 0 ? "one" : "two";
+        car.info.code = i == 0 ? "ONE" : "TWO";
+        car.info.name = i == 0 ? "First Driver" : "Second Driver";
+        car.info.colour = "#12AB34";
+        car.info.livery = net::liveryWord({net::signOf(kDefaultCarId), 0});
+        car.position = {at.position.x, at.position.y + 0.5, at.position.z};
+        const double half = 0.5 * std::atan2(at.tangent.x, at.tangent.z);
+        car.turn = {0.0, std::sin(half), 0.0, std::cos(half)};
+        car.along = i == 0 ? 60.0 : 14.0;
+        car.info.race.emplace().race = "practice";
+        car.info.race->distance = car.along;
+        car.speedKmh = 72.0;
+        car.throttle = 1.0;
+        car.solid = true;
+    }
+    scene.online()->pretend(cars);
+    const SceneState seen = scene.state();
+    const Vector3 eye{seen.camera.position[0], seen.camera.position[1], seen.camera.position[2]};
+    if (onlineStep_ == 9) {
+        if (!scene.watching() || seen.others.size() != 2)
+            return "a room can't be watched";
+        if (watch->car()["peer"] != "one" || !watch->chooses())
+            return "the camera doesn't follow the leader by itself";
+        // (Its matrix's last column is its place)
+        if (seen.car.empty() || distance({seen.car[0][12], seen.car[0][13], seen.car[0][14]},
+                                         scene.liveState()->pose.position) < 50.0)
+            return "the car of somebody who watches is seen";
+        if (distance(eye, cars[0].position) > 30.0)
+            return "the camera isn't by the car that is watched";
+        if (words("watchName") != "First Driver" || words("watchSpeed") != "72" ||
+            words("watchState") != "Watching the room")
+            return "who is watched isn't on the screen";
+        if (const auto* hud = root->findChild<QQuickItem*>("hud"); hud != nullptr && hud->isVisible())
+            return "the HUD of one's own car lies over the others'";
+        if (scene.menuItems().contains("Garage"))
+            return "the menu has a garage for no car";
+        pressKey(Qt::Key_Right);
+        return next();
+    }
+    if (watch->car()["peer"] != "two" || watch->chooses() || distance(eye, cars[1].position) > 30.0)
+        return "the next car isn't watched at its key";
+    if (words("watchName") != "Second Driver")
+        return "the next car's driver isn't on the screen";
+    if (onlineFrames_ < 20)
+        return "";
+    pressKey(Qt::Key_Space);
+    if (!scene.online()->focus().isAuto())
+        return "the camera doesn't choose again at its key";
+    scene.setPaused(true);
+    if (item("watchHud") != nullptr)
+        return "the pause menu lies under the watcher's screen";
+    scene.setPaused(false);
+    return next();
+}
+
 const char* SelfTest::tryOnline(bool& done) {
     SceneControls& scene = window_.scene();
     const auto live = scene.liveState();
@@ -5907,7 +6000,11 @@ const char* SelfTest::tryOnline(bool& done) {
             return "the drive ended on the way into a room, or lost its autopilot";
         return next();
     }
-    if (onlineStep_ == 9) {
+    if (onlineStep_ >= 9 && onlineStep_ < 12) {
+        const char* const problem = tryWatching();
+        return problem != nullptr && onlineFrames_ > 300 ? problem : nullptr;
+    }
+    if (onlineStep_ == 12) {
         scene.setAutopilot(false);
         done = true;
         return nullptr;

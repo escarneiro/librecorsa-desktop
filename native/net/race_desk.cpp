@@ -185,8 +185,12 @@ void RaceDesk::begin(const RaceStart& start) {
     const bool late = !room_.isHost() && room_.knowsClock() && race_->isUnderWay(now);
     if (late)
         room_.askForRecord(start.id, !race_->watches());
-    if (race_->watches())
+    if (race_->watches()) {
+        // The computer's drivers need somebody to drive them
+        if (room_.isHost() && room_.lobby() && !room_.lobby()->computerDrivers.empty())
+            order(std::nullopt);
         return;
+    }
     if (late)
         race_->beginReturn();
     else
@@ -230,11 +234,12 @@ void RaceDesk::order(std::optional<double> backAt) {
                .carClass = start.carClass,
                .backAt = backAt ? std::optional(wrap(*backAt, track_->length())) : std::nullopt,
                .stops = stops,
-               .computers = std::move(computers)});
+               .computers = std::move(computers),
+               .outside = race_->watches()});
 }
 
 void RaceDesk::drop() {
-    if (race_ && !race_->watches())
+    if (race_ && (!race_->watches() || !computers_.empty()))
         orders_.emplace_back(Leaves{});
     race_.reset();
     computers_.clear();

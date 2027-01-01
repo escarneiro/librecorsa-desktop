@@ -4,6 +4,7 @@
 #include "net/room.hpp"
 #include "net/room_connection.hpp"
 #include "net/shared_road.hpp"
+#include "net/watch_focus.hpp"
 #include "net/wire.hpp"
 #include "sim/drive_thread.hpp"
 
@@ -35,6 +36,8 @@ public:
         std::string code = {};
         std::string password = {};
         bool hosts = false;
+        /// To see its races, not to drive in them
+        bool watches = false;
         /// Without a server: this player's offer is to be made (`hosts`), or the other's is this
         bool byHand = false;
         std::string offer = {};
@@ -123,6 +126,15 @@ public:
     };
     std::optional<ForDrive> raceForDrive();
 
+    /// This player sees what goes on, without a car in it: a spectator, or a host who runs the room's races
+    /// from outside. In a race also who isn't on its grid
+    bool watches() const;
+    /// Whom they see, as they choose it
+    net::WatchFocus& focus() { return focus_; }
+    const net::WatchFocus& focus() const { return focus_; }
+    /// The place in `road`'s seats of the one they see now
+    std::optional<std::size_t> watched() const;
+
     /// None while nobody drives here
     const net::SharedRoad* road() const { return road_.get(); }
     /// As DriveThread::others, good until the next `advance`
@@ -157,6 +169,7 @@ private:
     net::Room room_;
     net::Room::Driver driver_;
     net::RaceDesk desk_{room_};
+    net::WatchFocus focus_;
     std::unique_ptr<net::SharedRoad> road_;
     std::optional<std::pair<std::size_t, net::RoomSettings>> planned_;
     /// The desk's race as it is numbered here

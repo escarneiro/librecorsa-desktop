@@ -76,6 +76,8 @@ add_executable(librecorsa-desktop
     race_drivers.cpp
     race_drivers.hpp
     race_model.cpp
+    watch_model.cpp
+    watch_model.hpp
     race_model.hpp
     race_show.cpp
     show_model.cpp
@@ -242,6 +244,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/ClipDialog.qml
     qml/ReplayBar.qml
     qml/ReplayHud.qml
+    qml/online/WatchHud.qml
     qml/TelemetryScreen.qml
     qml/settings/AxisCalibrator.qml
     qml/settings/BindingRow.qml

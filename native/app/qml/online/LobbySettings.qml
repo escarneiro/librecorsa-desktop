@@ -214,6 +214,13 @@ Column {
             options: [{ id: "0", label: "None" }, { id: "1", label: "1" }, { id: "2", label: "2" }]
         }
         Row_ {
+            name: "watchDelay"
+            label: "Spectator delay"
+            kind: "segmented"
+            hint: "Spectators see the race this late, so nobody watching can tell a driver what's coming. Race directors always watch live."
+            options: [{ id: "0", label: "Live" }, { id: "15", label: "15 s" }, { id: "30", label: "30 s" }, { id: "60", label: "1 min" }]
+        }
+        Row_ {
             name: "rules.damage"
             label: "Damage"
             kind: "segmented"

@@ -50,6 +50,8 @@ public:
             CarData car;
         };
         std::shared_ptr<const Computers> computers{};
+        /// The host only watches: its car stands aside, and its computer drives the others
+        bool outside = false;
     };
     /// Once a picture. Moments are by the drive's clock (s)
     struct Now {

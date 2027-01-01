@@ -121,6 +121,7 @@ OnlineSession::OnlineSession(const Wish& wish)
         const std::size_t skin = skin_ + 1 + static_cast<std::size_t>(place) % others;
         return net::liveryWord({net::signOf(carId_), skin % std::max<std::size_t>(skins_, 1)});
     });
+    room_.setWatching(wish.watches);
     if (wish.byHand && wish.hosts)
         room_.offerByHand();
     else if (wish.byHand)
@@ -256,7 +257,7 @@ void OnlineSession::advance(Clock::time_point moment, const std::optional<Own>& 
     std::vector<net::CarPacket> theirs;
     std::vector<RoomComputers::Reading> readings;
     // Those of another start are still on their way out
-    if (desk_.drives() && own->car.ownRace && own->car.ownRace->run == desk_.run() &&
+    if (desk_.race() != nullptr && own->car.ownRace && own->car.ownRace->run == desk_.run() &&
         own->computers.size() == desk_.computers().size())
         for (std::size_t i = 0; i < own->computers.size(); i++) {
             const DriveThread::Computer& computer = own->computers[i];
@@ -296,7 +297,8 @@ void OnlineSession::advance(Clock::time_point moment, const std::optional<Own>& 
         at.best = times.best;
         at.compound = kCompoundSlotNames[static_cast<std::size_t>(own->car.compound)];
     }
-    std::vector<const net::RemoteCar*> cars = room_.frame(now, desk_.hidden() ? nullptr : &packet, theirs);
+    const bool seen = !watches();
+    std::vector<const net::RemoteCar*> cars = room_.frame(now, seen ? &packet : nullptr, theirs);
     std::vector<net::RemoteCar> run;
     for (const net::CarPacket& car : theirs)
         run.push_back(net::seenAs(car));
@@ -305,7 +307,9 @@ void OnlineSession::advance(Clock::time_point moment, const std::optional<Own>& 
     if (pretended_)
         for (const net::RemoteCar& car : *pretended_)
             cars.push_back(&car);
-    desk_.see(cars, desk_.hidden() ? nullptr : &packet);
+    desk_.see(cars, seen ? &packet : nullptr);
+    if (!seen)
+        focus_.follow(cars, desk_.race() != nullptr ? desk_.race()->start().id : std::string(), now);
     for (std::size_t i = 0; i < theirs.size(); i++)
         desk_.heard(theirs[i]);
     desk_.report(readings);
@@ -335,6 +339,21 @@ void OnlineSession::tellTouches(std::span<const RoomComputers::Reading> readings
     }
 }
 
+bool OnlineSession::watches() const {
+    if (!room_.lobby())
+        return false;
+    return desk_.race() != nullptr ? desk_.race()->watches() : room_.watching();
+}
+
+std::optional<std::size_t> OnlineSession::watched() const {
+    if (!road_ || !focus_.followed())
+        return std::nullopt;
+    const std::vector<net::SharedRoad::Seat>& seats = road_->seats();
+    const auto at = std::ranges::find(seats, *focus_.followed(), &net::SharedRoad::Seat::peer);
+    return at != seats.end() && at->car ? std::optional(static_cast<std::size_t>(at - seats.begin()))
+                                        : std::nullopt;
+}
+
 std::vector<std::size_t> OnlineSession::numbers() const {
     // As many seats as have a number of their own
     constexpr std::size_t kSeats = kNumbers / 2;
@@ -354,7 +373,7 @@ std::vector<std::size_t> OnlineSession::numbers() const {
 }
 
 std::optional<OnlineSession::ForDrive> OnlineSession::raceForDrive() {
-    if (!desk_.drives())
+    if (!desk_.drives() && desk_.computers().empty())
         return std::nullopt;
     if (numberedFrom_ != desk_.state()) {
         numberedFrom_ = desk_.state();
@@ -367,7 +386,7 @@ std::optional<OnlineSession::ForDrive> OnlineSession::raceForDrive() {
                             .starts = std::nullopt,
                             .race = numbered_,
                             .over = race.hasFinished(),
-                            .out = race.hasRetired(),
+                            .out = race.hasRetired() || race.watches(),
                             .flag = race.flagIsOut(),
                             .lastLap = race.lastLap(),
                             .lets = road_ && road_->lets() != OwnSafety::Why::None,

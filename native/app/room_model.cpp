@@ -186,7 +186,8 @@ void RoomModel::host(const QString& code, const QString& password) {
 }
 
 void RoomModel::join(const QString& code, const QString& password) {
-    enter({.code = net::roomCode(code.toStdString()), .password = password.toStdString()});
+    enter(
+        {.code = net::roomCode(code.toStdString()), .password = password.toStdString(), .watches = watches_});
 }
 
 void RoomModel::offerByHand() {
@@ -302,6 +303,16 @@ bool RoomModel::isOpen(const net::Room& room) const {
 void RoomModel::setReady(bool ready) {
     if (OnlineSession* session = hooks_.session())
         session->room().setReady(ready);
+}
+
+void RoomModel::setWatching(bool on) {
+    OnlineSession* const session = hooks_.session();
+    // A host who runs a room's races from outside is no spectator of the next room
+    if (session == nullptr || !session->room().isHost())
+        watches_ = on;
+    if (session != nullptr)
+        session->room().setWatching(on);
+    show(session, Clock::now());
 }
 
 void RoomModel::set(const QString& what, const QString& choice) {
@@ -549,7 +560,8 @@ QVariantMap RoomModel::statusOf(const OnlineSession* session, Clock::time_point 
             {"racing", racing},
             {"locked", racing || qualifies || seconds > 0},
             {"blocked", blocked},
-            {"missing", missing}};
+            {"missing", missing},
+            {"watches", room != nullptr ? room->watching() : watches_}};
 }
 
 void RoomModel::showControl(const OnlineSession& session) {

@@ -58,6 +58,8 @@ public:
             int stops = 0;
         };
         std::optional<Computers> computers;
+        /// The host only watches, and its computer drives those
+        bool outside = false;
     };
     /// To a flying start: qualifying is on
     struct Qualifies {};

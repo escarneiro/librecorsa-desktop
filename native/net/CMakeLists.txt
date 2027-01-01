@@ -58,6 +58,8 @@ add_library(lcd_net STATIC
     steward/road_moderation.cpp
     steward/road_moderation.hpp
     steward/road_yellow.cpp
+    watch_focus.cpp
+    watch_focus.hpp
     steward/road_yellow.hpp
     steward/steward.cpp
     steward/steward.hpp

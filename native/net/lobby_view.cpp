@@ -158,6 +158,9 @@ std::optional<RoomSettings> withChoice(const RoomSettings& settings, std::string
         good = isOneOf(std::array{0, 1, 2}, number);
         if (good)
             out.rules->pitStops = *number;
+    } else if (what == "watchDelay") {
+        good = isOneOf(std::array{0, 15, 30, 60}, number);
+        out.watchDelay = number;
     } else if (what == "rules.racingLine") {
         good = kind(kLineWords, out.rules->racingLine);
     } else if (what == "ghostMode") {
@@ -196,6 +199,7 @@ std::vector<std::pair<std::string_view, std::string>> choicesOf(const RoomSettin
         {"rules.stewards", onOff(s.rules->stewards)},
         {"rules.pitStops", std::to_string(s.rules->pitStops)},
         {"rules.racingLine", at(kLineWords, *s.rules->racingLine)},
+        {"watchDelay", std::to_string(s.watchDelay.value_or(0))},
         {"ghostMode", onOff(s.collisions == Collisions::Off)},
         {"collisions", at(kCollisionWords, s.collisions)}};
     if (s.weather)

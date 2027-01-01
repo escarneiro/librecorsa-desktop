@@ -23,6 +23,7 @@
 #include "app/show_model.hpp"
 #include "app/soundtrack.hpp"
 #include "app/telemetry_model.hpp"
+#include "app/watch_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
 #include "content/car_dash.hpp"
@@ -226,6 +227,9 @@ class SceneControls : public QObject {
     Q_PROPERTY(QObject* telemetry READ telemetry CONSTANT)
     Q_PROPERTY(QObject* mods READ modsPanel CONSTANT)
     Q_PROPERTY(QObject* room READ roomObject CONSTANT)
+    /// The player sees a room's cars, without one of their own on the road
+    Q_PROPERTY(bool watching READ watching NOTIFY watchingChanged)
+    Q_PROPERTY(QObject* watch READ watchObject CONSTANT)
     Q_PROPERTY(QObject* music READ musicObject CONSTANT)
     Q_PROPERTY(QObject* careers READ careersObject CONSTANT)
     Q_PROPERTY(QVariantMap personalBest READ personalBest NOTIFY bestLapsChanged)
@@ -613,6 +617,15 @@ public:
     /// The Multiplayer page's
     RoomModel& room() { return *room_; }
     QObject* roomObject() { return room_.get(); }
+    bool watching() const { return watching_; }
+    QObject* watchObject() { return &watch_; }
+    /// Who is seen: a driver, none for the camera's own choice, or the next one ahead or behind
+    Q_INVOKABLE void watchDriver(const QString& peer);
+    Q_INVOKABLE void watchNext(int places);
+    /// The pause menu, and the room's page on it
+    Q_INVOKABLE void openRoomPage();
+    /// The watcher's keys, before the interface's
+    bool watchKey(const QKeyEvent& press);
     /// A player without a name of their own gets one, which rooms ask about (the web's `randomDriverProfile`)
     void makeUpName();
     Soundtrack& music() { return music_; }
@@ -780,6 +793,7 @@ signals:
     void pausedChanged();
     void seatPanelChanged();
     void replayingChanged();
+    void watchingChanged();
     void viewsChanged();
     void hudShownChanged();
     void odometerShownChanged();
@@ -870,7 +884,8 @@ private:
     std::vector<MenuItem> menu() const;
     bool stopped() const { return livePaused_ || seatPanel_ || rerun_; }
     /// Or for the show before a career's round
-    bool waiting() const { return stopped() || preRace_.playing(); }
+    /// Or as the player only watches the others
+    bool waiting() const { return stopped() || preRace_.playing() || watching_; }
     /// That show runs, and has the keys and buttons
     bool preRaceOn() const { return preRace_.playing() && !stopped(); }
     /// Tells it what there is of the career's round or test day
@@ -883,10 +898,15 @@ private:
     /// The live car, or in a replay the player's own then
     const DriveState& shownCar();
     /// The one that the picture and the sound follow: in a replay perhaps another
-    const DriveState& watchedCar() { return rerun_ ? rerun_->followedCar() : live_->state(); }
-    std::optional<std::size_t> followedOther() const {
-        return rerun_ ? rerun_->followedOther() : std::nullopt;
-    }
+    const DriveState& watchedCar();
+    std::optional<std::size_t> followedOther() const;
+    /// The picture stands still; in a room that is only watched its cars go on
+    bool stands() const { return watching_ ? stopped() : waiting(); }
+    /// A room's race or its free driving, seen without a car of one's own
+    void followWatching();
+    /// The start's red ones, while it stands under them
+    std::optional<int> lightsOut() const;
+    void endWatching();
     const CarRig& watchedRig() const;
     /// Whether one of the others is the same model as the player's car
     bool sameModel(std::size_t other) const;
@@ -945,11 +965,13 @@ private:
     Seat keptSeat(const std::string& view) const;
     /// The view that the picture is from: from outside while the show films
     Seat shownSeat() const {
-        return show_.films() || preRace_.playing() || (followedOther() && !hasView(seat_)) ? Seat::Chase
-                                                                                           : seat_;
+        return show_.films() || preRace_.playing() || (watching_ && !followedOther()) ||
+                       (followedOther() && !hasView(seat_))
+                   ? Seat::Chase
+                   : seat_;
     }
     /// The same for the player's own car: from outside while another is followed
-    Seat ownSeat() const { return followedOther() ? Seat::Around : shownSeat(); }
+    Seat ownSeat() const { return followedOther() || watching_ ? Seat::Around : shownSeat(); }
     /// Whether the car that is watched has it
     bool hasView(Seat seat) const { return !traitsOf(seat).onCar || watchedRig().eye(seat) != nullptr; }
     /// The hour a drive starts at
@@ -1305,6 +1327,12 @@ private:
     std::unique_ptr<OnlineSession> online_;
     std::vector<bool> onlineTheirs_;
     std::unique_ptr<RoomModel> room_;
+    WatchModel watch_;
+    bool watching_ = false;
+    /// The one that was watched in the last picture, by their place on the road
+    std::optional<std::size_t> watchedBefore_;
+    /// The race that was gone to for that
+    std::string watchedRace_;
     QTimer roomTimer_;
     /// It waits until this player drives
     std::optional<net::RaceDesk::Begins> roomStart_;

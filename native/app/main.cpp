@@ -235,7 +235,8 @@ int main(int argc, char** argv) {
         "or "
         "2,3,standing,0,4 with four of the computer's drivers.",
         "players,laps");
-    options.addOptions({roomServer, roomHost, roomJoin, roomRace});
+    const QCommandLineOption roomWatch("room-watch", "With --room-host or --room-join: to watch its races.");
+    options.addOptions({roomServer, roomHost, roomJoin, roomRace, roomWatch});
     options.addOptions({effects, weather,    time,      graphics,       validate,     shadows,    selfTest,
                         timings, tone,       carFile,   trackFile,      modFolder,    view,       at,
                         braking, dirt,       recording, drive,          autopilot,    player,     feedback,
@@ -637,6 +638,7 @@ int main(int argc, char** argv) {
                 const QString code = options.value(hosts ? roomHost : roomJoin);
                 try {
                     lcd::OnlineSession::Wish wish;
+                    wish.watches = options.isSet(roomWatch);
                     wish.server = options.isSet(roomServer) ? options.value(roomServer).toStdString()
                                                             : window.scene().settings().roomServer;
                     wish.code = code == "-" ? std::string() : code.toStdString();

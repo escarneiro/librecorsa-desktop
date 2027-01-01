@@ -30,6 +30,8 @@ void OwnRace::place(DrivenCar& car, const PitLane* lane) const {
     } else {
         car.toGrid(start_.slot, true);
     }
+    if (start_.outside && lane != nullptr)
+        car.toPitBox(boxOf(*lane, start_.slot, start_.cars));
     car.vehicle().racing = true;
 }
 
