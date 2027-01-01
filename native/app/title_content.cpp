@@ -32,43 +32,52 @@ QVariantMap circuitOutline(const Track& track) {
     const TrackData& data = track.data();
     const auto& samples = data.samples;
     const std::size_t n = samples.size();
-    QVariantMap out;
     if (n < 2)
-        return out;
+        return {};
     // In driving order: a point-to-point course from its start, without the stretch that has no road
     const std::optional<PointToPoint>& course = data.pointToPoint;
     const std::size_t first =
         course ? static_cast<std::size_t>(std::ceil(course->startS / data.length * static_cast<double>(n))) % n : 0;
-    std::vector<std::size_t> order;
+    std::vector<std::array<double, 2>> points;
     for (std::size_t k = 0; k < n; k++) {
         const std::size_t i = (first + k) % n;
         if (!course || !course->hasNoRoad(static_cast<double>(i) / static_cast<double>(n) * data.length))
-            order.push_back(i);
+            points.push_back({samples[i].position.x, samples[i].position.z});
     }
+    // The start line's is sample 0's, wherever the course begins
+    return circuitOutline(points, !course.has_value(),
+                          std::array{samples[0].position.x, samples[0].position.z});
+}
+
+QVariantMap circuitOutline(const std::vector<std::array<double, 2>>& points, bool closed,
+                           std::optional<std::array<double, 2>> start) {
+    QVariantMap out;
+    if (points.size() < 2)
+        return out;
     double minX = std::numeric_limits<double>::infinity();
     double maxX = -minX;
     double minZ = minX;
     double maxZ = -minX;
-    for (const std::size_t i : order) {
-        minX = std::min(minX, samples[i].position.x);
-        maxX = std::max(maxX, samples[i].position.x);
-        minZ = std::min(minZ, samples[i].position.z);
-        maxZ = std::max(maxZ, samples[i].position.z);
+    for (const auto& [x, z] : points) {
+        minX = std::min(minX, x);
+        maxX = std::max(maxX, x);
+        minZ = std::min(minZ, z);
+        maxZ = std::max(maxZ, z);
     }
     double span = std::max(maxX - minX, maxZ - minZ);
     if (span == 0.0)
         span = 1.0;
-    const auto point = [&](std::size_t i) {
-        return QPointF((samples[i].position.x - minX) / span * 1000.0, (samples[i].position.z - minZ) / span * 1000.0);
+    const auto point = [&](const std::array<double, 2>& p) {
+        return QPointF((p[0] - minX) / span * 1000.0, (p[1] - minZ) / span * 1000.0);
     };
-    QVariantList points;
-    for (const std::size_t i : order)
-        points.append(point(i));
-    out["points"] = points;
-    out["closed"] = !course.has_value();
+    QVariantList shown;
+    for (const auto& p : points)
+        shown.append(point(p));
+    out["points"] = shown;
+    out["closed"] = closed;
     out["w"] = std::round((maxX - minX) / span * 1000.0);
     out["h"] = std::round((maxZ - minZ) / span * 1000.0);
-    out["start"] = point(0);
+    out["start"] = point(start.value_or(points.front()));
     return out;
 }
 

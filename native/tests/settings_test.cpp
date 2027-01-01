@@ -242,6 +242,8 @@ TEST_CASE("who the player is online, and by which server, is kept") {
     CHECK(usual.roomServer == "wss://librecorsa.org/api");
     CHECK_FALSE(usual.driverNameMadeUp);
     CHECK_FALSE(usual.hideRoomCode);
+    CHECK(usual.contentServer == "https://librecorsa-content.edercarneiru1.workers.dev");
+    CHECK(usual.downloads);
 
     const Folder folder;
     SettingsFile file(folder.path / "settings.json");
@@ -257,6 +259,8 @@ TEST_CASE("who the player is online, and by which server, is kept") {
     s.relayUser = "me";
     s.relayPassword = "se cret";
     s.hideRoomCode = true;
+    s.contentServer = "http://127.0.0.1:8790";
+    s.downloads = false;
     file.save(s);
     SettingsFile again(folder.path / "settings.json");
     CHECK(again.load() == s);
@@ -273,8 +277,15 @@ TEST_CASE("who the player is online, and by which server, is kept") {
     CHECK(changed.roomServer == "wss://a.b/api");
     CHECK(setSettingField(changed, "desktop.hideRoomCode", true));
     CHECK(changed.hideRoomCode);
+    CHECK(setSettingField(changed, "desktop.contentServer", std::string(" https://x.example/files/ \n")));
+    CHECK(changed.contentServer == "https://x.example/files");
+    CHECK(setSettingField(changed, "desktop.downloads", false));
+    CHECK_FALSE(changed.downloads);
     // Without one there is the usual one
     CHECK(parsePlayerSettings(R"({"desktop": {"roomServer": ""}})").roomServer == usual.roomServer);
+    for (const char* wrong : {R"("")", R"("ftp://x")", R"("https://")", R"("x.example")", "7"})
+        CHECK(parsePlayerSettings(std::string(R"({"desktop": {"contentServer": )") + wrong + "}}")
+                  .contentServer == usual.contentServer);
     CHECK(parsePlayerSettings(R"({"desktop": {"roomServer": 7}})").roomServer == usual.roomServer);
     CHECK(parsePlayerSettings(R"({"desktop": {"relay": "http://x"}})").relay.empty());
     // As typed or pasted, with what doesn't belong

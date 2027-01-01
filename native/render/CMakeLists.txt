@@ -21,6 +21,7 @@ add_library(lcd_render STATIC
     camera.cpp
     camera.hpp
     car_field.cpp
+    circuit_tiles.cpp
     scenery_view.cpp
     scenery_view.hpp
     car_field.hpp

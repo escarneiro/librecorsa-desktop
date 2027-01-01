@@ -806,4 +806,9 @@ void RenderWindow::scheduleFrame() {
     nextFrame_.start(limiter_.afterFrame(frameTicks(rate, pacer_.cap())));
 }
 
+void RenderWindow::setGameContent(std::shared_ptr<const GameContent> game) {
+    game_ = std::move(game);
+    scene_.setGameContent(game_);
+}
+
 } // namespace lcd

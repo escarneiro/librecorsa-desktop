@@ -10,6 +10,7 @@
 #include "embedded/kScirocco.hpp"
 #include "embedded/kSkylineR32.hpp"
 #include "embedded/kSkylineR33.hpp"
+#include "embedded/kV4Cars.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -1411,12 +1412,85 @@ void moveRevLights(CarData& car, double usualShift) {
 
 } // namespace
 
+namespace {
+
+/// Upstream's envelopes for the models this version has (`tools/v4-cars-reference.ts`, physics V4 revision
+/// 10)
+const Json& v4Envelopes() {
+    static const Json all = Json::parse(std::begin(kV4Cars), std::end(kV4Cars)).at("cars");
+    return all;
+}
+
+const Json* v4EnvelopeOf(std::string_view model) {
+    const Json& all = v4Envelopes();
+    const auto found = all.find(std::string(model));
+    return found == all.end() ? nullptr : &*found;
+}
+
+/// Upstream's `V4_TYRE_CONSTRUCTION`, for the models this version has: how a changed car's tyres are built
+const char* v4TyreConstructionOf(std::string_view model) {
+    if (model == "vw-scirocco-gtx")
+        return "treaded";
+    if (model == "lc25" || model == "lc26")
+        return "f1Slick";
+    return nullptr;
+}
+
+std::shared_ptr<const std::string> v4ModelRegistration(std::string_view model) {
+    const Json* envelope = v4EnvelopeOf(model);
+    return envelope == nullptr ? nullptr : std::make_shared<const std::string>(envelope->dump());
+}
+
+/// A changed car's, as `serializeCarConfigEnvelopeJson(vehicle, own)` writes it: the physics file's changes
+/// on the model's V4 config, the model's garage with the car's own toe and differential, its fuel, how the
+/// model's tyres are built, and no model id (what V4 measured of the model isn't the car's). None where the
+/// changes don't fit V4's config
+std::shared_ptr<const std::string> v4ChangedRegistration(std::string_view model, Json own, const Json& file) {
+    const Json* envelope = v4EnvelopeOf(model);
+    if (envelope == nullptr)
+        return nullptr;
+    own["config"] = envelope->at("config");
+    std::vector<std::string> problems;
+    const Json changed = patchedProfile(own, file, problems);
+    if (!problems.empty())
+        return nullptr;
+    Json garage = envelope->at("garage");
+    const Json toe = changed.value("staticToeDeg", Json::object());
+    garage["static_toe_deg"] = Json::array({toe.value("front", 0.0), toe.value("rear", 0.0)});
+    const auto diff = changed.find("cockpitDiff");
+    garage["cockpit_diff"] = diff != changed.end() && diff->is_boolean() && diff->get<bool>();
+    Json fuel = Json::object();
+    for (const char* name : {"fuelLPerS1000Rpm", "fuelFlowCurveKgS", "fuelFlowKgS", "fuelFromEngineWork"})
+        if (changed.contains(name) && !changed.at(name).is_null())
+            fuel[name] = changed.at(name);
+    Json config = changed.at("config");
+    // The `desktop` part (A.2) that V4 has a place for: the toe in the garage's tables, the stability
+    // control's brakes in the differential (V4 has them as upstream's own config). Its lock by a table
+    // (`v4::OwnControls`) goes in the plates' preload, which is then 0 as on V3
+    if (const auto parts = file.find("desktop"); parts != file.end() && parts->is_object()) {
+        if (const auto toeDeg = parts->find("toeDeg"); toeDeg != parts->end())
+            garage["static_toe_deg"] = Json::array({toeDeg->value("front", 0.0), toeDeg->value("rear", 0.0)});
+        if (const auto lock = parts->find("brakeLock"); lock != parts->end())
+            config["differential"]["brakeLock"] = *lock;
+        if (parts->contains("diffLockNm"))
+            config["differential"]["settings"]["preload"] = 0.0;
+    }
+    Json out{{"config", std::move(config)}, {"garage", std::move(garage)}, {"fuel", std::move(fuel)}};
+    if (const char* construction = v4TyreConstructionOf(model))
+        out["tyreConstruction"] = construction;
+    return std::make_shared<const std::string>(out.dump());
+}
+
+} // namespace
+
 bool hasOwnCar(std::string_view id) {
     return std::ranges::find(kOwnCars, id, &OwnCar::id) != kOwnCars.end();
 }
 
 CarData ownCar(std::string_view id) {
-    return car(ownProfile(id));
+    CarData out = car(ownProfile(id));
+    out.v4Registration = v4ModelRegistration(id);
+    return out;
 }
 
 CarData wholeCar(std::string_view file) {
@@ -1464,6 +1538,7 @@ CarData changedCar(std::string_view id, std::string_view physics, BodyPlan plan)
     const double usualShift = own.at("config").at("gearbox").at("gears").at("upshift_rpm").get<double>();
     profile["tables"] = std::move(tables);
     CarData out = car(profile);
+    out.v4Registration = v4ChangedRegistration(id, own, file);
     if (file.contains("desktop")) {
         Fields desktop(file.at("desktop"), "desktop");
         addDesktopParts(out, desktop);

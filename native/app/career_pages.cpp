@@ -615,11 +615,41 @@ QVariantMap CareerPages::missing(const Career& career) const {
     const bool another =
         !season.started && !what->car.empty() &&
         std::ranges::any_of(series.cars, [&](const std::string& id) { return here_.car(id).has_value(); });
-    return {{"title", names.join(" and ") + (names.size() > 1 ? " aren't installed" : " isn't installed")},
-            {"text",
-             another ? QStringLiteral("Pick another of the series' cars below to race this season.")
+    // What the content server has of them
+    QStringList packages;
+    std::uint64_t bytes = 0;
+    bool all = offered_ != nullptr;
+    for (const auto& [isCar, id] : {std::pair{true, what->car}, std::pair{false, what->circuit}}) {
+        if (id.empty() || !offered_)
+            continue;
+        const std::optional<std::string> as = contentIdOf(isCar, id);
+        const CataloguePackage* p = !as     ? nullptr
+                                    : isCar ? offered_->packageOfCar(*as)
+                                            : offered_->packageOfTrack(*as);
+        if (p == nullptr) {
+            all = false;
+            continue;
+        }
+        if (!packages.contains(QString::fromStdString(p->id))) {
+            packages.append(QString::fromStdString(p->id));
+            bytes += p->bytes;
+        }
+    }
+    const double mb = static_cast<double>(bytes) / 1e6;
+    const QString size = mb >= 1000.0 ? QString::number(mb / 1000.0, 'f', 1) + " GB"
+                                      : QString::number(std::max(1.0, std::round(mb))) + " MB";
+    const bool both = names.size() > 1;
+    return {
+        {"title", names.join(" and ") + (both ? " aren't installed" : " isn't installed")},
+        {"text", all && !packages.isEmpty()
+                     ? QStringLiteral("LibreCorsa's content server has %1: download %2 to race this round.")
+                           .arg(both ? "both" : "it", both ? "them" : "it")
+                 : another
+                     ? QStringLiteral("Pick another of the series' cars below to race this season.")
                      : QStringLiteral("This round can't be driven here yet. Your career and its history are "
-                                      "kept.")}};
+                                      "kept.")},
+        {"packages", packages},
+        {"size", packages.isEmpty() ? QString() : size}};
 }
 
 QVariantMap CareerPages::path(const Career& career, const Season& season) const {

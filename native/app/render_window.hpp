@@ -37,6 +37,9 @@ public:
     /// @param car, track what to show first: the car at the circuit's start
     RenderWindow(QVulkanInstance& instance, std::shared_ptr<const GameContent> game, LoadedCar car,
                  LoadedTrack track, Recording recording);
+    /// The cars and circuits found anew (a download came): the menus and careers list them, what is driven
+    /// stays
+    void setGameContent(std::shared_ptr<const GameContent> game);
     ~RenderWindow() override;
 
     /// After each frame shown

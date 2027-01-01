@@ -319,6 +319,8 @@ GameContent readGameContent(const ContentPlaces& places) {
         add(packagesIn(folder), ContentPackage::Source::Folder);
     if (places.own)
         add(discoverPackages(*places.own), ContentPackage::Source::Own);
+    if (places.downloaded)
+        add(discoverPackages(*places.downloaded), ContentPackage::Source::Downloaded);
     if (places.builtIn)
         add(discoverPackages(*places.builtIn), ContentPackage::Source::BuiltIn);
     if (places.shipped)
@@ -407,6 +409,53 @@ GameContent readGameContent(const ContentPlaces& places) {
     }
     content.venues = groupVenues(content.tracks);
     return content;
+}
+
+GameContent withOffers(const GameContent& installed, const Catalogue& catalogue) {
+    GameContent out = installed;
+    std::set<std::string> here;
+    for (const ContentPackage& p : installed.packages)
+        here.insert(p.id);
+    for (const CataloguePackage& p : catalogue.packages) {
+        // Installed, or switched off: the player has it
+        if (here.contains(p.id))
+            continue;
+        const PackageOrigin origin{p.id, p.name, p.version};
+        const auto offer = [&p] { return ContentOffer{p.id, p.bytes, {}, {}, p.description}; };
+        for (const CatalogueTrack& t : p.tracks) {
+            ContentTrack info;
+            info.id = modContentId(p.id, t.id);
+            info.name = t.name;
+            info.layout = t.layout;
+            info.country = t.country;
+            info.city = t.city;
+            info.lengthM = t.lengthM;
+            info.turns = t.turns;
+            info.direction = t.direction;
+            info.quality = "mod";
+            info.credit = trackCredit(p.credit, t.name + " (" + p.name + ")");
+            info.mod = origin;
+            info.offer = offer();
+            info.offer->outline = t.outline;
+            out.tracks.push_back(std::move(info));
+        }
+        for (const CatalogueCar& c : p.cars) {
+            ContentCar car;
+            car.id = modContentId(p.id, c.id);
+            car.classId = c.classId;
+            car.title = c.title;
+            car.sub = c.sub;
+            car.badge = c.badge;
+            car.credit = carCredit(p.credit, c.title + " (" + p.name + ")");
+            car.year = c.year.value_or(0);
+            car.mod = origin;
+            car.offer = offer();
+            car.offer->preview = c.preview;
+            out.cars.push_back(std::move(car));
+        }
+    }
+    out.venues = groupVenues(out.tracks);
+    return out;
 }
 
 } // namespace lcd

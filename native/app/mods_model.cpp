@@ -216,6 +216,7 @@ ModsModel::Listed ModsModel::listed(const ContentPlaces& places) {
 void ModsModel::show(const Listed& listed) {
     packages_.clear();
     removable_.clear();
+    downloaded_.clear();
     imported_ = listed.imported;
     for (std::size_t i = 0; i < listed.packages.size(); i++) {
         const ContentPackage& p = listed.packages[i];
@@ -224,7 +225,12 @@ void ModsModel::show(const Listed& listed) {
             continue;
         const QString id = QString::fromStdString(p.id);
         const bool own = p.source == ContentPackage::Source::Own;
-        const bool removable = own && places_.own && isInFolder(p.folder, *places_.own);
+        const bool downloaded = p.source == ContentPackage::Source::Downloaded;
+        const bool removable =
+            (own && places_.own && isInFolder(p.folder, *places_.own)) ||
+            (downloaded && places_.downloaded && isInFolder(p.folder, *places_.downloaded));
+        if (downloaded)
+            downloaded_.insert(id);
         if (removable)
             removable_[id] = p.folder;
         QStringList detail{p.manifest ? QString::fromStdString(p.manifest->credit.author) : QString(), id,
@@ -234,7 +240,10 @@ void ModsModel::show(const Listed& listed) {
                                      {"name", QString::fromStdString(p.name)},
                                      {"version", QString::fromStdString(p.version)},
                                      {"detail", detail.join(" · ")},
-                                     {"source", own ? "Mods folder" : "Other folder"},
+                                     {"source", own          ? "Mods folder"
+                                                : downloaded ? "Downloaded"
+                                                             : "Other folder"},
+                                     {"downloaded", downloaded},
                                      {"on", !places_.off.contains(p.id)},
                                      {"usable", p.manifest.has_value()},
                                      {"removable", removable},
@@ -244,6 +253,57 @@ void ModsModel::show(const Listed& listed) {
                                      {"picture", pictureOf(p)}});
     }
     emit changed();
+    emit updatesChanged();
+}
+
+void ModsModel::setDownloads(ContentDownloads* downloads) {
+    downloads_ = downloads;
+    for (const auto signal : {&ContentDownloads::progressed, &ContentDownloads::installed})
+        connect(downloads_, signal, this, &ModsModel::updatesChanged);
+    connect(downloads_, &ContentDownloads::catalogueChanged, this, &ModsModel::updatesChanged);
+}
+
+QVariantMap ModsModel::updates() const {
+    QVariantMap out;
+    if (!downloads_)
+        return out;
+    for (const QString& id : downloaded_) {
+        const std::optional<ContentDownloads::Progress> p = downloads_->progress(id);
+        if (!p && !downloads_->outdated(id))
+            continue;
+        const CataloguePackage* offered =
+            downloads_->catalogue() ? downloads_->catalogue()->package(id.toStdString()) : nullptr;
+        QVariantMap update{{"size", offered ? sizeText(offered->bytes) : QString()},
+                           {"state", ""},
+                           {"progress", 0.0},
+                           {"error", ""}};
+        if (p) {
+            using State = ContentDownloads::Progress::State;
+            update["state"] = p->state == State::Queued        ? "queued"
+                              : p->state == State::Downloading ? "downloading"
+                              : p->state == State::Checking    ? "checking"
+                                                               : "failed";
+            update["progress"] =
+                p->total > 0 ? static_cast<double>(p->got) / static_cast<double>(p->total) : 0.0;
+            update["error"] = p->error;
+        }
+        out[id] = update;
+    }
+    return out;
+}
+
+void ModsModel::updatePackage(const QString& id) {
+    if (!downloads_)
+        return;
+    if (const QString why = downloads_->download(id); !why.isEmpty()) {
+        refuse(QString("Couldn't update %1:").arg(id), {why.toStdString()});
+        emit changed();
+    }
+}
+
+void ModsModel::cancelUpdate(const QString& id) {
+    if (downloads_)
+        downloads_->cancel(id);
 }
 
 int ModsModel::on() const {
@@ -375,6 +435,9 @@ void ModsModel::remove(const QString& id) {
             busy_.clear();
             if (problem.empty()) {
                 changed_ = true;
+                // Offered again, as new
+                if (downloads_ && downloaded_.contains(id))
+                    downloads_->forget(id);
                 if (places_.off.erase(id.toStdString()) > 0)
                     emit switchedOff({places_.off.begin(), places_.off.end()});
             } else {

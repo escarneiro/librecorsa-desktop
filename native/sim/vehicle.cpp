@@ -226,6 +226,8 @@ void Vehicle::chargeBattery() {
 void Vehicle::fitTyres(std::size_t compound) {
     tyres_ = tyresOf(car_.compounds.at(compound));
     resetTyres();
+    if (other_)
+        other_->fitTyres(*this, compound);
 }
 
 void Vehicle::setTwist() {
@@ -252,6 +254,13 @@ void Vehicle::changeCar(const CarData& car) {
 
 void Vehicle::refit() {
     computeStatics();
+    if (other_)
+        other_->refit(*this);
+}
+
+void Vehicle::setGarage(const ChassisSetup& chassis, AeroPackage package) {
+    if (other_)
+        other_->setGarage(*this, chassis, package);
 }
 
 // ---- At rest
@@ -381,6 +390,12 @@ void Vehicle::clearMovement() {
 }
 
 void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTyres) {
+    if (other_) {
+        other_->place(*this, where, heading, speed, keepTyres);
+        findAxes();
+        placed_ = true;
+        return;
+    }
     GroundHit hit;
     const double height = ground_->at(where, kFarUp, hit) ? hit.height : 0.0;
     const double pitch = js::asin(staticPitchSine());
@@ -543,6 +558,12 @@ bool Vehicle::isSane() const {
 void Vehicle::step(const DriverInput& given) {
     const DriverInput input = checked(given);
     lastInput_ = input;
+    if (other_) {
+        other_->step(*this, input);
+        findAxes();
+        placed_ = false;
+        return;
+    }
     readShifts(input);
     const double asked = -input.steer * lock();
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;

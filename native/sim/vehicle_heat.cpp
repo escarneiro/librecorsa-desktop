@@ -102,6 +102,10 @@ void Vehicle::resetTyres() {
 }
 
 void Vehicle::setColdPressure(std::size_t index, double pressure) {
+    if (other_) {
+        other_->setColdPressure(*this, index, pressure);
+        return;
+    }
     VehicleWheel& wheel = state_.wheels.at(index);
     const TyreData& data = tyre(wheel).data;
     wheel.coldPressure = pressure;

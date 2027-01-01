@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/content_downloads.hpp"
 #include "content/car_livery.hpp"
 #include "content/content_browser.hpp"
 #include "content/game_content.hpp"
@@ -16,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -40,7 +42,9 @@ class BrowserModel : public QObject {
     /// The wall: [{key, label, count, runs: [{key, ids: [id]}]}]
     Q_PROPERTY(QVariantList groups READ groups NOTIFY groupsChanged)
     /// Each listed card by its id: {id, title, meta, picture, outline, classId, quality, hillclimb, layouts,
-    /// inUse, favorite, best: a circuit's best lap {time, own, older, car}, if there is one}
+    /// inUse, favorite, best: a circuit's best lap {time, own, older, car}, if there is one; offer: for one
+    /// still on the content server, {size, state ("", "queued", "downloading", "checking", "failed"),
+    /// progress 0 to 1, error}}
     Q_PROPERTY(QVariantMap cards READ cards NOTIFY cardsChanged)
     /// The detail pane's: empty for none
     Q_PROPERTY(QVariantMap detail READ detail NOTIFY detailChanged)
@@ -63,6 +67,12 @@ public:
         std::function<void(const std::string&)> choose;
         /// Puts this livery on this car, both by id
         std::function<void(const std::string&, const std::string&)> wear = {};
+        /// Downloads this package from the content server: why it can't, or ""
+        std::function<QString(const std::string&)> download = {};
+        /// Stops its download, or takes it out of the queue
+        std::function<void(const std::string&)> cancel = {};
+        /// The screen opens
+        std::function<void()> opened = {};
     };
 
     /// What it lists, and around it
@@ -80,6 +90,8 @@ public:
         /// The player's best laps, for the circuits' cards, and the car whose own come first
         std::vector<BestLap> bests = {};
         LapOwnerKey driven = {};
+        /// What is coming from the content server, for the offered cards; and its address, for their pictures
+        const ContentDownloads* downloads = nullptr;
     };
 
     BrowserModel(Kind kind, Hooks hooks, QObject* parent = nullptr);
@@ -130,7 +142,11 @@ public:
     Q_INVOKABLE void wear(const QString& carId, const QString& skin);
     /// The layout a venue shows
     Q_INVOKABLE void setLayout(const QString& venueId, const QString& layoutId);
-    /// The main action of this card, if it can run (Choose car, Load circuit)
+    /// The downloads' progress changed: the offered cards follow
+    void downloadsChanged() { update(); }
+    /// Stops the download of this card's package
+    Q_INVOKABLE void cancel(const QString& id);
+    /// The main action of this card, if it can run (Choose car, Load circuit; Download for one on the server)
     /// @returns whether it ran
     Q_INVOKABLE bool run(const QString& id);
 
@@ -153,6 +169,10 @@ private:
     QVariantMap detailOf(std::size_t item) const;
     /// The main action's {label, disabled, current, note}
     QVariantMap actionOf(std::size_t item) const;
+    /// What is on the server and not here: none for the others
+    const ContentOffer* offerOf(std::size_t item) const;
+    /// A card's `offer`
+    QVariantMap offerCard(const ContentOffer& offer) const;
     /// The car driven, or the venue of the circuit loaded
     std::optional<std::string> inUse() const;
     std::optional<std::size_t> indexOf(const std::string& id) const;
@@ -173,6 +193,8 @@ private:
     std::chrono::steady_clock::time_point leftAt_;
     /// The card picked on purpose whose main action hasn't run
     std::optional<std::string> pending_;
+    /// Why a package's download couldn't begin, by its id, until it is asked again
+    std::map<std::string, QString> refused_;
     QVariantList filterGroups_;
     QVariantMap filterChoices_;
     QVariantList groups_;
@@ -180,7 +202,8 @@ private:
     QVariantMap detail_;
     /// By track id, once worked out
     std::map<std::string, QVariantMap> outlines_;
-    const GameContent* outlinesFor_ = nullptr;
+    /// Those of `outlines_` drawn from the catalogue, not from a file
+    std::set<std::string> offeredOutlines_;
     std::jthread outliner_;
 };
 

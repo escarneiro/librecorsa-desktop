@@ -8,7 +8,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 
 | Library | Used for | Licence | openSUSE package |
 | :-- | :-- | :-- | :-- |
-| [Qt](https://www.qt.io) 6.9 or newer, with Qt Quick and its Controls | Window and interface | LGPL 3 | `qt6-gui-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
+| [Qt](https://www.qt.io) 6.9 or newer, with Qt Quick and its Controls, and Qt Network | Window and interface; downloading cars and circuits | LGPL 3 | `qt6-gui-devel`, `qt6-network-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
 | [SDL](https://libsdl.org) 3 | Wheels, gamepads, force feedback, sound | zlib | `SDL3-devel` |
 | Qt Multimedia, with its FFmpeg plugin | Saving a stretch of the replay as a video. Optional: without it the replay has no "Export clip" | LGPL 3 | `qt6-multimedia-devel` |
 | Vulkan headers and loader | 3D | Apache 2.0 | `vulkan-devel` |
@@ -20,6 +20,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Reading the WebP pictures of mod circuits | BSD 3-Clause | `libwebp-devel` |
 | [Zstandard](https://facebook.github.io/zstd/) | Unpacking KTX2 pictures, with Basis Universal's transcoder in [third_party/](third_party/README.md) (openSUSE has no package of it) | BSD 3-Clause | `libzstd-devel` |
 | [zlib](https://zlib.net) | Unpacking the .zip packages of mods | zlib | `zlib-devel` |
+| [OpenSSL](https://openssl.org) 3 (libcrypto), or LibreSSL | Checking the content server's catalogue by its Ed25519 signature before anything is downloaded | Apache 2.0 (OpenSSL 3); ISC and others (LibreSSL) | `libopenssl-devel` |
 | [libarchive](https://libarchive.org) 3.8 or newer | Unpacking .7z and .rar ones (older versions read few RAR 4 archives) | BSD 2-Clause | `libarchive-devel` |
 | [libvorbis](https://xiph.org/vorbis/) (vorbisfile) | Reading the Ogg Vorbis sound banks of mod cars. Optional: without it those cars play the built-in engine sound, and the tests that need it are skipped | BSD 3-Clause | `libvorbis-devel` |
 | [opusfile](https://opus-codec.org) | Reading the menus' sounds (Ogg Opus). Optional: without it Settings has no "Interface sound", and the tests that need it are skipped | BSD 3-Clause | `opusfile-devel` |
@@ -29,7 +30,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 On openSUSE, all of it at once, with the layer that `--validate` and `--self-test` need:
 
 ```sh
-sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
+sudo zypper install cmake ninja gcc-c++ clang qt6-gui-devel qt6-network-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
     SDL3-devel SDL3_sound-devel vulkan-devel glslang-devel vulkan-validationlayers \
     meshoptimizer-devel nlohmann_json-devel stb-devel libicu-devel libvorbis-devel opusfile-devel \
     libwebp-devel libzstd-devel zlib-devel libarchive-devel libopenssl-devel git

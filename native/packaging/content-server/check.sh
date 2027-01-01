@@ -14,6 +14,13 @@ header() { grep -i "^$1:" "$T/head" | tail -1 | cut -d' ' -f2- | tr -d '\r'; }
 
 [ "$(code "$URL/catalogue.json")" = 200 ] && ok "catalogue.json" || { bad "catalogue.json: $(head -c 200 "$T/body")"; exit 1; }
 cp "$T/body" "$T/catalogue.json"
+ETAG=$(header etag)
+KEY=$(cat "$(dirname "$0")/../content/catalogue-key.txt")
+[ "$(code "$URL/catalogue.json.sig")" = 200 ] && python3 -I - "$KEY" "$T/catalogue.json" "$T/body" <<'PY' && ok "signed by the game's key" || bad "signature missing or wrong"
+import sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+Ed25519PublicKey.from_public_bytes(bytes.fromhex(sys.argv[1])).verify(open(sys.argv[3], 'rb').read(), open(sys.argv[2], 'rb').read())
+PY
 read -r FILE SHA BYTES PREVIEW < <(python3 -I - "$T/catalogue.json" "$WANT" <<'PY'
 import json, sys
 c = json.load(open(sys.argv[1]))
@@ -25,7 +32,6 @@ print(p['file'], p['sha256'], p['bytes'], pv)
 PY
 )
 [ -n "${FILE:-}" ] && ok "$(python3 -I -c "import json,sys;print(len(json.load(open(sys.argv[1]))['packages']))" "$T/catalogue.json") packages listed; trying $FILE ($BYTES bytes)" || { bad "catalogue unreadable"; exit 1; }
-ETAG=$(header etag)
 [ "$(code "$URL/catalogue.json" -H "If-None-Match: $ETAG")" = 304 ] && ok "catalogue unchanged: 304" || bad "If-None-Match did not give 304"
 
 [ "$(code "$URL/$FILE")" = 200 ] && [ "$(sha256sum < "$T/body" | cut -d' ' -f1)" = "$SHA" ] && ok "whole package, sha256 right" || bad "whole package"

@@ -3,6 +3,8 @@
 // else in the bucket can be read, resumes broken downloads (Range), and refuses an address that downloads too much.
 
 const CATALOGUE = '/catalogue.json';
+// Its signature (downloads.py): the game takes no catalogue without it
+const SIGNATURE = '/catalogue.json.sig';
 const PACKAGE = /^\/packages\/([a-z0-9][a-z0-9.-]{0,99})\/[0-9a-f]{16}\.zip$/;
 const PREVIEW = /^\/previews\/[0-9a-f]{16}\.webp$/;
 // Packages and previews are named by their hash, so they never change; the catalogue does
@@ -46,7 +48,7 @@ export default {
       return answer(405, 'Only GET and HEAD', { allow: 'GET, HEAD' });
     const path = new URL(request.url).pathname;
     const pkg = PACKAGE.exec(path);
-    if (path !== CATALOGUE && !pkg && !PREVIEW.test(path)) return answer(404, 'Not found');
+    if (path !== CATALOGUE && path !== SIGNATURE && !pkg && !PREVIEW.test(path)) return answer(404, 'Not found');
 
     if (pkg) {
       if (withdrawn(env, pkg[1])) return answer(410, 'This package is no longer handed out');
@@ -78,10 +80,10 @@ export default {
 
     object.writeHttpMetadata(headers);
     headers.set('etag', object.httpEtag);
-    headers.set('cache-control', path === CATALOGUE ? A_WHILE : FOR_EVER);
+    headers.set('cache-control', path === CATALOGUE || path === SIGNATURE ? A_WHILE : FOR_EVER);
     headers.set('accept-ranges', 'bytes');
-    headers.set('content-type', path.endsWith('.zip') ? 'application/zip'
-      : path.endsWith('.webp') ? 'image/webp' : 'application/json; charset=utf-8');
+    headers.set('content-type', path.endsWith('.zip') ? 'application/zip' : path.endsWith('.webp') ? 'image/webp'
+      : path === SIGNATURE ? 'application/octet-stream' : 'application/json; charset=utf-8');
 
     if (request.method === 'HEAD') {
       headers.set('content-length', String(object.size));

@@ -64,6 +64,14 @@ QVariantMap action(const std::string& label, bool disabled, bool current = false
     return {{"label", text(label)}, {"disabled", disabled}, {"current", current}, {"note", text(note)}};
 }
 
+/// A download's size as the cards say it: "86 MB", "1.2 GB"
+std::string sizeOf(std::uint64_t bytes) {
+    const double mb = static_cast<double>(bytes) / 1e6;
+    if (mb >= 1000.0)
+        return js::toFixed(mb / 1000.0, 1) + " GB";
+    return js::text(std::max(1.0, std::round(mb))) + " MB";
+}
+
 } // namespace
 
 BrowserModel::BrowserModel(Kind kind, Hooks hooks, QObject* parent)
@@ -74,14 +82,10 @@ BrowserModel::~BrowserModel() = default;
 void BrowserModel::setWorld(World world) {
     const bool newContent = world.content != world_.content;
     world_ = std::move(world);
-    if (newContent) {
-        layoutOf_.clear();
-        state_.selectedId.reset();
-        left_.reset();
-        pending_.reset();
-        if (kind_ == Kind::Circuits)
-            startOutlines();
-    }
+    // The content changes while the game runs when something was downloaded or the catalogue came: the
+    // player's search, picks and card stay, and what is gone from the list simply isn't shown
+    if (newContent && kind_ == Kind::Circuits)
+        startOutlines();
     define();
     update();
 }
@@ -170,11 +174,19 @@ std::string BrowserModel::lengthText(double metres) const {
 QVariantMap BrowserModel::cardOf(std::size_t item) const {
     const GameContent& content = *world_.content;
     QVariantMap card{{"id", text(definition_.idOf(item))}, {"favorite", definition_.isFavorite(item)}};
+    if (const ContentOffer* offer = offerOf(item))
+        card["offer"] = offerCard(*offer);
     if (kind_ == Kind::Cars) {
         const ContentCar& car = content.cars[item];
         card["title"] = text(car.title);
         card["meta"] = text(carCardFacts(car));
-        card["picture"] = carPicture(car, wornSkin(car, world_.carSkins));
+        if (car.offer)
+            card["picture"] =
+                !car.offer->preview.empty() && world_.downloads && !world_.downloads->server().isEmpty()
+                    ? world_.downloads->server() + "/" + text(car.offer->preview)
+                    : QString();
+        else
+            card["picture"] = carPicture(car, wornSkin(car, world_.carSkins));
         card["classId"] = text(car.classId);
         card["quality"] = text(car.quality);
         card["inUse"] = car.id == world_.car;
@@ -207,8 +219,56 @@ QVariantMap BrowserModel::bestOf(const CircuitBest& best) const {
             {"car", text(car != nullptr ? car->title : id)}};
 }
 
+const ContentOffer* BrowserModel::offerOf(std::size_t item) const {
+    const GameContent& content = *world_.content;
+    if (kind_ == Kind::Cars)
+        return content.cars[item].offer ? &*content.cars[item].offer : nullptr;
+    const ContentTrack& shown =
+        content.tracks[shownLayout(content, content.venues[item], world_.track, layoutOf_)];
+    return shown.offer ? &*shown.offer : nullptr;
+}
+
+QVariantMap BrowserModel::offerCard(const ContentOffer& offer) const {
+    QVariantMap out{{"size", text(sizeOf(offer.bytes))}, {"state", ""}, {"progress", 0.0}, {"error", ""}};
+    const std::optional<ContentDownloads::Progress> p =
+        world_.downloads ? world_.downloads->progress(text(offer.packageId)) : std::nullopt;
+    if (p) {
+        using State = ContentDownloads::Progress::State;
+        out["state"] = p->state == State::Queued        ? "queued"
+                       : p->state == State::Downloading ? "downloading"
+                       : p->state == State::Checking    ? "checking"
+                                                        : "failed";
+        // In hundredths, so that the card changes a hundred times, not at each piece that comes
+        out["progress"] =
+            p->total > 0
+                ? std::floor(static_cast<double>(p->got) / static_cast<double>(p->total) * 100.0) / 100.0
+                : 0.0;
+        out["error"] = p->error;
+    } else if (const auto refused = refused_.find(offer.packageId); refused != refused_.end()) {
+        out["state"] = "failed";
+        out["error"] = refused->second;
+    }
+    return out;
+}
+
 QVariantMap BrowserModel::actionOf(std::size_t item) const {
     const GameContent& content = *world_.content;
+    if (const ContentOffer* offer = offerOf(item)) {
+        const QVariantMap card = offerCard(*offer);
+        const QString state = card["state"].toString();
+        if (state == "queued")
+            return action("Waiting to download", true);
+        if (state == "downloading")
+            return action("Downloading " + js::text(std::round(card["progress"].toDouble() * 100.0)) + " %",
+                          true);
+        if (state == "checking")
+            return action("Checking the download", true);
+        if (!world_.downloads || !world_.downloads->allowed())
+            return action("Download", true, false, "Downloads are switched off in Settings");
+        if (state == "failed")
+            return action("Try again", false, false, card["error"].toString().toStdString());
+        return action("Download", false);
+    }
     if (kind_ == Kind::Cars) {
         const ContentCar& car = content.cars[item];
         if (car.id == world_.car)
@@ -239,6 +299,11 @@ QVariantMap BrowserModel::detailOf(std::size_t item) const {
         const ManifestSkin* worn = wornSkin(car, world_.carSkins);
         detail["skin"] = worn ? text(skinId(car, *worn)) : QString();
         detail["package"] = text(car.mod.packageName);
+        if (car.offer) {
+            detail["description"] = text(car.offer->description);
+            detail["cancelable"] = detail["offer"].toMap()["state"] == "queued" ||
+                                   detail["offer"].toMap()["state"] == "downloading";
+        }
         return detail;
     }
     const ContentVenue& venue = content.venues[item];
@@ -271,6 +336,11 @@ QVariantMap BrowserModel::detailOf(std::size_t item) const {
     const std::string modder = circuitModder(shown);
     detail["credit"] = shown.credit ? text("Circuit by " + modder) : QString();
     detail["creditUrl"] = shown.credit ? text(shown.credit->authorUrl.value_or(shown.credit->url)) : QString();
+    if (shown.offer) {
+        detail["description"] = text(shown.offer->description);
+        detail["cancelable"] =
+            detail["offer"].toMap()["state"] == "queued" || detail["offer"].toMap()["state"] == "downloading";
+    }
     return detail;
 }
 
@@ -330,6 +400,8 @@ std::optional<std::string> BrowserModel::inUse() const {
 }
 
 double BrowserModel::open() {
+    if (hooks_.opened)
+        hooks_.opened();
     if (left_ && std::chrono::steady_clock::now() - leftAt_ >= kLeftFor)
         left_.reset();
     BrowserStart start = browserStart(definition_, left_, inUse());
@@ -361,8 +433,8 @@ void BrowserModel::takePick() {
     if (kind_ != Kind::Cars || !picked || !hooks_.choose)
         return;
     const std::optional<std::size_t> item = indexOf(*picked);
-    // Gone from the list, the one driven already, or one that can't be driven
-    if (!item || actionOf(*item).value("disabled").toBool())
+    // Gone from the list, the one driven already, one that can't be driven, or not here yet
+    if (!item || actionOf(*item).value("disabled").toBool() || offerOf(*item))
         return;
     const QString title = text(world_.content->cars[*item].title);
     hooks_.choose(*picked);
@@ -418,6 +490,18 @@ bool BrowserModel::run(const QString& id) {
     if (act.value("disabled").toBool())
         return false;
     pending_.reset();
+    if (const ContentOffer* offer = offerOf(*item)) {
+        // Downloaded in the background; the screen stays, and the card becomes an ordinary one when it is
+        // here
+        const QString why =
+            hooks_.download ? hooks_.download(offer->packageId) : QString("Downloads aren't possible here");
+        if (why.isEmpty())
+            refused_.erase(offer->packageId);
+        else
+            refused_[offer->packageId] = why;
+        update();
+        return why.isEmpty();
+    }
     if (kind_ == Kind::Cars) {
         hooks_.choose(world_.content->cars[*item].id);
     } else {
@@ -428,15 +512,39 @@ bool BrowserModel::run(const QString& id) {
     return true;
 }
 
+void BrowserModel::cancel(const QString& id) {
+    const std::optional<std::size_t> item = indexOf(id.toStdString());
+    if (!item || !hooks_.cancel)
+        return;
+    if (const ContentOffer* offer = offerOf(*item))
+        hooks_.cancel(offer->packageId);
+}
+
 void BrowserModel::startOutlines() {
     outliner_ = {};
-    outlines_.clear();
-    if (!world_.content)
+    if (!world_.content) {
+        outlines_.clear();
         return;
+    }
+    // Those worked out before stay, unless the circuit is gone or has come since its catalogue's was drawn
+    std::set<std::string> listed;
+    for (const ContentTrack& track : world_.content->tracks)
+        if (track.offer.has_value() == offeredOutlines_.contains(track.id))
+            listed.insert(track.id);
+    std::erase_if(outlines_, [&](const auto& kept) { return !listed.contains(kept.first); });
+    std::erase_if(offeredOutlines_, [&](const std::string& id) { return !outlines_.contains(id); });
     // Its own list of files: the thread must not read the content while it may be replaced
     std::vector<std::pair<std::string, std::filesystem::path>> files;
-    for (const ContentTrack& track : world_.content->tracks)
-        files.emplace_back(track.id, track.data);
+    for (const ContentTrack& track : world_.content->tracks) {
+        if (outlines_.contains(track.id))
+            continue;
+        if (track.offer) {
+            outlines_[track.id] = circuitOutline(track.offer->outline, true);
+            offeredOutlines_.insert(track.id);
+        } else {
+            files.emplace_back(track.id, track.data);
+        }
+    }
     outliner_ = std::jthread([this, files = std::move(files)](std::stop_token stop) {
         for (const auto& [id, file] : files) {
             if (stop.stop_requested())

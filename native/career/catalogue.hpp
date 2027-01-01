@@ -57,6 +57,10 @@ const Content& wholeContent();
 /// Metres; 0 for an unknown one
 double lapLengthOf(const std::string& circuit);
 
+/// The game's id of a career's car or circuit as a package names it, one that ships with the game or the
+/// content server has (`mod:<package>/<id>`); none for one that no package is
+std::optional<std::string> contentIdOf(bool car, std::string_view id);
+
 /// Which of the career's cars and circuits are here, and as what. The one place that knows: once they can be
 /// downloaded, what was downloaded is listed in the game's content under the career's own ids
 class Installed {

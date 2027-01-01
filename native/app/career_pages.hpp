@@ -3,6 +3,7 @@
 #include "career/career_file.hpp"
 #include "career/catalogue.hpp"
 #include "career/round_record.hpp"
+#include "content/content_catalogue.hpp"
 
 #include <QString>
 #include <QVariantList>
@@ -33,8 +34,10 @@ class CareerPages {
 public:
     CareerPages() = default;
     /// @param content outlives this
-    CareerPages(const career::Installed& here, const GameContent* content, std::string playerCode)
-        : here_(here), content_(content), code_(std::move(playerCode)) {}
+    /// @param offered the content server's catalogue, when the game may download from it; outlives this too
+    CareerPages(const career::Installed& here, const GameContent* content, std::string playerCode,
+                const Catalogue* offered = nullptr)
+        : here_(here), content_(content), code_(std::move(playerCode)), offered_(offered) {}
 
     const career::Installed& here() const { return here_; }
 
@@ -87,6 +90,7 @@ private:
     career::Installed here_;
     const GameContent* content_ = nullptr;
     std::string code_ = "DRV";
+    const Catalogue* offered_ = nullptr;
 };
 
 } // namespace lcd

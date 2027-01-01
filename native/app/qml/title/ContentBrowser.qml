@@ -659,10 +659,21 @@ FocusScope {
                     width: parent.width
                     role: "hint"
                     wrapMode: Text.Wrap
-                    visible: browser.cars && !liveries.visible
+                    visible: browser.cars && !liveries.visible && !browser.detail.offer
                     text: Garage.texts.factoryLivery
                 }
 
+                // One on the content server says what it is, before it is here
+                UiText {
+                    objectName: "detailDescription"
+                    width: parent.width
+                    role: "hint"
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 6
+                    elide: Text.ElideRight
+                    visible: text !== ""
+                    text: browser.detail.offer ? (browser.detail.description || "") : ""
+                }
                 // Who made it
                 UiText {
                     objectName: "detailCredit"
@@ -737,7 +748,7 @@ FocusScope {
 
                     Icon {
                         y: 2
-                        name: "locked"
+                        name: browser.detail.offer && browser.detail.offer.state === "failed" ? "warning" : "locked"
                         size: 12
                         colour: Theme.slate
                     }
@@ -789,6 +800,27 @@ FocusScope {
                     prompt: enabled && !browser.pad ? "Enter" : ""
                     padPrompt: enabled ? "a" : ""
                     onClicked: browser.model.run(browser.detail.id)
+                }
+                // A download on its way: how far, and a way to stop it
+                Row {
+                    width: parent.width
+                    spacing: 10
+                    visible: browser.detail.cancelable === true
+
+                    ProgressLine {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - cancelDownload.width - 10
+                        progress: browser.detail.offer ? browser.detail.offer.progress : 0
+                    }
+                    Button {
+                        id: cancelDownload
+
+                        objectName: "detailCancel"
+                        variant: "ghost"
+                        size: "sm"
+                        text: "Cancel"
+                        onClicked: browser.model.cancel(browser.detail.id)
+                    }
                 }
             }
             IconButton {
@@ -872,6 +904,16 @@ FocusScope {
                 delete next[modelData];
                 wall.tiles = next;
             }
+        }
+
+        // A download on its way, along the foot of the picture
+        ProgressLine {
+            parent: tile
+            x: tile.edge + 8
+            y: tile.frameHeight - 10
+            width: tile.width - 2 * tile.edge - 16
+            visible: tile.card.offer !== undefined && ["queued", "downloading", "checking"].indexOf(tile.card.offer.state) >= 0
+            progress: tile.card.offer ? tile.card.offer.progress : 0
         }
 
         // The card the detail pane shows: a short chalk line under it, in the gap between the rows
@@ -970,11 +1012,21 @@ FocusScope {
                 text: parent.best.own ? (parent.best.older ? "Old physics" : "") : (parent.best.car || "") + (parent.best.older ? " · Old" : "")
             }
         }
+        // In use; or on the content server: its size, or how its download goes
         overlay: Badge {
-            visible: tile.card.inUse === true
-            text: "In use"
-            variant: "solid"
-            icon: "check"
+            readonly property var offer: tile.card.offer || null
+
+            objectName: "cardOffer"
+            visible: tile.card.inUse === true || offer !== null
+            text: !offer ? "In use"
+                : offer.state === "downloading" ? Math.floor(offer.progress * 100) + " %"
+                : offer.state === "queued" ? "Waiting"
+                : offer.state === "checking" ? "Checking"
+                : offer.state === "failed" ? "Failed"
+                : offer.size
+            variant: offer ? "outline" : "solid"
+            tone: offer && offer.state === "failed" ? "bad" : "neutral"
+            icon: !offer ? "check" : offer.state === "failed" ? "warning" : offer.state === "" ? "download" : "downloading"
             size: "sm"
         }
         action: IconButton {
@@ -1008,6 +1060,21 @@ FocusScope {
             visible: (tile.card.layouts || "") !== ""
             text: tile.card.layouts || ""
             size: "sm"
+        }
+    }
+
+    component ProgressLine: Rectangle {
+        property real progress
+
+        height: 4
+        radius: 2
+        color: Theme.white(0.12)
+
+        Rectangle {
+            width: parent.width * Math.max(0, Math.min(1, parent.progress))
+            height: parent.height
+            radius: parent.radius
+            color: Theme.volt
         }
     }
 

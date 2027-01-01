@@ -10,6 +10,7 @@
 #include "online/rtc_wire.hpp"
 #endif
 
+#include "sim/other_physics.hpp"
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <algorithm>
@@ -28,6 +29,13 @@ namespace {
 /// number
 /// (`simVersion`: its `PHYSICS_VERSION` and that car's own 530). A room is for one of them
 constexpr int kPhysics = 9 + 530;
+/// The desktop's own on physics V4 (`--physics v4`): not the web's V4 rooms' (its revision, 900010) until its
+/// owner agrees to rooms with both (14.9), nor V3's, so that players on one physics only meet each other
+constexpr int kPhysicsV4 = 7'900'010;
+
+int physicsOfRooms() {
+    return otherPhysicsInUse() ? kPhysicsV4 : kPhysics;
+}
 
 std::function<double()> chance() {
     return [dice = std::mt19937_64(std::random_device{}())]() mutable {
@@ -110,7 +118,7 @@ void OnlineSession::setWires(std::function<std::unique_ptr<net::Wire>()> wires) 
 
 OnlineSession::OnlineSession(const Wish& wish)
     : wire_(openWire()), connection_(*wire_, identity().tokens, net::socketBase(wish.server), chance()),
-      room_(*wire_, connection_, identity().peer, kPhysics, chance()) {
+      room_(*wire_, connection_, identity().peer, physicsOfRooms(), chance()) {
     connection_.setOwnRelay(wish.relay);
     room_.setKept(wish.kept);
     // In the host's car, but none in the host's own livery while there are others
@@ -135,7 +143,7 @@ OnlineSession::OnlineSession(const Wish& wish)
 OnlineSession::OnlineSession()
     : wire_(std::make_unique<DeadWire>()), pretended_(std::in_place),
       connection_(*wire_, net::RoomConnection::newTokens(), {}, chance()),
-      room_(*wire_, connection_, net::Room::newPeer(chance()), kPhysics, chance()) {}
+      room_(*wire_, connection_, net::Room::newPeer(chance()), physicsOfRooms(), chance()) {}
 
 OnlineSession::~OnlineSession() {
     room_.leave();

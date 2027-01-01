@@ -8,6 +8,9 @@ find_package(ZLIB REQUIRED)
 # Older ones read few RAR 4 archives ("Parsing filters is unsupported")
 find_package(LibArchive 3.8 REQUIRED)
 pkg_check_modules(LCD_WEBP REQUIRED IMPORTED_TARGET libwebp)
+# The content server's catalogue is checked by its Ed25519 signature (content_catalogue.cpp): OpenSSL 3 or
+# LibreSSL, whose libcrypto Qt's TLS and libdatachannel bring along anyway
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 find_path(LCD_STB_DIR stb_image.h PATH_SUFFIXES stb REQUIRED DOC "Folder of stb_image.h")
 
 # Apart, as our warnings are not for other people's code
@@ -65,6 +68,8 @@ add_library(lcd_content STATIC
     car_signals.hpp
     content_browser.cpp
     content_browser.hpp
+    content_catalogue.cpp
+    content_catalogue.hpp
     converter_output.cpp
     converter_output.hpp
     convertible.cpp
@@ -169,7 +174,7 @@ set_source_files_properties(ktx2.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 target_include_directories(lcd_content PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_content
     PUBLIC lcd_options lcd_sim
-    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP ZLIB::ZLIB LibArchive::LibArchive)
+    PRIVATE lcd_stb_image basisu_transcoder meshoptimizer::meshoptimizer nlohmann_json::nlohmann_json ICU::uc ICU::i18n PkgConfig::LCD_WEBP ZLIB::ZLIB LibArchive::LibArchive OpenSSL::Crypto)
 lcd_embed(lcd_content cars/vw-scirocco-gtx.json kScirocco)
 lcd_embed(lcd_content cars/nissan-r33-jgtc.json kSkylineR33)
 lcd_embed(lcd_content cars/amg-gt3.json kAmgGt3)
@@ -178,6 +183,7 @@ lcd_embed(lcd_content cars/lc-lmdh.json kLcLmdh)
 lcd_embed(lcd_content cars/lc25.json kLc25)
 lcd_embed(lcd_content cars/lc26.json kLc26)
 lcd_embed(lcd_content cars/nissan-r32-jtcc.json kSkylineR32)
+lcd_embed(lcd_content cars/v4-cars.json kV4Cars)
 lcd_embed(lcd_content cars/stand-in-driver.glb kStandInDriver)
 lcd_embed(lcd_content setup-share-cars.json kShareCars)
 lcd_embed(lcd_content full-garage.json kFullGarage)

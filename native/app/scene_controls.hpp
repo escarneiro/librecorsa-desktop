@@ -4,6 +4,7 @@
 #include "app/career_drive.hpp"
 #include "app/career_model.hpp"
 #include "app/clip_model.hpp"
+#include "app/content_downloads.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
 #include "app/ghost_car.hpp"
@@ -614,6 +615,12 @@ public:
     /// The Mods panel's
     ModsModel& mods() { return mods_; }
     QObject* modsPanel() { return &mods_; }
+    /// What the content server offers, and what is downloaded from it (C.6)
+    ContentDownloads& downloads() { return downloads_; }
+    /// Where downloads go: the catalogue kept there is offered in the browsers at once
+    void setDownloadsFolder(const std::filesystem::path& folder);
+    /// The content server is never asked of itself (the self-test): only `--download` asks it
+    void keepOffline() { offline_ = true; }
     /// The Multiplayer page's
     RoomModel& room() { return *room_; }
     QObject* roomObject() { return room_.get(); }
@@ -1203,6 +1210,16 @@ private:
     CareerModel careers_;
     std::string careerStandIns_;
     ModsModel mods_;
+    ContentDownloads downloads_;
+    bool offline_ = false;
+    /// The content with what the server offers, for the browsers: made anew when either changes
+    std::shared_ptr<const GameContent> browsing_;
+    /// When the catalogue was last asked for
+    std::optional<std::chrono::steady_clock::time_point> askedServer_;
+    /// The browsers follow a download's progress a few times a second, not at each piece
+    QTimer downloadsShown_;
+    /// Asks the server for its catalogue, when a browser opens and it wasn't asked lately
+    void askServer();
     /// Takes in what has been written, if it has
     void followLaps();
     std::optional<DriverRecord> record_;

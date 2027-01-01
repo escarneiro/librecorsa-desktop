@@ -447,6 +447,9 @@ Column {
         required property int index
         readonly property var pack: panel.mods.packages[panel.shown[index]] || ({})
         readonly property bool isOn: pack.on === true && pack.usable === true
+        // The server's newer version of a downloaded one, or its download: {size, state, progress, error}
+        readonly property var update: panel.mods.updates[pack.id || ""] || null
+        readonly property bool updating: update !== null && ["queued", "downloading", "checking"].indexOf(update.state) >= 0
 
         objectName: "package-" + (pack.id || "")
         width: parent ? parent.width : 0
@@ -541,7 +544,7 @@ Column {
                     // One of another folder can only be switched off here
                     Badge {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: row.pack.removable !== true
+                        visible: row.pack.removable !== true || row.pack.downloaded === true
                         text: row.pack.source || ""
                         size: "sm"
                         variant: "outline"
@@ -552,6 +555,26 @@ Column {
                         visible: row.pack.usable === true
                         checked: row.pack.on === true
                         onToggled: on => panel.mods.switchPackage(row.pack.id, on)
+                    }
+                    UiText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: row.updating
+                        role: "hint"
+                        text: !row.update ? ""
+                            : row.update.state === "queued" ? "Waiting to update"
+                            : row.update.state === "checking" ? "Checking the update"
+                            : "Updating " + Math.floor(row.update.progress * 100) + " %"
+                    }
+                    Button {
+                        objectName: "packageUpdate"
+                        visible: row.update !== null
+                        variant: row.updating ? "ghost" : "primary"
+                        size: "sm"
+                        icon: row.updating ? "" : "download"
+                        text: row.updating ? "Cancel"
+                            : row.update && row.update.state === "failed" ? "Try again"
+                            : "Update" + (row.update && row.update.size ? ", " + row.update.size : "")
+                        onClicked: row.updating ? panel.mods.cancelUpdate(row.pack.id) : panel.mods.updatePackage(row.pack.id)
                     }
                     Button {
                         objectName: "packageRemove"
@@ -578,6 +601,14 @@ Column {
             Problems {
                 errors: row.pack.errors || []
                 more: row.pack.more || 0
+            }
+            UiText {
+                width: parent.width
+                visible: row.update !== null && row.update.state === "failed"
+                role: "hint"
+                color: Theme.caution
+                wrapMode: Text.Wrap
+                text: row.update ? row.update.error : ""
             }
         }
     }

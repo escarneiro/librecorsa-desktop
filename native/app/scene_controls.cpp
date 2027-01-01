@@ -82,20 +82,48 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     park();
     const auto hooks = [this](bool cars) {
         return BrowserModel::Hooks{
-            .toggleFavorite = [this](LibraryKind kind, const std::vector<std::string>& ids) { toggleFavorite(kind, ids); },
-            .choose = [this, cars](const std::string& id) {
-                if (cars)
-                    chooseCar(QString::fromStdString(id));
-                else
-                    chooseCircuit(QString::fromStdString(id));
-            },
-            .wear = [this](const std::string& wearer, const std::string& skin) {
-                chooseSkin(QString::fromStdString(wearer), QString::fromStdString(skin));
-            }};
+            .toggleFavorite = [this](LibraryKind kind,
+                                     const std::vector<std::string>& ids) { toggleFavorite(kind, ids); },
+            .choose =
+                [this, cars](const std::string& id) {
+                    if (cars)
+                        chooseCar(QString::fromStdString(id));
+                    else
+                        chooseCircuit(QString::fromStdString(id));
+                },
+            .wear =
+                [this](const std::string& wearer, const std::string& skin) {
+                    chooseSkin(QString::fromStdString(wearer), QString::fromStdString(skin));
+                },
+            .download =
+                [this](const std::string& package) {
+                    return offline_ ? QString("The content server isn't asked here")
+                                    : downloads_.download(QString::fromStdString(package));
+                },
+            .cancel =
+                [this](const std::string& package) { downloads_.cancel(QString::fromStdString(package)); },
+            .opened = [this] { askServer(); }};
     };
     carBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Cars, hooks(true));
     circuitBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Circuits, hooks(false));
     QObject::connect(carBrowser_.get(), &BrowserModel::tookPick, this, &SceneControls::carChangedTo);
+    mods_.setDownloads(&downloads_);
+    careers_.setDownloads(&downloads_, [this] { askServer(); });
+    downloadsShown_.setSingleShot(true);
+    downloadsShown_.setInterval(200);
+    connect(&downloadsShown_, &QTimer::timeout, this, [this] {
+        carBrowser_->downloadsChanged();
+        circuitBrowser_->downloadsChanged();
+    });
+    connect(&downloads_, &ContentDownloads::progressed, this, [this] {
+        if (!downloadsShown_.isActive())
+            downloadsShown_.start();
+    });
+    connect(&downloads_, &ContentDownloads::catalogueChanged, this, [this] {
+        browsing_.reset();
+        refreshBrowsers();
+        refreshCareers();
+    });
     // The panel shows both
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::seatPanelChanged);
     connect(this, &SceneControls::contentChanged, this, &SceneControls::viewsChanged);
@@ -262,6 +290,7 @@ GarageModel::Folders SceneControls::garageFolders() {
 
 void SceneControls::setGameContent(std::shared_ptr<const GameContent> content) {
     game_ = std::move(content);
+    browsing_.reset();
     startDay();
     refreshBrowsers();
     refreshCareers();
@@ -274,7 +303,8 @@ std::string SceneControls::refreshCareers() {
     std::string wrong;
     if (!careerStandIns_.empty())
         wrong = here.standIn(careerStandIns_, *game_);
-    careers_.setPages(here, game_.get(), settings_.driverCode);
+    careers_.setPages(here, game_.get(), settings_.driverCode,
+                      downloads_.allowed() && !offline_ ? downloads_.catalogue() : nullptr);
     return wrong;
 }
 
@@ -283,8 +313,27 @@ std::string SceneControls::standInCareers(std::string text) {
     return refreshCareers();
 }
 
+void SceneControls::setDownloadsFolder(const std::filesystem::path& folder) {
+    downloads_.setFolder(folder);
+    browsing_.reset();
+    refreshBrowsers();
+    refreshCareers();
+}
+
+void SceneControls::askServer() {
+    constexpr std::chrono::minutes kAgain{10};
+    const auto now = std::chrono::steady_clock::now();
+    if (offline_ || !downloads_.allowed() || (askedServer_ && now - *askedServer_ < kAgain))
+        return;
+    askedServer_ = now;
+    downloads_.refresh();
+}
+
 void SceneControls::refreshBrowsers() {
-    const BrowserModel::World world{.content = game_,
+    const Catalogue* offered = downloads_.allowed() ? downloads_.catalogue() : nullptr;
+    if (!browsing_ && game_)
+        browsing_ = offered ? std::make_shared<const GameContent>(withOffers(*game_, *offered)) : game_;
+    const BrowserModel::World world{.content = browsing_,
                                     .library = settings_.library,
                                     .car = carId_,
                                     .track = trackId_,
@@ -293,7 +342,8 @@ void SceneControls::refreshBrowsers() {
                                     .speedUnit = settings_.speedUnit,
                                     .carSkins = settings_.carSkins,
                                     .bests = bests_,
-                                    .driven = lapOwner()};
+                                    .driven = lapOwner(),
+                                    .downloads = &downloads_};
     carBrowser_->setWorld(world);
     circuitBrowser_->setWorld(world);
 }
@@ -2613,6 +2663,15 @@ void SceneControls::putSetupOn() {
 }
 
 void SceneControls::applySettings() {
+    if (downloads_.allowed() != settings_.downloads ||
+        downloads_.server().toStdString() != settings_.contentServer) {
+        downloads_.setServer(QString::fromStdString(settings_.contentServer), settings_.downloads);
+        // Offered, or not, from another server
+        askedServer_.reset();
+        browsing_.reset();
+        refreshBrowsers();
+        refreshCareers();
+    }
     const std::vector<std::string>& limiter = keysOf(settings_.keys, KeyAction::PitLimiter);
     const std::vector<std::string>& autopilotKeys = keysOf(settings_.keys, KeyAction::Autopilot);
     autopilotKey_ = autopilotKeys.empty() ? QString() : bindings_->nameOf(autopilotKeys.front());

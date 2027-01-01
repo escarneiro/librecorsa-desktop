@@ -119,6 +119,17 @@ std::string serverOf(std::string_view text) {
     return out.empty() ? kRoomServer : out;
 }
 
+/// An http(s) address as typed or pasted, without a `/` at its end; else the usual one
+std::string contentServerOf(std::string_view text) {
+    std::string out = plainText(text);
+    std::erase(out, ' ');
+    while (out.ends_with('/'))
+        out.pop_back();
+    const bool web =
+        (out.starts_with("https://") && out.size() > 8) || (out.starts_with("http://") && out.size() > 7);
+    return web ? out : kContentServer;
+}
+
 /// "turn:" or "turns:" and an address, else nothing
 std::string relayOf(std::string_view text) {
     const std::string kept = plainText(text);
@@ -356,6 +367,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.text({"desktop", "relayUser"}, s.relayUser, plainText);
     visit.text({"desktop", "relayPassword"}, s.relayPassword, plainText);
     visit.boolean({"desktop", "hideRoomCode"}, s.hideRoomCode);
+    visit.text({"desktop", "contentServer"}, s.contentServer, contentServerOf);
+    visit.boolean({"desktop", "downloads"}, s.downloads);
     visit.text({"profile", "code"}, s.driverCode, driverCodeOf);
     visit.text({"profile", "color"}, s.driverColour, driverColourOf);
     visit.number({"cameraFeel", "speedFov"}, s.cameraFeel.widening, 0.0, 1.0);

@@ -140,6 +140,14 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
         vehicle_.setWalls(walls_ = walls);
 }
 
+void DrivenCar::usePhysics(std::unique_ptr<OtherPhysics> physics) {
+    if (!physics)
+        return;
+    vehicle_.usePhysics(std::move(physics));
+    vehicle_.setGarage(chassis_, aeroPackage_);
+    toGrid();
+}
+
 void DrivenCar::toGrid(std::size_t slot, bool race) {
     const double length = track_.length();
     vehicle_.setup.coldStart = coldStarts && !race && !track_.data().pointToPoint && !autopilotDrives;
@@ -353,6 +361,7 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     live.rideHeight = (s[F::RideHeightFrontMm] + s[F::RideHeightRearMm]) / 2000.0;
     // Spring preloads follow both the rates and the heights
     vehicle_.refit();
+    vehicle_.setGarage(chassis_, aeroPackage_);
 }
 
 void DrivenCar::setAeroPackage(AeroPackage package) {
@@ -360,6 +369,7 @@ void DrivenCar::setAeroPackage(AeroPackage package) {
     CarData car = vehicle_.car();
     turnWings(car, base_, chassis_, package);
     vehicle_.changeCar(car);
+    vehicle_.setGarage(chassis_, aeroPackage_);
 }
 
 namespace {
@@ -422,6 +432,7 @@ void DrivenCar::setTyres(const TyreSetup& setup) {
     car.front.camber = pick(setup.frontCamber, limits.frontCamber, car.front.camber);
     car.rear.camber = pick(setup.rearCamber, limits.rearCamber, car.rear.camber);
     vehicle_.changeCar(car);
+    vehicle_.setGarage(chassis_, aeroPackage_);
     for (std::size_t i = 0; i < coldPressures_.size(); i++)
         vehicle_.setColdPressure(i, coldPressures_[i]);
 }
