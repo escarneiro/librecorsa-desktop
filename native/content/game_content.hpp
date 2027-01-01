@@ -1,8 +1,10 @@
 #pragma once
 
+#include "content/content_catalogue.hpp"
 #include "content/mod_manifest.hpp"
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -36,6 +38,20 @@ struct PackageOrigin {
     std::string version;
 };
 
+/// A car or circuit that is still on the content server (content_catalogue): the browsers offer it for
+/// download
+struct ContentOffer {
+    std::string packageId;
+    /// The package's zip
+    std::uint64_t bytes = 0;
+    /// A car's picture on the server (`previews/<hash>.webp`), or ""
+    std::string preview;
+    /// A circuit's lap from above, in metres: [x, z]
+    std::vector<std::array<double, 2>> outline;
+    /// What the package says of itself
+    std::string description;
+};
+
 /// A car as the car browser lists it (the web's `CarDefinition`, of a mod car)
 struct ContentCar {
     /// "mod:<package>/<car>"
@@ -62,6 +78,8 @@ struct ContentCar {
     PackageOrigin mod;
     /// Why this version can't drive it yet; none when it can
     std::optional<std::string> notDrivable;
+    /// Not here yet: only on the content server
+    std::optional<ContentOffer> offer;
 };
 
 /// A circuit layout as the circuit browser lists it (the web's `TrackInfo`)
@@ -85,6 +103,8 @@ struct ContentTrack {
     /// Its package's folder, where the files its data names are; empty for the built-in ones
     std::filesystem::path package;
     std::optional<PackageOrigin> mod;
+    /// Not here yet: only on the content server
+    std::optional<ContentOffer> offer;
 };
 
 /// One venue in the circuit browser: layouts of the same name and country from the same package share a card
@@ -164,6 +184,11 @@ struct ContentPlaces {
 /// Finds, reads and checks the packages, and lists what they add. Never throws: what can't be read is a package's
 /// errors.
 GameContent readGameContent(const ContentPlaces& places);
+
+/// The content and, after it, the cars and circuits of the catalogue's packages that aren't among its
+/// packages, each with its `offer`: what the browsers list when the content server can be asked. They can't
+/// be driven until they are downloaded; the venues are grouped anew
+GameContent withOffers(const GameContent& installed, const Catalogue& catalogue);
 
 /// Whom the game thanks for a car or circuit it comes with
 struct ShippedCredit {

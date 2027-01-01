@@ -51,6 +51,7 @@ public:
     /// The server's address (no `/` at its end), and whether the game may ask it at all (Settings)
     void setServer(const QString& address, bool allowed);
     bool allowed() const { return allowed_; }
+    const QString& server() const { return server_; }
 
     /// The newest good catalogue, from the server or kept from before; none before any
     const Catalogue* catalogue() const { return catalogue_ ? &*catalogue_ : nullptr; }
@@ -69,6 +70,8 @@ public:
     bool current(const QString& packageId) const;
     /// It was downloaded, and the catalogue has another version
     bool outdated(const QString& packageId) const;
+    /// It is gone from the folder (the Mods panel removed it): downloaded again, it is new
+    void forget(const QString& packageId);
 
 signals:
     /// A refresh has ended, whatever came of it

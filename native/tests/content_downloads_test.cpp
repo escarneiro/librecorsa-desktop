@@ -335,6 +335,13 @@ TEST_CASE("content downloads: a package comes, is checked and installed") {
     CHECK(later.downloads.current("test.pack"));
     std::ifstream in(folder.path / "test.pack" / "mod.json");
     CHECK(nlohmann::json::parse(in)["version"] == "2");
+
+    // Removed in the Mods panel: not a download of the catalogue's any more, at the next start too
+    later.downloads.forget("test.pack");
+    CHECK_FALSE(later.downloads.current("test.pack"));
+    CHECK_FALSE(later.downloads.outdated("test.pack"));
+    const Asking again(signer, folder.path, server);
+    CHECK_FALSE(again.downloads.current("test.pack"));
 }
 
 TEST_CASE("content downloads: a broken download goes on from where it stopped") {

@@ -7,8 +7,10 @@
 
 #include <QVariantMap>
 
+#include <array>
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 namespace lcd {
 
@@ -28,5 +30,10 @@ void showLivery(QVariantMap& car, const ContentCar& listed, const CarSkins& kept
 /// A circuit's outline as the web's HUD map draws it (`buildHudMap`): the samples in driving order in a box whose
 /// longer side is 1000, `w` by `h`, and where the start line is
 QVariantMap circuitOutline(const Track& track);
+
+/// The same of points round the lap from above, [x, z] in metres (a catalogue's), the start at `start` or the
+/// first
+QVariantMap circuitOutline(const std::vector<std::array<double, 2>>& points, bool closed,
+                           std::optional<std::array<double, 2>> start = std::nullopt);
 
 } // namespace lcd

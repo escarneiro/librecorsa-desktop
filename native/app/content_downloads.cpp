@@ -252,6 +252,11 @@ void ContentDownloads::cancel(const QString& packageId) {
     next();
 }
 
+void ContentDownloads::forget(const QString& packageId) {
+    if (installed_.erase(packageId.toStdString()) > 0)
+        keepInstalled();
+}
+
 std::optional<ContentDownloads::Progress> ContentDownloads::progress(const QString& packageId) const {
     const auto it = progress_.find(packageId);
     return it == progress_.end() ? std::nullopt : std::optional(it->second);

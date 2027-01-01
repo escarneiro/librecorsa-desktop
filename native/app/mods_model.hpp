@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/content_downloads.hpp"
 #include "app/converter.hpp"
 #include "content/game_content.hpp"
 #include "content/mod_store.hpp"
@@ -13,6 +14,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -53,6 +55,9 @@ class ModsModel : public QObject {
     Q_PROPERTY(QObject* converter READ converterPanel CONSTANT)
     /// Whose cars and circuits come with the game: [{title, lead}], for the Credits panel, `lead` in styled text
     Q_PROPERTY(QVariantList shippedCredits READ shippedCredits NOTIFY changed)
+    /// The downloaded packages the content server has a newer version of, and those coming, by id: {size,
+    /// state ("", "queued", "downloading", "checking", "failed"), progress 0 to 1, error}
+    Q_PROPERTY(QVariantMap updates READ updates NOTIFY updatesChanged)
 
 public:
     explicit ModsModel(QObject* parent = nullptr);
@@ -68,6 +73,13 @@ public:
     void setRemover(std::function<std::string(const std::filesystem::path&)> remover) {
         remover_ = std::move(remover);
     }
+
+    /// What was downloaded, for its updates; what the panel removes of it is downloaded anew when asked
+    void setDownloads(ContentDownloads* downloads);
+    QVariantMap updates() const;
+    /// Downloads the server's version of a downloaded package, or stops it
+    Q_INVOKABLE void updatePackage(const QString& id);
+    Q_INVOKABLE void cancelUpdate(const QString& id);
 
     QVariantList packages() const { return packages_; }
     int on() const;
@@ -116,8 +128,13 @@ signals:
     void switchedOff(const std::vector<std::string>& ids);
     /// The player's own folder, to keep; none for the usual one
     void folderChosen(const std::optional<std::string>& folder);
+    void updatesChanged();
 
 private:
+    ContentDownloads* downloads_ = nullptr;
+    /// The downloaded packages listed
+    std::set<QString> downloaded_;
+
     struct Listed {
         std::vector<ContentPackage> packages;
         std::vector<std::uintmax_t> bytes;

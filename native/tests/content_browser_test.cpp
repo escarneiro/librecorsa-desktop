@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -508,4 +509,98 @@ TEST_CASE("the car and circuit to start with: the kept ones, else the defaults, 
     CHECK(startTrack(content, "nowhere")->id == "mod:a.b/ring");
     content.cars = {car("mod:a.b/slow", false)};
     CHECK(startCar(content, "mod:a.b/slow") == nullptr);
+}
+
+TEST_CASE("what the content server offers is listed beside the rest, and told apart") {
+    const GameContent& here = written().content;
+    REQUIRE_FALSE(here.packages.empty());
+
+    Catalogue catalogue;
+    catalogue.published = 3;
+    // One the player has already: never offered, whatever the server has of it
+    CataloguePackage had;
+    had.id = here.packages.front().id;
+    had.cars = {{"other", "Another", "", "", "gt3", 2020, ""}};
+    had.tracks = {{"elsewhere", "Elsewhere", "GP", "Italy", "", "clockwise", 4000, 12, {}}};
+    CataloguePackage cars;
+    cars.id = "far.cars";
+    cars.name = "Far cars";
+    cars.version = "2.0.0";
+    cars.description = "Two cars";
+    cars.credit.author = "Somebody";
+    cars.credit.license = "CC BY 4.0";
+    cars.bytes = 29'000'000;
+    cars.cars = {{"one", "Far One", "500 bhp", "F1", "gt3", 2021, "previews/0123456789abcdef.webp"},
+                 {"two", "Far Two", "", "", "road", std::nullopt, ""}};
+    CataloguePackage ring;
+    ring.id = "far.ring";
+    ring.name = "Far ring";
+    ring.credit.author = "Maker";
+    ring.bytes = 1'500'000'000;
+    ring.tracks = {
+        {"gp", "Far Ring", "GP", "Japan", "Far", "clockwise", 5800, 16, {{0, 0}, {100, 0}, {100, 50}}},
+        {"short", "Far Ring", "Short", "Japan", "Far", "clockwise", 3000, 9, {{0, 0}, {50, 0}, {50, 50}}}};
+    catalogue.packages = {had, cars, ring};
+
+    const GameContent all = withOffers(here, catalogue);
+    CHECK(all.cars.size() == here.cars.size() + 2);
+    CHECK(all.tracks.size() == here.tracks.size() + 2);
+    CHECK(all.venues.size() == here.venues.size() + 1);
+    CHECK(all.packages.size() == here.packages.size());
+    CHECK(all.car("mod:" + had.id + "/other") == nullptr);
+    CHECK(all.track("mod:" + had.id + "/elsewhere") == nullptr);
+    for (std::size_t i = 0; i < here.cars.size(); i++)
+        CHECK_FALSE(all.cars[i].offer.has_value());
+
+    const ContentCar* one = all.car("mod:far.cars/one");
+    REQUIRE(one != nullptr);
+    REQUIRE(one->offer.has_value());
+    CHECK(one->offer->packageId == "far.cars");
+    CHECK(one->offer->bytes == 29'000'000);
+    CHECK(one->offer->preview == "previews/0123456789abcdef.webp");
+    CHECK(one->offer->description == "Two cars");
+    CHECK(one->title == "Far One");
+    CHECK(one->sub == "500 bhp");
+    CHECK(one->classId == "gt3");
+    CHECK(one->year == 2021);
+    CHECK(one->credit.author == "Somebody");
+    CHECK(one->mod.packageId == "far.cars");
+    CHECK(all.car("mod:far.cars/two")->year == 0);
+
+    const ContentTrack* gp = all.track("mod:far.ring/gp");
+    REQUIRE(gp != nullptr);
+    REQUIRE(gp->offer.has_value());
+    CHECK(gp->offer->outline.size() == 3);
+    CHECK(gp->lengthM == 5800);
+    CHECK(gp->quality == "mod");
+    const ContentVenue* venue = all.venueOf("mod:far.ring/short");
+    REQUIRE(venue != nullptr);
+    CHECK(venue->layouts.size() == 2);
+    CHECK(venue->region == "Asia");
+
+    // Told apart in the Show group: only when something is offered, so the web's lists are as they were
+    const auto filterIds = [](const BrowserDefinition& d) {
+        std::vector<std::string> ids;
+        for (const BrowserFilter& f : d.filterGroups.front().filters)
+            ids.push_back(f.id);
+        return ids;
+    };
+    for (const bool circuits : {false, true}) {
+        INFO("circuits " << circuits);
+        const BrowserDefinition plain = circuits ? circuitBrowser(here, {}) : carBrowser(here, {});
+        const BrowserDefinition offered = circuits ? circuitBrowser(all, {}) : carBrowser(all, {});
+        const std::vector<std::string> plainIds = filterIds(plain);
+        CHECK(std::ranges::find(plainIds, "offered") == plainIds.end());
+        CHECK(std::ranges::find(plainIds, "installed") == plainIds.end());
+        const std::vector<std::string> ids = filterIds(offered);
+        REQUIRE(ids.size() >= 2);
+        CHECK(ids[ids.size() - 2] == "installed");
+        CHECK(ids.back() == "offered");
+        BrowserState state;
+        pickFilter(state, "show", "offered");
+        const BrowserView onServer = browse(offered, state);
+        CHECK(onServer.visible.size() == (circuits ? 1U : 2U));
+        pickFilter(state, "show", "installed");
+        CHECK(browse(offered, state).visible.size() == plain.count);
+    }
 }

@@ -303,6 +303,13 @@ BrowserDefinition carBrowser(const GameContent& content, const ContentLibrary& l
                                {"fav", "Favourites", [&cars, favs](std::size_t i) { return holds(favs, cars[i].id); }},
                                {"recent", "Recently driven",
                                 [&cars, recent](std::size_t i) { return holds(recent, cars[i].id); }}}});
+    // What the content server offers is listed beside the rest: these tell them apart
+    if (std::ranges::any_of(cars, [](const ContentCar& c) { return c.offer.has_value(); })) {
+        d.filterGroups.back().filters.push_back(
+            {"installed", "Installed", [&cars](std::size_t i) { return !cars[i].offer.has_value(); }});
+        d.filterGroups.back().filters.push_back(
+            {"offered", "To download", [&cars](std::size_t i) { return cars[i].offer.has_value(); }});
+    }
     BrowserFilterGroup byClass{"class", "Class", "Any class", {}};
     for (const std::string& k : classes)
         byClass.filters.push_back(
@@ -425,6 +432,14 @@ BrowserDefinition circuitBrowser(const GameContent& content, const ContentLibrar
     if (std::ranges::any_of(all, [&](std::size_t v) { return hasQuality(v, "original"); }))
         show.filters.push_back({"original", circuitQualityText("original").filterLabel,
                                 [hasQuality](std::size_t v) { return hasQuality(v, "original"); }});
+    // A venue's layouts are of one package: all here, or all on the content server
+    if (std::ranges::any_of(tracks, [](const ContentTrack& t) { return t.offer.has_value(); })) {
+        const auto offered = [&venues, &tracks](std::size_t v) {
+            return tracks[venues[v].layouts.front()].offer.has_value();
+        };
+        show.filters.push_back({"installed", "Installed", [offered](std::size_t v) { return !offered(v); }});
+        show.filters.push_back({"offered", "To download", offered});
+    }
     d.filterGroups.push_back(std::move(show));
     // A group with one category narrows nothing: it is left out
     if (qualities.size() > 1) {

@@ -662,7 +662,9 @@ int main(int argc, char** argv) {
                 options.isSet(selfTest) ? std::filesystem::path(selfTestOwn.path().toStdString()) / "music"
                                         : pathOfText(lcd::ownMusicFolder().toStdString()));
         window.scene().mods().setPlaces(places, *game, usualOwn);
-        window.scene().downloads().setFolder(*places.downloaded);
+        window.scene().setDownloadsFolder(*places.downloaded);
+        if (options.isSet(selfTest))
+            window.scene().keepOffline();
         // A package downloaded while the program runs: listed at once
         QObject::connect(&window.scene().downloads(), &lcd::ContentDownloads::installed, &window,
                          [&window, places, usualOwn] {
