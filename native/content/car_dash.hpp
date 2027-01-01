@@ -63,6 +63,7 @@ public:
         std::optional<double> wheelAt;
         std::vector<std::optional<std::string>> said;
         std::optional<Page> wheel;
+        WheelNotices notices;
         std::vector<std::optional<std::string>> driven;
         std::optional<double> dashAt;
         std::optional<Page> dash;
@@ -131,6 +132,12 @@ private:
     std::vector<Dial> dials_;
     std::optional<WheelScreen> wheel_;
     std::optional<DashScreen> dash_;
+    /// The lights of a single-seater's wheel, which glow brighter with the revs
+    struct RevGlow {
+        Place place;
+        std::array<double, 3> light;
+    };
+    std::vector<RevGlow> revGlows_;
     /// The lenses of a strip of shift lights, from the driver's left
     std::vector<Place> lenses_;
 };

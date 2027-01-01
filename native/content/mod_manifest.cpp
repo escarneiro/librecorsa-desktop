@@ -424,6 +424,9 @@ std::optional<ManifestSkin> skin(Problems& p, const std::string& where, const Js
             out.wingPanel = wing->get<bool>();
         if (const Json* carbon = fieldOf(*paint, "carbon"); carbon && carbon->is_number())
             out.carbon = std::clamp(carbon->get<double>(), 0.0, 1.0);
+        if (const Json* rim = fieldOf(*paint, "rim");
+            rim && rim->is_string() && isHexColour(rim->get<std::string>()))
+            out.rim = rim->get<std::string>();
     }
     return out;
 }

@@ -45,6 +45,8 @@ public:
         bool ghost = false;
         bool computer = false;
         double rolled = 0.0;
+        /// How far its flaps are open
+        double flaps = 0.0;
         std::uint64_t touches = 0;
     };
 

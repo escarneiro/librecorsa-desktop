@@ -89,6 +89,12 @@ GT3_POPS = {
 AMG = 'alp/site/cars/amg-gt3'
 LC_GT3 = 'alp/site/cars/lc-gt3-r3'
 LMDH = 'alp/site/cars/lc-lmdh'
+# The single-seaters' liveries, the same on both, in the web's order
+FORMULA = ['librecorsa', 'aurora', 'verdant', 'grid26_papaya', 'grid26_rosso', 'grid26_silver', 'grid26_cobalt',
+           'grid26_emerald', 'grid26_bleu', 'grid26_royal', 'grid26_bianco', 'grid26_carbon', 'grid26_titanium',
+           'grid26_crest', 'retro_red_white', 'retro_black_gold', 'retro_tri_93', 'retro_sky_05', 'retro_fluoro_09',
+           'retro_hornet_99']
+FORMULA_LOOK = {'overWheel': {'fromEye': [0, -0.03, 0.18], 'pitchDeg': -14, 'fov': 58}, 'cockpitForward': 0.02}
 M4 = 'open-cars/site/cars/bmw-m4-gt3'
 
 
@@ -205,6 +211,44 @@ CARS = {
             'note': "Changed for LibreCorsa: cut to the game's budget, its marks removed, repainted. Liveries by "
                     'LibreCorsa. Engine sound: Engine Lab by bimbalanch. No car maker, team or '
                     'sponsor has a part in this game.',
+        },
+    },
+    'librecorsa.lc26': {
+        'id': 'lc26', 'title': 'LC26 Prototype', 'sub': '2026 model · active aero',
+        'badge': 'PROTO 26', 'classId': 'f1', 'year': 2026, 'physics': 'lc26',
+        'model': 'alp/site/cars/f12026/model/f12026.glb', 'pictures': 'alp/site/lc26', 'baked': 'formula',
+        'sound': 'alp/site/cars/f12026-ford/audio', 'limiterRpm': 12500,
+        'look': {
+            'lamps': {'halfWidth': 0.16, 'height': 0.6, 'frontAt': 2.25, 'flare': 0.20, 'rearFlare': 0.18,
+                      'rear': [[0, 0.31, -2.31, 0.18]]},
+            **FORMULA_LOOK,
+        },
+        'skins': [{'id': skin} for skin in FORMULA],
+        'credit': {
+            'author': 'Qvist Designs', 'url': 'https://qvistdesigns.framer.website/',
+            'license': 'CC BY 4.0', 'licenseUrl': CC + 'by/4.0/',
+            'note': 'Changed by Alp Yalay for LibreCorsa. Steering wheel: DeX (CC BY 4.0). Liveries by LibreCorsa. '
+                    'Engine sound: gallagheri, used with permission. No car maker, team or sponsor has a part in this '
+                    'game.',
+        },
+    },
+    'librecorsa.lc25': {
+        'id': 'lc25', 'title': 'LC25 Prototype', 'sub': '2025 model · MGU-H · rear DRS',
+        'badge': 'PROTO 25', 'classId': 'f1', 'year': 2025, 'physics': 'lc25',
+        'model': 'alp/site/cars/lc25-r2/model/lc25.glb', 'pictures': 'alp/site/cars/lc25-r2', 'baked': 'formula',
+        'sound': 'alp/site/cars/lc25-v6-r2/audio', 'limiterRpm': 13000,
+        'look': {
+            'lamps': {'halfWidth': 0.16, 'height': 0.58, 'frontAt': 2.38, 'flare': 0.20, 'rearFlare': 0.18,
+                      'rear': [[0, 0.30, -2.42, 0.18]]},
+            **FORMULA_LOOK,
+        },
+        'skins': [{'id': skin} for skin in FORMULA],
+        'credit': {
+            'author': 'shunqi',
+            'url': 'https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34',
+            'license': 'CC BY 4.0', 'licenseUrl': CC + 'by/4.0/',
+            'note': 'Changed by Alp Yalay for LibreCorsa. Steering wheel: DeX (CC BY 4.0). Liveries by LibreCorsa. '
+                    'Engine sound: hahmad, used with permission. No car maker, team or sponsor has a part in this game.',
         },
     },
     'ddiaz-design.bmw-m4-gt3-evo': {
@@ -367,6 +411,8 @@ def pack_car(package, c):
         thumb = source(f'{c["pictures"]}/thumbs/{skin.get("thumb", skin["id"])}.webp')
         shutil.copyfile(thumb, os.path.join(made, at, 'thumb.webp'))
         out = {key: skin[key] for key in ('id', 'name', 'swatch') if key in skin}
+        if 'colours' in baked.get(skin['id'], {}):
+            out.update({'name': baked[skin['id']]['name'], 'swatch': baked[skin['id']]['colours']})
         if skin.get('own'):
             pass
         elif 'paint' in skin:
@@ -379,7 +425,7 @@ def pack_car(package, c):
             shutil.copyfile(os.path.join(made, 'baked', web + '.webp') if painted else source(skin['atlas']),
                             os.path.join(made, at, 'atlas.webp'))
             out['paint'] = {'atlas': f'{at}/atlas.webp', **({'wingPanel': True} if skin.get('wingPanel') else {}),
-                            **({key: painted[key] for key in ('finish', 'carbon')} if painted else {})}
+                            **({key: painted[key] for key in ('finish', 'carbon', 'rim') if key in painted} if painted else {})}
         skins.append(out)
     shutil.rmtree(os.path.join(made, 'baked'), ignore_errors=True)
     manifest = {

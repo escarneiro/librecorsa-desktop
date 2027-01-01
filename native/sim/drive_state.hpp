@@ -147,6 +147,19 @@ struct DriveState {
     /// What a boost gauge shows: the air's pressure is 1 bar
     double boostBar = 1.0;
     std::optional<MotorReading> motor;
+    /// Of a car whose flaps open on the straights
+    struct FlapReading {
+        bool open = false;
+        /// They may open now, or will at the stretch ahead
+        bool available = false;
+        bool queued = false;
+        /// As in 2026 (FlapData)
+        bool onStraights = false;
+    };
+    std::optional<FlapReading> flaps;
+    /// What the player has set, and a single-seater's way with its battery
+    GarageTuner dials{};
+    std::optional<EnergyMode> energyMode;
     /// How far each wheel is pressed up from rest, to a hundredth of a mm (mm)
     std::array<double, kWheels> travels{};
     /// How fast each wheel's suspension is compressed (m/s)

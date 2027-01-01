@@ -9,6 +9,7 @@
 #include "content/circuit_ground.hpp"
 #include "content/circuit_model.hpp"
 #include "content/city_streets.hpp"
+#include "content/formula_car.hpp"
 #include "content/mod_manifest.hpp"
 #include "content/pit_road.hpp"
 #include "content/seam_fill.hpp"
@@ -38,7 +39,9 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.file = model;
     out.id = std::move(id);
     out.model = loadModel(model);
+    const std::vector<Material> plain = out.model.materials;
     finishCar(out.model);
+    dressFormula(out.model, plain);
     hideDistantDriver(out.model);
     out.mod = modCarOf(model);
     if (out.mod)
@@ -46,8 +49,6 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     keepCabinPaint(out.model);
     out.liverySlots = liverySlotsOf(out.model);
     out.skin = worn.id;
-    out.paint = readLivery(out.liverySlots, worn.livery);
-    out.notes = out.paint.notes;
     // A model on its own is shown as it is
     out.data = carOfModel(model);
     if (out.data)
@@ -67,6 +68,9 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights,
                        out.mod && out.mod->look.wheelPage ? &*out.mod->look.wheelPage : nullptr);
     out.standIn = StandInDriver::in(out.model);
+    dressDriver(out.model, out.liverySlots);
+    out.paint = readLivery(out.liverySlots, worn.livery);
+    out.notes = out.paint.notes;
     if (const std::optional<CarEye> eye = eyeOf(out.model, "cockpit")) {
         out.mirrors = CarMirrors(out.model, eye->position);
         if (cabinRoom(out.mod ? out.mod->classId : "road", eye->position))

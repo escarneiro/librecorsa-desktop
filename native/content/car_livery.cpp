@@ -1,15 +1,18 @@
 #include "content/car_livery.hpp"
 
 #include "content/extfx_values.hpp"
+#include "content/formula_car.hpp"
 #include "content/mod_manifest.hpp"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <exception>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <system_error>
 #include <utility>
 
 namespace lcd {
@@ -24,6 +27,19 @@ Image readImage(const std::filesystem::path& file) {
         throw std::runtime_error("no such file");
     const std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     return decodeImage(std::as_bytes(std::span(bytes)));
+}
+
+std::optional<std::array<std::uint8_t, 3>> colourParts(const std::string& text) {
+    std::array<std::uint8_t, 3> out{};
+    if (text.size() != 7 || text[0] != '#')
+        return std::nullopt;
+    for (std::size_t i = 0; i < 3; i++) {
+        const char* from = text.data() + 1 + 2 * i;
+        if (const auto [end, error] = std::from_chars(from, from + 2, out[i], 16);
+            error != std::errc{} || end != from + 2)
+            return std::nullopt;
+    }
+    return out;
 }
 
 const PaintFinish kGloss{};
@@ -86,12 +102,18 @@ const ProjectedPaint* projectedPaint(const std::string& material) {
         .hoodMinY = 0.40,
         .flips = true,
     };
+    static const ProjectedPaint formula{.low = {-0.95, 0.0, -2.75},
+                                        .high = {0.95, 1.15, 2.85},
+                                        .wingRearZ = 0.0,
+                                        .wingMinY = 0.0,
+                                        .hoodStartZ = 0.0,
+                                        .hoodMinY = 0.0,
+                                        .formula = true};
     static const std::map<std::string, const ProjectedPaint*> known{
-        {"MI_Mercedes_AMG_GT3_Evo_Livery", &amg},
-        {kBmwPaint, &bmw},
-        {"paint_primary", &lmdh},
-        {"paint_accent", &lmdh},
-        {"paint_secondary", &lmdh},
+        {kPaintZones[0], &formula}, {kPaintZones[1], &formula},
+        {kPaintZones[2], &formula}, {"MI_Mercedes_AMG_GT3_Evo_Livery", &amg},
+        {kBmwPaint, &bmw},          {"paint_primary", &lmdh},
+        {"paint_accent", &lmdh},    {"paint_secondary", &lmdh},
     };
     const auto found = known.find(material);
     return found == known.end() ? nullptr : found->second;
@@ -138,6 +160,8 @@ std::optional<Livery> liveryOf(const ContentCar& car, const ManifestSkin& skin) 
         out.mapped = Livery::Mapped{car.package / *skin.picture, std::nullopt};
     if (out.mapped && skin.finishPicture)
         out.mapped->finish = car.package / *skin.finishPicture;
+    out.colours = skin.swatch;
+    out.rim = skin.rim;
     return out;
 }
 
@@ -178,6 +202,10 @@ LiverySlots liverySlotsOf(const Model& model) {
         out.projection = projection;
         out.projected.push_back(m);
     }
+    if (out.projection != nullptr && out.projection->formula)
+        for (std::size_t m = 0; m < model.materials.size(); m++)
+            if (model.materials[m].name == kRimPaint)
+                out.rims = m;
     if (const auto maps = extras.find("skinMaps"); maps != extras.end() && maps->is_object()) {
         std::vector<bool> used(model.materials.size(), false);
         for (const Node& node : model.nodes)
@@ -216,6 +244,23 @@ LiverySlots liverySlotsOf(const Model& model) {
         }
     }
     return out;
+}
+
+void dressDriver(Model& model, LiverySlots& slots) {
+    if (slots.projection == nullptr || !slots.projection->formula)
+        return;
+    if (slots.rims && !model.materials[*slots.rims].baseColorTexture)
+        paintPlain(model, *slots.rims);
+    static const std::map<std::string, std::size_t> kWears{{"HELMET_PRIMARY", 0},   {"SUIT", 0},
+                                                           {"HELMET_SECONDARY", 1}, {"SUIT_TRIM", 1},
+                                                           {"GLOVES", 2},           {"HELMET_ACCENT", 2}};
+    for (std::size_t m = 0; m < model.materials.size(); m++) {
+        const auto found = kWears.find(model.materials[m].name);
+        if (found == kWears.end() || model.materials[m].baseColorTexture)
+            continue;
+        paintPlain(model, m);
+        slots.plain.push_back({m, found->second});
+    }
 }
 
 LiveryPaint readLivery(const LiverySlots& of, const std::optional<Livery>& livery) {
@@ -283,6 +328,24 @@ LiveryPaint readLivery(const LiverySlots& of, const std::optional<Livery>& liver
                                      .finish = finish ? kPictured : plain});
         }
     }
+    const auto plain = [&](std::size_t material, const std::string& colour) {
+        const std::optional<std::array<std::uint8_t, 3>> parts = colourParts(colour);
+        if (!parts)
+            return;
+        Image one;
+        one.width = one.height = 1;
+        one.pixels = {(*parts)[0], (*parts)[1], (*parts)[2], 255};
+        out.images.push_back(std::move(one));
+        out.coats.push_back({.material = material,
+                             .image = out.images.size() - 1,
+                             .finishImage = std::nullopt,
+                             .finish = std::nullopt});
+    };
+    for (const LiverySlots::Plain& slot : of.plain)
+        if (slot.colour < livery->colours.size())
+            plain(slot.material, livery->colours[slot.colour]);
+    if (of.rims && livery->rim)
+        plain(*of.rims, *livery->rim);
     return out;
 }
 

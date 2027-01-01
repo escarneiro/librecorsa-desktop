@@ -118,7 +118,7 @@ void CarRig::placeEyes(const Model& model, const CarLook& look) {
 CarRig::CarRig(const Model& model, const BodySeat& seat, double wheelLock, double middle, const CarLook& look)
     : driver_(CarDriver::in(model)), lamps_(model, middle),
       fumes_(effectsIn(carNotes(model, threeTree(model, "")))), seat_(seat), bodyPlace_(seat.place()),
-      steeringLock_(wheelLock / 2.0 * kPerDegree) {
+      flaps_(model), arms_(model), steeringLock_(wheelLock / 2.0 * kPerDegree) {
     for (const Node& node : model.nodes) {
         skeleton_.nodes.push_back({node.name, node.local, node.parent, {}, std::nullopt, {}, false, std::nullopt});
     }
@@ -205,6 +205,7 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
     for (const CarDriver::Posed& part : driver)
         posed.nodes[part.node].local = part.local;
     const Vector3 up = rotated({0.0, 1.0, 0.0}, car.orientation);
+    std::array<SuspensionArms::Hub, kWheels> hubs;
     for (std::size_t i = 0; i < kWheels; i++) {
         const Corner& corner = corners_[i];
         const WheelPose& wheel = car.wheels[i];
@@ -212,6 +213,7 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
         const Vector3 foot{corner.centre.x, 0.0, corner.centre.z + shape.middle};
         const double ground = car.position.y + rotated(foot, car.orientation).y;
         const double height = (wheel.hubHeight - ground) / std::max(0.5, up.y);
+        hubs[i] = {{corner.centre.x, height, corner.centre.z}, wheel.steer};
         // The wheels' nodes are in the car's space: their parent has none of its own
         const Matrix turn = multiply(moved({corner.centre.x, height, corner.centre.z}),
                                      multiply(turnedY(wheel.steer), moved(corner.centre * -1.0)));
@@ -229,6 +231,11 @@ std::vector<Matrix> CarRig::pose(const CarPose& car, const CarShape& shape,
     const Matrix place = axes(car, shape);
     const Matrix bodyPlace =
         lean != nullptr ? multiply(multiply(place, *lean), bodyPlace_) : body(car, shape);
+    std::vector<CarDriver::Posed> moved;
+    flaps_.pose(car.flaps, moved);
+    arms_.pose(hubs, lean != nullptr ? inverted(multiply(*lean, bodyPlace_)) : inverted(bodyPlace_), moved);
+    for (const CarDriver::Posed& part : moved)
+        posed.nodes[part.node].local = part.local;
     std::vector<Matrix> out = posed.worldMatrices();
     for (std::size_t i = 0; i < out.size(); i++)
         out[i] = multiply(onWheel_[i] ? place : bodyPlace, out[i]);

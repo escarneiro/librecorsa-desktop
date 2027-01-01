@@ -107,6 +107,17 @@ DriveState stateOf(const DrivenCar& car) {
     out.shaftTorque = from.wheels[left].driveTorque + from.wheels[right].driveTorque;
     out.boostBar = vehicle.boostBar();
     out.pose.steering = car.steering();
+    out.dials = car.tuner();
+    if (vehicle.car().aero.flaps)
+        out.flaps = {.open = from.flaps.opening,
+                     .available = from.flaps.available,
+                     .queued = from.flaps.kept.has_value(),
+                     .onStraights = vehicle.car().aero.flaps->onStraights};
+    if (vehicle.car().hybrid && vehicle.car().hybrid->formula)
+        out.energyMode = car.energyMode();
+    if (const std::optional<FlapData>& flaps = vehicle.car().aero.flaps)
+        out.pose.flaps = {flaps->onStraights ? from.flaps.open : 0.0,
+                          flaps->onStraights && vehicle.flapRules.lowGrip ? 0.0 : from.flaps.open};
     out.steeringLock = car.vehicle().lock() * kDegrees;
     out.brakeBias = car.tuner()[static_cast<std::size_t>(TunerDial::BrakeBiasPct)].value_or(56.0);
     out.engineMap =

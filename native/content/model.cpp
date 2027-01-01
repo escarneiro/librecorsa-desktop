@@ -356,6 +356,7 @@ private:
         if (!normal)
             faceNormals(part);
         part.material = place(from, "material", model_.materials.size());
+        readOcclusion(attributes, count, part);
         return part;
     }
 
@@ -421,6 +422,20 @@ private:
         for (std::size_t i = 0; i < count; i++)
             for (std::size_t c = 0; c < 4; c++)
                 part.colours[i][c] = c < each ? storedShare(all[each * i + c]) : 65535;
+    }
+
+    /// The web's vertex-occlusion.ts. A material that one mesh has it with is drawn so on all
+    void readOcclusion(const Json& attributes, std::size_t count, MeshPart& part) {
+        const auto open = place(attributes, "_OCCLUSION", list(document(), "accessors").size());
+        if (!open || !part.material || !part.colours.empty())
+            return;
+        const std::vector<float> all = buffers_.floats(*open, 1);
+        if (all.size() != count)
+            fail("a mesh whose lists don't match");
+        part.colours.resize(count);
+        for (std::size_t i = 0; i < count; i++)
+            part.colours[i] = {65535, 65535, 65535, storedShare(all[i])};
+        model_.materials[*part.material].bakedOcclusion = true;
     }
 
     void readSkins() {

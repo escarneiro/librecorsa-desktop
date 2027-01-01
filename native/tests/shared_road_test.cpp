@@ -692,6 +692,17 @@ TEST_CASE("shared road: what is made of another player's car") {
     see();
     CHECK(seat.car->pose.wheels[0].spin == doctest::Approx(2.0 * turned));
 
+    // Fast and straight ahead its flaps are taken to be open
+    CHECK(seat.car->pose.flaps[1] == 0.0);
+    car.speedKmh = 260.0;
+    see();
+    CHECK(seat.car->pose.flaps[1] == 1.0);
+    car.steering = 0.06;
+    see();
+    CHECK(seat.car->pose.flaps[1] == 0.0);
+    car.steering = 0.0;
+    car.speedKmh = 72.0;
+
     // The car says what model it is: with its own inertia
     car.info.vehicle = "nissan-r33-jgtc";
     see();

@@ -64,6 +64,8 @@ struct ManifestSkin {
     bool wingPanel = false;
     /// How much its darkest places look like bare carbon, 0 to 1 (a painted atlas's 0.7 without)
     std::optional<double> carbon;
+    /// "#rrggbb", of a single-seater's rims
+    std::optional<std::string> rim;
     /// For a livery of one of the game's cars (the manifest's own `skins`): that car
     std::optional<std::string> car;
 };

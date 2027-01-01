@@ -356,6 +356,15 @@ DashReadings dashReadingsOf(const DriveState& car, std::optional<double> deltaS)
     out.abs = car.aids.abs;
     out.engineMap = car.engineMap;
     out.brakeBias = car.brakeBias;
+    out.dials = car.dials;
+    if (car.energyMode)
+        out.energyMode = std::string(kEnergyModeNames[static_cast<std::size_t>(*car.energyMode)]);
+    if (car.flaps)
+        out.flaps = FlapSign{.state = car.flaps->open        ? FlapSign::State::Open
+                                      : car.flaps->available ? FlapSign::State::Armed
+                                      : car.flaps->queued    ? FlapSign::State::Queued
+                                                             : FlapSign::State::Idle,
+                             .onStraights = car.flaps->onStraights};
     out.tractionWorks = car.traction < 0.98;
     out.absWorks = car.brakes < 0.98;
     if (car.race) {
@@ -369,7 +378,90 @@ DashReadings dashReadingsOf(const DriveState& car, std::optional<double> deltaS)
     return out;
 }
 
-Page wheelPage(const DashReadings& now, const std::array<double, 2>& revLights, double milliseconds) {
+const WheelNotice* WheelNotices::look(const DashReadings& now, double milliseconds) {
+    constexpr double kShown = 1400.0;
+    constexpr ScreenColour kChalk{0xF4, 0xF6, 0xF8};
+    constexpr ScreenColour kInfo{0x38, 0xA3, 0xFF};
+    constexpr ScreenColour kWarn{0xF0, 0xCC, 0x1A};
+    constexpr ScreenColour kOk{0x2E, 0xE0, 0x6B};
+    const GarageTuner& dials = now.dials;
+    const auto at = [](TunerDial dial) { return static_cast<std::size_t>(dial); };
+    // What is set as a drive begins is no change
+    if (now.lap < lap_ || (now.lap == lap_ && now.lapMs < lapMs_)) {
+        dials_.reset();
+        shown_.reset();
+    }
+    lap_ = now.lap;
+    lapMs_ = now.lapMs;
+    const auto show = [&](std::string title, std::string value, std::string detail,
+                          const ScreenColour& accent) {
+        shown_ =
+            WheelNotice{std::move(title), std::move(value), std::move(detail), accent, milliseconds + kShown};
+    };
+    if (dials_) {
+        // The first that changed, in the web's order
+        struct Row {
+            TunerDial dial;
+            const char* title;
+            const char* detail;
+            ScreenColour accent;
+            /// How its value is written
+            enum class As { Percent, Number, Level, Power } as;
+        };
+        static constexpr std::array kBefore{
+            Row{TunerDial::BrakeBiasPct, "BRAKE BIAS", "FRONT", kWarn, Row::As::Percent},
+            Row{TunerDial::BrakeMigrationPct, "BMIG", "MIGRATION", kWarn, Row::As::Percent},
+            Row{TunerDial::DiffEntry, "DIFF ENTRY", "COAST LOCK", kChalk, Row::As::Number},
+            Row{TunerDial::DiffMid, "DIFF MID", "APEX LOCK", kChalk, Row::As::Number},
+            Row{TunerDial::DiffExit, "DIFF EXIT", "POWER / HISPD", kChalk, Row::As::Number}};
+        static constexpr std::array kAfter{
+            Row{TunerDial::EngineMap, "ENGINE MAP", "", kOk, Row::As::Number},
+            Row{TunerDial::TractionLevel, "TC1", "SLIP", kChalk, Row::As::Level},
+            Row{TunerDial::TractionCutLevel, "TC2", "CUT", kChalk, Row::As::Number},
+            Row{TunerDial::TractionSlipAngleLevel, "TC SLIP", "", kChalk, Row::As::Level},
+            Row{TunerDial::AbsLevel, "ABS", "", kChalk, Row::As::Level},
+            Row{TunerDial::MotorDeployKw, "DEPLOY", "", kInfo, Row::As::Power},
+            Row{TunerDial::RegenKw, "REGEN", "", kOk, Row::As::Power}};
+        const auto changed = [&](const Row& row) {
+            const std::optional<double>& was = (*dials_)[at(row.dial)];
+            const std::optional<double>& is = dials[at(row.dial)];
+            if (!was || !is || (row.as == Row::As::Percent ? std::abs(*is - *was) < 0.05 : *is == *was))
+                return false;
+            std::string value = row.as == Row::As::Percent               ? js::toFixed(*is, 1) + "%"
+                                : row.as == Row::As::Power               ? whole(*is) + " kW"
+                                : row.as == Row::As::Level && *is == 0.0 ? std::string("OFF")
+                                                                         : js::text(*is);
+            std::string detail = row.detail;
+            constexpr std::array kMaps{"QUALI", "RACE", "SMOOTH", "LEAN", "WET"};
+            if (row.dial == TunerDial::EngineMap && *is >= 1.0 && *is <= 5.0)
+                detail = kMaps[static_cast<std::size_t>(*is) - 1];
+            show(row.title, std::move(value), std::move(detail), row.accent);
+            return true;
+        };
+        if (!std::ranges::any_of(kBefore, changed)) {
+            if (now.energyMode && mode_ && *now.energyMode != *mode_) {
+                static const std::map<std::string, std::string> kModes{{"PSH", "ATTACK"},
+                                                                       {"RAC", "RACE"},
+                                                                       {"BAL", "BALANCED"},
+                                                                       {"LIC", "LOW"},
+                                                                       {"CHR", "CHARGE"}};
+                const auto found = kModes.find(*now.energyMode);
+                show("ERS MODE", *now.energyMode, found == kModes.end() ? std::string() : found->second,
+                     kInfo);
+            } else {
+                static_cast<void>(std::ranges::any_of(kAfter, changed));
+            }
+        }
+    }
+    dials_ = dials;
+    mode_ = now.energyMode;
+    if (shown_ && milliseconds >= shown_->until)
+        shown_.reset();
+    return shown_ ? &*shown_ : nullptr;
+}
+
+Page wheelPage(const DashReadings& now, const std::array<double, 2>& revLights, double milliseconds,
+               const WheelNotice* notice) {
     constexpr ScreenColour kText{0xF4, 0xF6, 0xF8};
     constexpr ScreenColour kDim{0x7D, 0x87, 0x94};
     constexpr ScreenColour kLabel{0x0B, 0x0D, 0x10};
@@ -407,6 +499,28 @@ Page wheelPage(const DashReadings& now, const std::array<double, 2>& revLights, 
         out.push_back(box(kWheelPageLeft + i * (each + kGap), 6.0, each, 24.0, colour));
     }
 
+    constexpr ScreenColour kOnColour{0x09, 0x0C, 0x10};
+    constexpr double kMiddle = kWheelPageLeft + kWheelPageWidth / 2.0;
+    const auto centred = [](const std::string& said, double x, double y, int size,
+                            const ScreenColour& colour) {
+        Stroke line = words(said, x, y, size, Align::Centre, colour);
+        line.byMiddle = true;
+        return line;
+    };
+    // Over everything but the lights
+    if (notice != nullptr) {
+        constexpr double kTop = 42.0;
+        out.push_back(
+            box(kWheelPageLeft, kTop, kWheelPageWidth, kWheelScreen[1] - kTop - 8.0, {0x10, 0x14, 0x1B}));
+        out.push_back(box(kWheelPageLeft, kTop, kWheelPageWidth, 44.0, notice->accent));
+        out.push_back(centred(notice->title, kMiddle, kTop + 23.0, 28, kOnColour));
+        out.push_back(centred(notice->value, kMiddle, kTop + (notice->detail.empty() ? 132.0 : 116.0),
+                              notice->value.size() > 6 ? 62 : 92, kText));
+        if (!notice->detail.empty())
+            out.push_back(centred(notice->detail, kMiddle, kTop + 178.0, 22, notice->accent));
+        return out;
+    }
+
     constexpr std::array<const char*, 4> kNames{"FL", "FR", "RL", "RR"};
     for (std::size_t i = 0; i < 4; i++) {
         const double x = kWheelPageLeft + static_cast<double>(i % 2) * 74.0;
@@ -416,7 +530,21 @@ Page wheelPage(const DashReadings& now, const std::array<double, 2>& revLights, 
         out.push_back(words(kNames[i], x + 5.0, y + 16.0, 13, Align::Left, kLabel));
         out.push_back(words(whole(temp), x + 34.0, y + 66.0, 30, Align::Centre, kLabel));
     }
-    out.push_back(words(gearOf(now.car.gear), 256.0, 196.0, 190, Align::Centre, kText));
+    out.push_back(words(gearOf(now.car.gear), 256.0, now.flaps ? 176.0 : 196.0, now.flaps ? 164 : 190,
+                        Align::Centre, kText));
+    if (now.flaps) {
+        const FlapSign::State state = now.flaps->state;
+        const ScreenColour behind = state == FlapSign::State::Open     ? ScreenColour{0x24, 0xE0, 0x5A}
+                                    : state == FlapSign::State::Armed  ? ScreenColour{0xF0, 0xCC, 0x1A}
+                                    : state == FlapSign::State::Queued ? ScreenColour{0x28, 0x92, 0xFF}
+                                                                       : kOff;
+        out.push_back(box(195.0, 204.0, 122.0, 38.0, behind));
+        out.push_back(centred(!now.flaps->onStraights          ? "DRS"
+                              : state == FlapSign::State::Open ? "X-MODE"
+                                                               : "S-MODE",
+                              256.0, 224.0, 24,
+                              state == FlapSign::State::Idle ? ScreenColour{0x6C, 0x76, 0x84} : kOnColour));
+    }
     out.push_back(words(whole(std::isfinite(now.car.speedKmh) ? now.car.speedKmh : 0.0), 406.0, 104.0, 78, Align::Centre, kText));
     Stroke unit = words("km/h", 406.0, 128.0, 18, Align::Centre, kDim);
     unit.light = true;

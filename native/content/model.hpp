@@ -95,6 +95,10 @@ struct CarFinish {
     std::optional<std::array<double, 3>> nap;
     /// Metal brushed one way, which draws its highlights out
     bool brushed = false;
+    /// Bare carbon: its weave is drawn on it, wherever it has no picture
+    bool woven = false;
+    /// A door mirror's glass, which shows the horizon behind the car even from above
+    bool liftedMirror = false;
     /// How much more of what is around it shows in it
     double reflection = 1.0;
 };
@@ -212,6 +216,9 @@ struct Material {
     /// a filler
     bool metalnessFromTexture = true;
     bool roughnessFromTexture = true;
+    /// Each vertex says how much of the sky it sees past the rest of the car (`_OCCLUSION`, in the last of
+    /// its VertexColour)
+    bool bakedOcclusion = false;
     /// Drawn after those of a lower order (Three.js's renderOrder), the solid ones and the see-through ones apart
     int drawOrder = 0;
 

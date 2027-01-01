@@ -605,6 +605,13 @@ CarDash::CarDash(Model& model, const std::array<double, 2>& revLights, const Car
         }
     }
 
+    // LED_RPM_0's two meshes
+    for (const std::size_t o : onWheel)
+        if (materialNamed(o, "vehicle_revs_type1") || materialNamed(o, "indicator_lights")) {
+            const Place place = *partOf(o);
+            revGlows_.push_back({place, model.materials[*pieceOf(place).material].emissive});
+        }
+
     // Before any text is added
     const WheelSurfaces surfaces(model, tree, onWheel, tree.objects[*wheel].world);
     std::vector<DashText> texts;
@@ -773,7 +780,7 @@ CarDash::Frame CarDash::update(Memory& memory, const DashReadings& now, const Ca
             PartGlow::Through::Emissive);
         if (!memory.wheelAt || ms - *memory.wheelAt >= kWheelEvery) {
             memory.wheelAt = ms;
-            Page page = wheelPage(now, revLights_, ms);
+            Page page = wheelPage(now, revLights_, ms, memory.notices.look(now, ms));
             if (memory.wheel != page) {
                 memory.wheel = page;
                 out.screens.push_back({wheel_->texture, kWheelScreen[0], kWheelScreen[1], kWheelScreen,
@@ -824,6 +831,10 @@ CarDash::Frame CarDash::update(Memory& memory, const DashReadings& now, const Ca
                                                                    : times({1.0, 0.08, 0.06}, kLens);
         put(lenses_[static_cast<std::size_t>(i)], times(light, backlight), PartGlow::Through::Nothing);
     }
+    for (const RevGlow& lamp : revGlows_)
+        put(lamp.place,
+            times(lamp.light, 0.15 + 3.0 * std::clamp((rpm - 8800.0) / (12850.0 - 8800.0), 0.0, 1.0)),
+            PartGlow::Through::Nothing);
     for (const ShiftLight& light : shiftLights_)
         for (const Place& place : light.places)
             put(place, rpm >= light.rpm && !off ? times(light.colour, kShiftLight * backlight) : Three{}, PartGlow::Through::Nothing);

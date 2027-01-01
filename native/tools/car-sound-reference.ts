@@ -1079,9 +1079,10 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
     if (d.car === "madeup" || d.car === "local") {
       const wanted = d.bank!.files.filter((f) => f.present).length;
       if (d.car === "madeup") return engine.engineVoice === "bank" && engine.lc26 && decodes === wanted;
-      // (One of one's own may use a file twice: until no more come)
+      // (One of one's own may use a file twice: until no more come. With recorded sweeps its loops are never fetched)
+      const swept = d.bank!.files.some((f) => f.present && f.name.startsWith("sweep_"));
       if (decodes !== seen) [seen, since] = [decodes, performance.now()];
-      return engine.engineVoice === "bank" && engine.lc26 && decodes >= wanted && performance.now() - since > 1000;
+      return engine.engineVoice === "bank" && engine.lc26 && (decodes >= wanted || (swept && decodes > 0)) && performance.now() - since > 1000;
     }
     if (d.car === "synth") return engine.engineVoice === "synth" && !engine.isLoadingSamples;
     return engine.engineVoice === "samples";

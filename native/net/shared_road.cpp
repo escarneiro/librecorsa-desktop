@@ -284,6 +284,10 @@ void SharedRoad::see(const std::vector<const RemoteCar*>& cars, const Own& own, 
         for (std::size_t w = 0; w < kWheels; w++)
             state.wheelSpeeds[w] = state.pose.wheels[w].stand->spinSpeed =
                 car->wheelSpeeds[kToldAs[w]] * kPerRpm;
+        // Nobody says that their flaps are open: fast and straight ahead they are taken to be (visual-fx.ts)
+        const bool straight = car->speedKmh > 250.0 && std::abs(car->steering) < 0.05;
+        seat.flaps += ((straight ? 1.0 : 0.0) - seat.flaps) * js::min(1.0, own.seconds * 6.0);
+        state.pose.flaps = {seat.flaps, seat.flaps};
         state.place.lateral = place.lateral;
         state.place.turning = car->yawRate;
         state.touches = seat.touches;

@@ -64,6 +64,9 @@ const float PLAIN_REFLECTION = 0.04;
 const float LEAF_REFLECTION = 0.2;
 const float LEAF_ALPHA = 0.6;
 
+/// How much of a body's baked shading the sun's light takes: its shadows are too coarse for the gaps in a wing
+const float BAKED_DIRECT = 0.35;
+
 /// Where each pixel has one sample, a fence whose texture is this many halvings away turns from strands into a veil, and
 /// the veil's least alpha (alpha-coverage.ts): strands thinner than a pixel would break into crawling dots
 const float VEIL_BEGINS = 0.75;
@@ -124,19 +127,24 @@ float smoothed(float roughness, float turn, vec3 bumpsX, vec3 bumpsY) {
 void main() {
     Material m = materials[material];
     vec4 colour = texture(baseColour, uv);
+    // How much of the sky a car's own body leaves here (vertex-occlusion.ts), and what the sun loses by it
+    float baked = 1.0;
     float painted = colour.a;
     colour *= m.baseColour;
 #ifdef COLOURS
-    colour *= tint;
+    if (m.occlusionStrength < 0.0)
+        baked = clamp(tint.a, 0.0, 1.0);
+    else
+        colour *= tint;
 #endif
     colour.a *= there;
-    bool projected = FINISHES && coat.kind.x == 1.0;
+    bool projected = FINISHES && (coat.kind.x == 1.0 || coat.kind.x == 3.0);
     bool mapped = FINISHES && coat.kind.x == 2.0;
     vec3 inCar = vec3(0.0);
     float carbon = 0.0;
     if (projected) {
         inCar = normalize(transpose(mat3(placeOfPart())) * normal);
-        vec4 paint = laidOn(baseColour, atPart, inCar);
+        vec4 paint = coat.kind.x == 3.0 ? laidOnFormula(baseColour, atPart, inCar) : laidOn(baseColour, atPart, inCar);
         colour.rgb = paint.rgb;
         carbon = paint.a;
     }
@@ -144,7 +152,7 @@ void main() {
     if (FINISHES && !mapped)
         metalRough.gb = mix(vec2(1.0), metalRough.gb, m.shows.yz);
     vec3 bump = texture(normalMap, FINISHES ? laid(m.bumpAt, m.coatPlus.zw) : uv).xyz * 2.0 - 1.0;
-    float occlusion = 1.0 + m.occlusionStrength * (texture(occlusionMap, uv).r - 1.0);
+    float occlusion = baked * (1.0 + max(m.occlusionStrength, 0.0) * (texture(occlusionMap, uv).r - 1.0));
     uint glows = glowsOfPart();
     vec3 glowing = glows == 0 ? m.emissive.rgb : glowOfPart();
     if (glows < 3 && m.closer.w == 0.0)
@@ -178,6 +186,12 @@ void main() {
         float twill = weave(atPart, inCar, distant) * carbon;
         roughness = mix(roughness, 0.36, carbon * 0.72) + 0.055 * twill;
         colour.rgb *= 1.0 + 0.14 * twill;
+    }
+    if (FINISHES && m.finish.x == 2.0) {
+        vec3 tows = carbonTows(atPart, normalize(transpose(mat3(placeOfPart())) * normal), distant);
+        roughness = 0.32 + 0.06 * tows.y;
+        colour.rgb *= 1.0 + 0.2 * tows.y;
+        n = withHeight(n, placeX, placeY, vec2(dFdx(tows.x), -dFdy(tows.x)), face);
     }
     vec2 blur = several.zw;
     bool detailed = several.y > 0.0;
@@ -437,11 +451,12 @@ void main() {
 #endif
     vec3 diffuse = matt * notReflected * (fill + around * PI);
     vec3 mirroring = n;
+    bool lifted = FINISHES && m.finish.x == 3.0;
     if (brushed) {
         vec3 bent = normalize(cross(cross(beside, toEye), beside));
         mirroring = normalize(mix(bent, n, square(square(1.0 - BRUSHED * (1.0 - roughness)))));
     }
-    vec3 before = reflected(mirroring, toEye, roughness);
+    vec3 before = lifted ? liftedReflection(mirroring, toEye, roughness) : reflected(mirroring, toEye, roughness);
     if (WET && water.mirrors > 0.0 && roadAround.w > 0.0) {
         // What is around the car, not the sky alone
         float last = float(textureQueryLevels(carSurroundings) - 1);
@@ -459,6 +474,9 @@ void main() {
     mirrored *= mix(1.0, MARK_REFLECTION, road.marks);
     float mirrorOcclusion =
         clamp(pow(nv + occlusion, exp2(-16.0 * roughness - 1.0)) - 1.0 + occlusion, 0.0, 1.0);
+    float bakedDirect = mix(1.0, baked, BAKED_DIRECT);
+    direct *= bakedDirect;
+    onCoat *= bakedDirect;
     vec3 light = direct + diffuse * occlusion + mirrored * mirrorOcclusion + glowing + overNap;
 
     // A layer of clear lacquer on top

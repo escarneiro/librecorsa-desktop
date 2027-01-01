@@ -117,7 +117,10 @@ CoatConstants coatOf(const LiveryPaint::Coat& coat) {
     }
     const PaintFinish& f = *coat.finish;
     out.finish = all(f.roughness, f.metallic, f.clearcoat, f.clearcoatRoughness);
-    out.kind = all(coat.projection != nullptr ? 1.0 : 2.0, f.specular, f.bumps, 0.0);
+    out.kind = all(coat.projection == nullptr ? 2.0
+                   : coat.projection->formula ? 3.0
+                                              : 1.0,
+                   f.specular, f.bumps, 0.0);
     return out;
 }
 
@@ -181,7 +184,7 @@ MaterialConstants constantsOf(const Material& m) {
     out.clearcoat = static_cast<float>(std::clamp(m.clearcoat, 0.0, 1.0));
     out.clearcoatRoughness = static_cast<float>(m.clearcoatRoughness);
     out.normalScale = m.normalTexture ? static_cast<float>(m.normalScale) : 0.0F;
-    out.occlusionStrength = static_cast<float>(m.occlusionStrength);
+    out.occlusionStrength = m.bakedOcclusion ? -1.0F : static_cast<float>(m.occlusionStrength);
     out.alphaCutoff = m.alphaMode == AlphaMode::Mask ? static_cast<float>(m.alphaCutoff) : -1.0F;
     out.blend = m.alphaMode == AlphaMode::Blend ? 1.0F : 0.0F;
     out.leaf = m.leaf ? 1.0F : 0.0F;
@@ -205,6 +208,10 @@ MaterialConstants constantsOf(const Material& m) {
         out.finish = {0.0F, 0.0F, 0.0F, 3.0F};
     if (m.leafEdges)
         out.finish[0] = 1.0F;
+    if (car.woven)
+        out.finish[0] = 2.0F;
+    if (car.liftedMirror)
+        out.finish[0] = 3.0F;
     out.finish[2] = car.brushed ? 1.0F : 0.0F;
     if (car.nap)
         out.nap = four(*car.nap, 1.0);
@@ -235,9 +242,9 @@ MaterialConstants constantsOf(const Material& m) {
 bool hasFinishes(const Material& m) {
     const PicturePlace& place = m.metallicRoughnessPlace;
     return m.finish.surface != CarSurface::None || m.finish.nap || m.finish.brushed ||
-           m.finish.reflection != 1.0 || !m.metalnessFromTexture || !m.roughnessFromTexture ||
-           m.specularTexture || m.clearcoatTexture || place.rows() != PicturePlace{}.rows() ||
-           m.normalPlace.rows() != PicturePlace{}.rows();
+           m.finish.reflection != 1.0 || m.finish.woven || m.finish.liftedMirror || !m.metalnessFromTexture ||
+           !m.roughnessFromTexture || m.specularTexture || m.clearcoatTexture ||
+           place.rows() != PicturePlace{}.rows() || m.normalPlace.rows() != PicturePlace{}.rows();
 }
 
 struct Ball {

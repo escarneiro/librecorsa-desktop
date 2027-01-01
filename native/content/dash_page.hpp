@@ -2,6 +2,7 @@
 
 #include "content/car_signals.hpp"
 #include "sim/car_damage.hpp"
+#include "sim/setup_data.hpp"
 #include "sim/track_limits.hpp"
 
 #include <nlohmann/json_fwd.hpp>
@@ -48,6 +49,16 @@ struct Stroke {
 };
 using Page = std::vector<Stroke>;
 
+/// A single-seater's flaps, as its wheel shows them
+struct FlapSign {
+    enum class State { Idle, Queued, Armed, Open };
+    State state = State::Idle;
+    /// Those of 2026, which open on every straight
+    bool onStraights = false;
+
+    bool operator==(const FlapSign&) const = default;
+};
+
 /// What the screens show of the drive
 struct DashReadings {
     CarReadings car;
@@ -71,6 +82,11 @@ struct DashReadings {
     // They are cutting in
     bool tractionWorks = false;
     bool absWorks = false;
+    std::optional<FlapSign> flaps;
+    /// What the player has set of the car
+    GarageTuner dials{};
+    /// "PSH" and so on, of a single-seater's battery
+    std::optional<std::string> energyMode;
     /// How much is gone (percent), as the temperatures
     std::array<double, 4> tyreWear{};
     /// A hybrid's: the battery's charge (percent) and the electric motor's power (kW, below 0 when it
@@ -149,11 +165,36 @@ constexpr std::array<int, 2> kWheelScreen{512, 256};
 constexpr double kWheelPageLeft = 36.0;
 constexpr double kWheelPageWidth = 440.0;
 
+struct WheelNotice;
 /// The steering wheel's screen: rev lights, tyres, gear, speed and lap
 /// @param revLights the first light and all lit
 /// @param milliseconds for the lights' flashing at the shift point
-/// Not ported: a change of the car's settings shown over it, and the DRS sign, which no car here has
-Page wheelPage(const DashReadings& now, const std::array<double, 2>& revLights, double milliseconds);
+/// @param notice a setting just changed, shown in the page's place
+Page wheelPage(const DashReadings& now, const std::array<double, 2>& revLights, double milliseconds,
+               const WheelNotice* notice = nullptr);
+
+/// A change of the car's settings, which the wheel shows for a moment (the web's `WheelPopupTracker`)
+struct WheelNotice {
+    std::string title;
+    std::string value;
+    std::string detail;
+    ScreenColour accent{};
+    double until = 0.0;
+};
+class WheelNotices {
+public:
+    /// @param milliseconds rising from call to call
+    /// @returns what to show now, or null
+    const WheelNotice* look(const DashReadings& now, double milliseconds);
+
+private:
+    std::optional<GarageTuner> dials_;
+    std::optional<std::string> mode_;
+    /// Of the lap, by which a drive begun anew is known
+    double lapMs_ = 0.0;
+    int lap_ = 0;
+    std::optional<WheelNotice> shown_;
+};
 
 /// The figures in an odometer's window on a dial (`extFx.odometers`)
 struct Odometer {

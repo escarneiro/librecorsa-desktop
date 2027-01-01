@@ -59,6 +59,8 @@ struct CarPose {
     double lateralG = 0.0;
     /// 1 at rest on flat ground
     double verticalG = 1.0;
+    /// How far the flaps of its front wing and of its rear one are open, from 0 to 1
+    std::array<double, 2> flaps{};
 };
 
 /// What stays the same of a car

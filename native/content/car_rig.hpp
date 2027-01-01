@@ -5,6 +5,7 @@
 #include "content/car_fumes.hpp"
 #include "content/car_lamps.hpp"
 #include "content/car_look.hpp"
+#include "content/formula_car.hpp"
 #include "content/model.hpp"
 #include "content/tyre_seating.hpp"
 #include "sim/car_pose.hpp"
@@ -90,6 +91,8 @@ private:
     BodySeat seat_;
     /// seat_'s
     Matrix bodyPlace_;
+    WingFlaps flaps_;
+    SuspensionArms arms_;
     double axlesAhead_ = 0.0;
     /// Each way
     double steeringLock_ = 0.0;

@@ -63,6 +63,9 @@ struct ProjectedPaint {
     double splitterMinZ = 99.0;
     /// Faces seen from behind are painted as if they looked the other way
     bool flips = false;
+    /// Painted by the single-seaters' own rules (F1_PROJECTION in the web), which livery.glsl has: nothing
+    /// above is used then
+    bool formula = false;
     /// Where an atlas may have the rear wing's top: x, y, width and height in shares of the picture
     std::optional<std::array<double, 4>> wingPanel{};
 };
@@ -91,6 +94,9 @@ struct Livery {
         std::optional<std::filesystem::path> finish;
     };
     std::optional<Mapped> mapped{};
+    /// "#rrggbb": its first three, which a single-seater's driver wears, and its rims'
+    std::vector<std::string> colours{};
+    std::optional<std::string> rim{};
 };
 
 /// None for the first, which is the model's own paint (the web's `portedSkinFor`), unless it has pictures of
@@ -119,10 +125,20 @@ struct LiverySlots {
     std::vector<std::size_t> projected{};
     const ProjectedPaint* projection = nullptr;
     std::vector<std::size_t> mapped{};
+    /// Painted in one of `Livery::colours`: its place there
+    struct Plain {
+        std::size_t material;
+        std::size_t colour;
+    };
+    std::vector<Plain> plain{};
+    std::optional<std::size_t> rims{};
     std::vector<Part> parts;
 };
 
 LiverySlots liverySlotsOf(const Model& model);
+/// A single-seater's driver, who wears the livery's colours, and its rims: once both are in the model as
+/// they stay
+void dressDriver(Model& model, LiverySlots& slots);
 /// Gives the cabin of a car whose body shares its paint (the M4 GT3) a material of its own, which no livery
 /// paints: before `liverySlotsOf`
 void keepCabinPaint(Model& model);
