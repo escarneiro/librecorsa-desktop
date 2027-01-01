@@ -33,6 +33,20 @@ QString text(std::string_view of) {
     return QString::fromUtf8(of.data(), static_cast<qsizetype>(of.size()));
 }
 
+constexpr const char* kEntries = "entries.json";
+
+void write(const std::filesystem::path& file, const std::string& what) {
+    const std::filesystem::path next = std::filesystem::path(file) += ".new";
+    std::ofstream out(next, std::ios::binary | std::ios::trunc);
+    out << what;
+    out.close();
+    std::error_code error;
+    if (out)
+        std::filesystem::rename(next, file, error);
+    if (!out || error)
+        std::fprintf(stderr, "The room's settings couldn't be kept in %s\n", file.string().c_str());
+}
+
 /// @returns whether it changed
 template <class T> bool renew(T& shown, T next) {
     if (shown == next)
@@ -50,6 +64,8 @@ RoomModel::RoomModel(Hooks hooks, QObject* parent) : QObject(parent), hooks_(std
 void RoomModel::useFile(std::filesystem::path file) {
     std::ifstream in(file, std::ios::binary);
     kept_ = std::string(std::istreambuf_iterator<char>(in), {});
+    std::ifstream entries(file.parent_path() / kEntries, std::ios::binary);
+    entries_ = EntryList::read(std::string(std::istreambuf_iterator<char>(entries), {}));
     file_ = std::move(file);
 }
 
@@ -60,15 +76,104 @@ void RoomModel::keep(const net::Room& room) {
     if (now == kept_)
         return;
     kept_ = std::move(now);
-    const std::filesystem::path next = std::filesystem::path(*file_) += ".new";
-    std::ofstream out(next, std::ios::binary | std::ios::trunc);
-    out << kept_;
-    out.close();
-    std::error_code error;
-    if (out)
-        std::filesystem::rename(next, *file_, error);
-    if (!out || error)
-        std::fprintf(stderr, "The room's settings couldn't be kept in %s\n", file_->string().c_str());
+    write(*file_, kept_);
+}
+
+// ---- Race control ----
+
+QString RoomModel::setEntry(const QString& peer, const QString& number, const QString& team) {
+    OnlineSession* const session = hooks_.session();
+    if (session == nullptr || !session->room().isHost() || !session->room().lobby())
+        return QStringLiteral("The room is gone");
+    const net::Room& room = session->room();
+    const std::vector<net::RoomPlayer>& players = room.lobby()->players;
+    const auto driver = std::ranges::find(players, peer.toStdString(), &net::RoomPlayer::peer);
+    if (driver == players.end())
+        return QStringLiteral("They have left the room");
+    EntryList::Entry entry{.number = net::carNumber(number.toStdString()), .team = team.toStdString()};
+    if (!entry.number && !number.trimmed().isEmpty())
+        return QStringLiteral("A car number is 1 to 3 digits");
+    if (entry.number)
+        if (const std::optional<std::string> holder = room.numberHolder(driver->peer, *entry.number))
+            return QStringLiteral("%1 already has number %2").arg(text(*holder), text(*entry.number));
+    entries_.set(driver->name, entry);
+    if (file_)
+        write(file_->parent_path() / kEntries, entries_.write());
+    session->room().setEntries(entriesOf());
+    show(session, Clock::now());
+    return {};
+}
+
+std::function<net::Room::Entry(const std::string&)> RoomModel::entriesOf() const {
+    return [this](const std::string& name) {
+        EntryList::Entry entry = entries_.of(name);
+        return net::Room::Entry{.number = std::move(entry.number), .team = std::move(entry.team)};
+    };
+}
+
+void RoomModel::setDirector(const QString& peer, bool on) {
+    OnlineSession* const session = hooks_.session();
+    if (session != nullptr && session->room().setDirector(peer.toStdString(), on))
+        show(session, Clock::now());
+}
+
+bool RoomModel::direct(const QString& peer, const QString& kind, int number, const QString& words) {
+    constexpr std::array<std::pair<std::string_view, net::CallKind>, 8> kKinds{
+        {{"time", net::CallKind::TimePenalty},
+         {"drive_through", net::CallKind::DriveThrough},
+         {"stop_go", net::CallKind::StopGo},
+         {"warning", net::CallKind::Warning},
+         {"pits", net::CallKind::ToPits},
+         {"dq", net::CallKind::Disqualified},
+         {"message", net::CallKind::Message},
+         {"clear", net::CallKind::Cleared}}};
+    OnlineSession* const session = hooks_.session();
+    const auto found =
+        std::ranges::find(kKinds, kind.toStdString(), &std::pair<std::string_view, net::CallKind>::first);
+    if (session == nullptr || found == kKinds.end())
+        return false;
+    net::DirectorOrder order{
+        .kind = found->second, .seconds = number, .number = {}, .text = {}, .toAll = false};
+    if (order.kind == net::CallKind::Cleared && number > 0)
+        order.number = number;
+    if (order.kind == net::CallKind::Message)
+        order.text = net::directorWords(words.toStdString());
+    const bool done = session->desk().direct(peer.toStdString(), order);
+    show(session, Clock::now());
+    return done;
+}
+
+bool RoomModel::tellAll(const QString& words) {
+    OnlineSession* const session = hooks_.session();
+    return session != nullptr &&
+           session->desk().direct(session->room().peer(), {.kind = net::CallKind::Message,
+                                                           .seconds = 0,
+                                                           .number = {},
+                                                           .text = net::directorWords(words.toStdString()),
+                                                           .toAll = true});
+}
+
+bool RoomModel::wave(const QString& kind, int limit) {
+    using Flag = net::RaceFlagKind;
+    constexpr std::array<std::pair<std::string_view, Flag>, 5> kKinds{{{"green", Flag::Green},
+                                                                       {"fcy", Flag::FullCourseYellow},
+                                                                       {"vsc", Flag::VirtualSafetyCar},
+                                                                       {"red", Flag::Red},
+                                                                       {"chequered", Flag::Chequered}}};
+    OnlineSession* const session = hooks_.session();
+    const auto found =
+        std::ranges::find(kKinds, kind.toStdString(), &std::pair<std::string_view, Flag>::first);
+    if (session == nullptr || found == kKinds.end())
+        return false;
+    const bool done = session->desk().wave({.kind = found->second, .limitKmh = limit});
+    show(session, Clock::now());
+    return done;
+}
+
+void RoomModel::startAgain(bool inOrder) {
+    if (OnlineSession* session = hooks_.session(); session != nullptr && session->desk().race())
+        session->room().restart(inOrder ? std::optional(session->desk().race()->runningOrder())
+                                        : std::nullopt);
 }
 
 // ---- In and out ----
@@ -343,6 +448,7 @@ void RoomModel::follow(Clock::time_point now) {
 
 void RoomModel::ended() {
     over_ = false;
+    hosted_ = nullptr;
     show(nullptr, Clock::now());
 }
 
@@ -358,13 +464,20 @@ void RoomModel::show(OnlineSession* session, Clock::time_point now) {
     if (session == nullptr || !session->room().lobby()) {
         if (renew(players_, QVariantList()))
             emit playersChanged();
+        if (renew(control_, QVariantMap()))
+            emit controlChanged();
         if (renew(warnings_, QVariantMap{{"circuit", ""}, {"canSwitch", false}, {"car", ""}}))
             emit warningsChanged();
         return;
     }
+    if (hosted_ != session) {
+        hosted_ = session;
+        session->room().setEntries(entriesOf());
+    }
     const net::Room& room = session->room();
     quality_ = room.quality();
-    showPlayers(room);
+    showControl(*session);
+    showPlayers(*session);
     showChoices(room);
     showWarnings(room);
 }
@@ -439,7 +552,69 @@ QVariantMap RoomModel::statusOf(const OnlineSession* session, Clock::time_point 
             {"missing", missing}};
 }
 
-void RoomModel::showPlayers(const net::Room& room) {
+void RoomModel::showControl(const OnlineSession& session) {
+    const net::Room& room = session.room();
+    const net::RoomRace* const race = session.desk().race();
+    QVariantMap next;
+    if (race && room.isDirector() && room.race()) {
+        const auto listOf = [](const auto& numbers) {
+            QVariantList out;
+            for (const int number : numbers)
+                out.append(number);
+            return out;
+        };
+        const net::FlagNow now = net::flagNow(race->flag(), race->clock().now);
+        const net::FlagWords words = net::wordsOfFlag(now, race->flag());
+        next = {{"can", true},
+                {"hosts", room.isHost()},
+                {"kind", text(words.kind)},
+                {"drawn", text(words.drawn)},
+                {"words", text(words.words)},
+                {"neutral", now.isNeutral()},
+                {"ending", now.greenIn.has_value()},
+                {"limits", listOf(net::kYellowLimits)},
+                {"stopGos", listOf(net::kStopGoSeconds)}};
+    }
+    if (renew(control_, std::move(next)))
+        emit controlChanged();
+}
+
+void RoomModel::addCalls(QVariantMap& row, const std::string& peer, const net::RoomRace& race) const {
+    if (std::ranges::find(race.start().grid, peer) == race.start().grid.end())
+        return;
+    const std::vector<net::Call> open = race.calls().open(peer);
+    double penalty = 0.0;
+    for (const net::Call& call : open)
+        if (call.kind == net::CallKind::TimePenalty)
+            penalty += call.seconds.value_or(0.0);
+    QVariantList calls;
+    for (const net::Call& call : race.calls().all())
+        if (call.peer == peer && !call.toAll)
+            calls.append(QVariantMap{
+                {"number", call.number},
+                {"at", text(hud::formatLapTime(std::round(std::max(0.0, call.at) * 1000.0)))},
+                {"text", text(net::wordsOfCall(call))},
+                {"open", std::ranges::find(open, call.number, &net::Call::number) != open.end()}});
+    QStringList owes;
+    for (const net::RoomRace::Owes& it : race.toServe()) {
+        if (it.call.peer != peer)
+            continue;
+        const QString laps = it.laps ? QString::number(*it.laps) : QStringLiteral("?");
+        owes.append((it.call.kind == net::CallKind::DriveThrough
+                         ? QStringLiteral("Drive-through")
+                         : QStringLiteral("%1 s stop-go").arg(it.call.seconds.value_or(0.0))) +
+                    QStringLiteral(" to serve · %1 %2 left").arg(laps, it.laps == 1 ? "lap" : "laps"));
+    }
+    row["inRace"] = true;
+    row["calls"] = calls;
+    row["owes"] = owes.join(QStringLiteral(" · "));
+    row["penalty"] = penalty;
+    row["disqualified"] = race.calls().isDisqualified(peer);
+}
+
+void RoomModel::showPlayers(const OnlineSession& session) {
+    const net::Room& room = session.room();
+    const net::RoomRace* const directed = control_.isEmpty() ? nullptr : session.desk().race();
     const net::RoomSettings& settings = room.lobbySettings();
     const net::CarRule rule{.carClass = settings.carClass, .vehicle = settings.vehicle};
     std::map<std::string, std::optional<double>, std::less<>> laps;
@@ -469,6 +644,9 @@ void RoomModel::showPlayers(const net::Room& room) {
                                                  : QStringLiteral("No car yet")},
                         {"ready", player.ready},
                         {"watches", player.spectator},
+                        {"director", player.director},
+                        {"number", text(player.number.value_or(""))},
+                        {"team", text(player.team.value_or(""))},
                         {"wrongCar", !rule.allows(player.vehicle, true)},
                         {"lap", qualifies ? laps[player.peer] ? text(hud::formatLapTime(laps[player.peer]))
                                                               : QStringLiteral("No time")
@@ -490,6 +668,8 @@ void RoomModel::showPlayers(const net::Room& room) {
             row["trip"] = static_cast<int>(std::lround(*trip));
             row["loss"] = -1;
         }
+        if (directed != nullptr)
+            addCalls(row, player.peer, *directed);
         next.append(row);
     }
     // Run on the host's computer: they are always ready, and nobody sends them away
@@ -502,9 +682,8 @@ void RoomModel::showPlayers(const net::Room& room) {
                     return text(car.title);
         return driver.vehicle ? text(net::titleOfVehicle(*driver.vehicle)) : QStringLiteral("No car yet");
     };
-    for (const net::RoomDriver& driver : room.lobby()->computerDrivers)
-        next.append(
-            QVariantMap{{"peer", text(driver.id)},
+    for (const net::RoomDriver& driver : room.lobby()->computerDrivers) {
+        QVariantMap row{{"peer", text(driver.id)},
                         {"name", text(driver.name)},
                         {"code", text(driver.code)},
                         {"colour", text(driver.colour)},
@@ -521,7 +700,11 @@ void RoomModel::showPlayers(const net::Room& room) {
                         {"relayed", false},
                         {"steps", -1},
                         {"trip", -1},
-                        {"loss", 0}});
+                        {"loss", 0}};
+        if (directed != nullptr)
+            addCalls(row, driver.id, *directed);
+        next.append(row);
+    }
     if (renew(players_, std::move(next)))
         emit playersChanged();
 }

@@ -182,6 +182,14 @@ public:
     bool startChosen() const { return startChosen_; }
     bool removePlayer(std::string_view peer);
     bool setDirector(std::string_view peer, bool on);
+    /// A driver's car number and team, by their name: the host's own list
+    struct Entry {
+        std::optional<std::string> number{};
+        std::optional<std::string> team{};
+    };
+    void setEntries(std::function<Entry(const std::string& name)> entries);
+    /// Who else drives with that number
+    std::optional<std::string> numberHolder(std::string_view peer, std::string_view number) const;
     /// Qualifying or the race, after a few seconds in which it can still be called off
     void start();
     bool starting() const { return launchAt_.has_value(); }
@@ -363,6 +371,7 @@ private:
     std::function<bool(const RoomSettings&)> hasTrack_;
     std::function<std::optional<std::string>(int)> livery_;
     std::function<void(const CarPacket&, double)> listener_;
+    std::function<Entry(const std::string&)> entries_;
     std::optional<Kept> kept_;
     std::optional<RoomWeather> weather_;
 

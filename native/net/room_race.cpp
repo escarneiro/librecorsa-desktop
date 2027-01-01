@@ -100,7 +100,7 @@ std::vector<std::optional<double>> LapLog::laps(int done) const {
 RoomRace::RoomRace(RaceStart start, double lap, Driver own, const std::vector<Driver>& roster, bool watches)
     : start_(std::move(start)), lap_(lap), own_(std::move(own)),
       watches_(watches || std::ranges::find(start_.grid, own_.peer) == start_.grid.end()), laps_(lap),
-      ghosts_(start_.ghosted.begin(), start_.ghosted.end()) {
+      calls_(own_.peer, watches_, start_.ghosted) {
     startsAt_ = start_.lightsAt;
     if (start_.start != StartKind::Rolling)
         startsAt_ += kLights * kLightEvery + start_.hold;
@@ -174,6 +174,13 @@ void RoomRace::rollUp(double pace, std::optional<double> pitLimit) {
 // ---- Laps ----
 
 double RoomRace::lapsToRun() {
+    if (flagLap_)
+        laps_.finishAfter(*flagLap_);
+    const double most = flagLap_ ? *flagLap_ : std::numeric_limits<double>::infinity();
+    return js::min(most, lapsUnflagged());
+}
+
+double RoomRace::lapsUnflagged() {
     if (!limit_)
         return start_.laps;
     if (clock_.now < *limit_)
@@ -194,13 +201,22 @@ double RoomRace::lapsToRun() {
 }
 
 int RoomRace::mostLaps() const {
-    return limit_ ? lastLap_.value_or(kMostTimedLaps) : start_.laps;
+    const int laps = limit_ ? lastLap_.value_or(kMostTimedLaps) : start_.laps;
+    return flagLap_ ? std::min(laps, *flagLap_) : laps;
 }
 
 bool RoomRace::flagIsOut() const {
     return hasFinished() || std::ranges::any_of(rivals_, [](const Rival& rival) {
                return rival.racer.finishedAt && !rival.racer.out;
            });
+}
+
+std::optional<int> RoomRace::lastLap() const {
+    return flagLap_ && lastLap_ ? std::min(*flagLap_, *lastLap_) : flagLap_ ? flagLap_ : lastLap_;
+}
+
+int RoomRace::lapsDone(double distance) const {
+    return std::max(0, static_cast<int>(std::floor(distance / lap_)));
 }
 
 int RoomRace::lapAt(double distance) const {
@@ -286,7 +302,7 @@ void RoomRace::see(std::span<const RemoteCar* const> cars, const Project& projec
         // For good, whatever still comes of it
         if (said.retired && !said.finish) {
             if (!racer.why)
-                racer.why = OutReason::Damage;
+                racer.why = calls_.isOut(car->peer) ? OutReason::RaceControl : OutReason::Damage;
             racer.out = true;
             retireRival(car->peer);
         }
@@ -297,7 +313,8 @@ void RoomRace::see(std::span<const RemoteCar* const> cars, const Project& projec
         if (said.lapsAtTimeUp)
             it->lapsAtTimeUp = said.lapsAtTimeUp;
         it->inPits = car->inPits;
-        it->exempt = car->hazard || car->inPits || car->offTrack || car->silent || car->faltering;
+        it->silent = car->silent || car->faltering;
+        it->exempt = car->hazard || car->inPits || car->offTrack || it->silent;
     }
 }
 
@@ -307,7 +324,7 @@ bool RoomRace::onOpeningLap(double distance) const {
 
 bool RoomRace::opensTo(const std::string& peer) {
     if (clock_.phase != Clock::Phase::Racing || start_.collisions == Collisions::Off ||
-        ghosts_.contains(peer) || ghosts_.contains(own_.peer) || hasFinished())
+        calls_.isGhost(peer, clock_.now) || calls_.isGhost(own_.peer, clock_.now) || hasFinished())
         return false;
     const Rival* const other = rival(peer);
     if (other != nullptr && other->racer.finishedAt)
@@ -358,7 +375,8 @@ const RaceState& RoomRace::drive(const Own& own) {
         const double laps = lapsToRun();
         laps_.update(own.s, clock_.now, {.laps = laps, .flag = flagIsOut()});
     }
-    if (racing)
+    // While the car stands too: once the time is up, its laps are known
+    if (racing && limit_)
         lapsToRun();
 
     std::vector<Racer> cars = field();
@@ -420,6 +438,8 @@ const RaceState& RoomRace::drive(const Own& own) {
     }
     if (!watches_ && !retired_)
         state_.blue = blue_.shown();
+    if (racing)
+        showFlags();
     return state_;
 }
 
@@ -465,7 +485,13 @@ void RoomRace::order(const std::vector<Racer>& ordered) {
         if (i > 0)
             out.interval = js::max(0.0, gap - before);
         before = gap;
+        const std::string& peer = rival != nullptr ? rival->driver.peer : own_.peer;
         out.inPits = (rival != nullptr ? rival->inPits : me_.inPits) && !out.finished && !out.out;
+        if (!out.out && calls_.isOut(peer)) {
+            out.out = true;
+            out.why = OutReason::RaceControl;
+        }
+        out.disqualified = calls_.isDisqualified(peer) && !out.finished;
         out.tyres = rival != nullptr ? rival->tyres : me_.tyres;
         if (racer.player) {
             out.stops = me_.stops;
@@ -486,7 +512,8 @@ void RoomRace::judgeBlue(const std::vector<Racer>& field) {
         if (racer.player || racer.finishedAt || racer.out)
             continue;
         const Rival& rival = rivals_[racer.car - 1];
-        if (!rival.heard || rival.exempt || racer.distance - laps_.distance() < 0.5 * lap_)
+        if (!rival.heard || rival.exempt || calls_.isOut(rival.driver.peer) ||
+            racer.distance - laps_.distance() < 0.5 * lap_)
             continue;
         lappers.push_back({.car = racer.car,
                            .behind = wrap(laps_.distance() - racer.distance, lap_),
@@ -525,8 +552,19 @@ void RoomRace::close(const std::vector<Racer>& ordered) {
     closed_ = classify(ordered, lap_, mostLaps(), true);
 }
 
-void RoomRace::keepBook() {
+void RoomRace::keepBook(const Keeps& keeps) {
     book_.emplace(start_);
+    const RoomRules rules = start_.rules.value_or(RoomRules{});
+    RaceControl::Rules its{.penalties = rules.penalties,
+                           .stops = requiredStops(rules.pitStops, start_.laps, keeps.pitLane)};
+    if (rules.stewards)
+        its.steward = Steward::Rules{.lap = lap_,
+                                     .openingTruce = hasTruce(start_.collisions),
+                                     .noTouches = start_.collisions == Collisions::Off,
+                                     .startsAt = startsAt_};
+    control_.emplace(start_, its);
+    if (Steward* const steward = control_->steward())
+        steward->setExempt(keeps.exempt);
 }
 
 void RoomRace::reportFinish() {
@@ -568,11 +606,17 @@ void RoomRace::takeFinish(const std::string& peer, const Finished& finish) {
         ResultBook::Refusal::None)
         return;
     book_->add(peer, finish, clock_.now * 1000.0);
+    control_->finished(peer);
+    // What it still owes is known before its result: with the last one home that is final at once
+    watchPits(0.0);
     publish();
 }
 
 void RoomRace::retireRival(const std::string& peer) {
-    if (book_ && !book_->isFinal() && book_->retire(peer) && book_->anyFinished())
+    if (!book_ || book_->isFinal() || !book_->retire(peer))
+        return;
+    control_->finished(peer);
+    if (book_->anyFinished())
         publish();
 }
 
@@ -596,6 +640,7 @@ bool RoomRace::keepBook(double now, std::span<const RemoteCar* const> cars, cons
     if (tick(now).phase != Clock::Phase::Racing)
         return true;
     see(cars, project);
+    judge(now);
     if (book_->due(clock_.now * 1000.0))
         publish();
     return !book_->isFinal();
@@ -628,7 +673,8 @@ std::vector<RaceResult> RoomRace::official(const std::vector<Racer>& field) cons
         racer.out = row.notFinished;
         racer.disqualified = row.disqualified;
         if (row.notFinished && known != field.end())
-            racer.why = known->why;
+            racer.why =
+                row.disqualified && !row.time && calls_.isOut(row.peer) ? OutReason::RaceControl : known->why;
         racer.grid = static_cast<std::size_t>(std::max(1, row.grid) - 1);
     }
     return classify(rows, lap_, mostLaps(), result_->final);
@@ -660,6 +706,10 @@ void RoomRace::goOn(double s) {
     laps_.resume(s, distance, clock_.now, record_->laps, record_->best);
     carried_ = record_->penalty;
     return_ = Return::Done;
+    passes_.clear();
+    for (const RejoinRecord::ToServe& it : record_->toServe)
+        serveBefore_[it.call] = lapsDone(distance) + it.laps;
+    calls_.setBefore(serveBefore_);
     record_.reset();
     say({.kind = RaceCall::Kind::Note,
          .limit = static_cast<double>(laps_.laps() + 1),
@@ -668,22 +718,341 @@ void RoomRace::goOn(double s) {
 
 std::optional<RejoinRecord> RoomRace::recordOf(const std::string& peer) {
     const Rival* const it = rival(peer);
-    if (!book_ || book_->isFinal() || it == nullptr || it->racer.finishedAt || it->racer.out ||
-        book_->has(peer))
+    if (!book_ || book_->isFinal() || it == nullptr || it->racer.finishedAt || isOut(*it) ||
+        book_->has(peer) || control_->called(peer).disqualified)
         return std::nullopt;
+    control_->placeInPits(peer);
     RejoinRecord out;
     if (it->heard)
         out.distance = js::round(it->racer.distance * 10.0) / 10.0;
     out.laps = it->log.laps(std::max(0, static_cast<int>(std::floor(it->racer.distance / lap_))));
     out.best = it->racer.best;
     out.penalty = it->racer.penalty;
+    out.toServe = control_->leftToServe(peer, lapsDone(it->racer.distance));
+    out.stops = control_->stopsOf(peer);
     return out;
+}
+
+// ---- Race control ----
+
+void RoomRace::takeCall(const Call& call, bool replay) {
+    if (!calls_.take(call, replay ? call.at : clock_.now, lapsDone(laps_.distance()), replay))
+        return;
+    calls_.setBefore(serveBefore_);
+    // Not one that has the flag already
+    if (call.peer == own_.peer && (call.kind == CallKind::Disqualified || call.kind == CallKind::Removed))
+        retire(OutReason::RaceControl);
+}
+
+void RoomRace::tell(const Call& call) {
+    takeCall(call, false);
+    letters_.emplace_back(Called{.race = start_.id, .call = call});
+}
+
+void RoomRace::count() {
+    bool news = false;
+    for (const std::string& peer : start_.grid)
+        news = book_->setCalled(peer, control_->called(peer)) || news;
+    if (news && book_->anyFinished())
+        publish();
+}
+
+void RoomRace::hear(const std::string& peer, const CarPacket& packet, double arrival) {
+    if (Steward* const steward = control_ ? control_->steward() : nullptr)
+        steward->hear(peer, packet, arrival);
+}
+
+void RoomRace::touched(const std::string& from, const std::string& other, double at, double closing,
+                       double now) {
+    if (Steward* const steward = control_ ? control_->steward() : nullptr)
+        steward->report(from, other, at, closing, now);
+}
+
+void RoomRace::judge(double now) {
+    if (!control_ || clock_.phase != Clock::Phase::Racing)
+        return;
+    if (hasSteward()) {
+        std::set<std::string, std::less<>> present;
+        for (const std::string& peer : start_.grid)
+            if (present_.contains(peer) || peer == own_.peer)
+                present.insert(peer);
+        control_->setPresent(present, now);
+        const std::vector<Call> calls = control_->judge(now);
+        std::ranges::for_each(calls, [this](const Call& call) { tell(call); });
+        if (!calls.empty() && !book_->isFinal())
+            count();
+    }
+    if (!book_->isFinal())
+        watchPits(sinceLast(servedAt_, clock_.now));
+}
+
+void RoomRace::watchPits(double seconds) {
+    std::vector<CarInRace> cars;
+    if (!watches_)
+        cars.push_back({.peer = own_.peer,
+                        .laps = lapsDone(laps_.distance()),
+                        .speed = me_.speed,
+                        .inPits = me_.inPits,
+                        .finished = hasFinished(),
+                        .out = calls_.isOut(own_.peer)});
+    for (const Rival& rival : rivals_)
+        // Who is gone for a moment keeps what it has to serve
+        if (present_.contains(rival.driver.peer))
+            cars.push_back({.peer = rival.driver.peer,
+                            .laps = lapsDone(rival.racer.distance),
+                            .speed = rival.racer.speed,
+                            .inPits = rival.inPits,
+                            .finished = rival.racer.finishedAt || book_->has(rival.driver.peer),
+                            .out = isOut(rival)});
+    const std::vector<Call> calls = control_->watchPits(clock_.now, seconds, cars);
+    std::ranges::for_each(calls, [this](const Call& call) { tell(call); });
+    if (!calls.empty())
+        count();
+}
+
+bool RoomRace::direct(const std::string& peer, const DirectorOrder& order) {
+    if (!control_ || book_->isFinal())
+        return false;
+    const bool toAll = order.kind == CallKind::Message && order.toAll;
+    const Rival* const it = rival(peer);
+    const std::optional<Call> call = control_->order(toAll ? own_.peer : peer, order, clock_.now,
+                                                     lapsDone(it != nullptr       ? it->racer.distance
+                                                              : peer == own_.peer ? laps_.distance()
+                                                                                  : 0.0),
+                                                     calls_, book_->has(peer));
+    if (!call)
+        return false;
+    tell(*call);
+    count();
+    return true;
+}
+
+std::optional<RaceFlagShown> RoomRace::wave(const FlagOrder& order) {
+    if (!control_ || book_->isFinal() || clock_.phase != Clock::Phase::Racing)
+        return std::nullopt;
+    double lead = laps_.distance();
+    for (const Rival& rival : rivals_)
+        if (!rival.racer.out)
+            lead = js::max(lead, rival.racer.distance);
+    const std::optional<RaceFlagShown> next =
+        nextFlag(flags_.flag(), order, start_.id, clock_.now, lapsDone(lead));
+    if (next)
+        setFlag(next);
+    return next;
+}
+
+void RoomRace::setFlag(const std::optional<RaceFlagShown>& given) {
+    const std::optional<RaceFlagShown> flag = given && given->race == start_.id ? given : std::nullopt;
+    const std::optional<int> before = flags_.flag() ? std::optional(flags_.flag()->number) : std::nullopt;
+    flags_.set(flag);
+    if (!flag)
+        return;
+    if (control_)
+        control_->showed(*flag);
+    if (flag->kind == RaceFlagKind::Chequered && flag->laps && !flagLap_) {
+        flagLap_ = flag->laps;
+        if (book_)
+            book_->chequer(*flag->laps);
+    }
+    if (before != flag->number)
+        announce(*flag);
+}
+
+bool RoomRace::safetyCarIsOut() const {
+    return flagNow(flags_.flag(), clock_.now).kind == RaceFlagKind::VirtualSafetyCar;
+}
+
+void RoomRace::announce(const RaceFlagShown& flag) {
+    using Flag = RaceCall::Flag;
+    const FlagNow now = flagNow(flag, clock_.now);
+    RaceCall call{.kind = RaceCall::Kind::Flag};
+    if (now.greenIn)
+        call.seconds = js::round(*now.greenIn);
+    switch (flag.kind) {
+    case RaceFlagKind::FullCourseYellow:
+        call.flag = now.greenIn ? Flag::FullCourseYellowEnding : Flag::FullCourseYellow;
+        call.limit = now.limitKmh.value_or(0);
+        break;
+    case RaceFlagKind::VirtualSafetyCar:
+        call.flag = now.greenIn ? Flag::SafetyCarEnding : Flag::SafetyCar;
+        break;
+    case RaceFlagKind::Red:
+        call.flag = now.greenIn ? Flag::RedEnding : Flag::Red;
+        break;
+    case RaceFlagKind::Chequered:
+        call.flag = Flag::Chequered;
+        call.limit = flag.laps.value_or(0);
+        break;
+    case RaceFlagKind::Green:
+        call.kind = RaceCall::Kind::Green;
+        call.flag = Flag::SafetyCar;
+        break;
+    }
+    say(call);
+}
+
+void RoomRace::breaks(std::string_view why, RaceFault fault, std::optional<std::size_t> other) {
+    const std::optional<RaceFlagShown>& flag = flags_.flag();
+    if (!start_.rules.value_or(RoomRules{}).penalties || !flag) {
+        RaceCall call{.kind = RaceCall::Kind::Warning, .car = 0, .other = other, .why = fault};
+        say(call);
+        return;
+    }
+    FlagBroken breach{.race = start_.id, .flag = flag->number, .why = std::string(why)};
+    if (control_)
+        takeBreach(own_.peer, breach);
+    else
+        letters_.emplace_back(std::move(breach));
+}
+
+void RoomRace::takeBreach(const std::string& peer, const FlagBroken& breach) {
+    if (!control_ || book_->isFinal() || clock_.phase != Clock::Phase::Racing)
+        return;
+    if (const std::optional<Call> call =
+            control_->breach(peer, breach.flag, breach.why, clock_.now, book_->has(peer))) {
+        tell(*call);
+        count();
+    }
+}
+
+void RoomRace::watchFlags(double own, double first, std::span<const RoadYellow::Car> others) {
+    const double seconds = sinceLast(flaggedAt_, clock_.now);
+    if (watches_ || retired_ || clock_.phase != Clock::Phase::Racing)
+        return;
+    const bool judged = !isReturning() && !hasFinished() && !calls_.isOut(own_.peer);
+    if (flags_.update({.seconds = seconds,
+                       .now = clock_.now,
+                       .speed = me_.speed,
+                       .own = own,
+                       .inPits = me_.inPits,
+                       .judged = judged})) {
+        const RaceFlagKind kind = flags_.shown().flag.kind;
+        if (kind == RaceFlagKind::VirtualSafetyCar)
+            breaks("vsc", RaceFault::TooFast, std::nullopt);
+        else if (kind == RaceFlagKind::Red)
+            breaks("red", RaceFault::RedSpeeding, std::nullopt);
+        else
+            breaks("fcy", RaceFault::YellowSpeeding, std::nullopt);
+    }
+    const FlagJudge::Shown& shown = flags_.shown();
+    const double pace = shown.flag.kind == RaceFlagKind::VirtualSafetyCar
+                            ? shown.speed.value_or(0.0)
+                            : shown.flag.limitKmh.value_or(kRedLimit);
+    std::vector<FlagPasses::Other> passed;
+    for (const Rival& rival : rivals_)
+        passed.push_back({.car = rival.racer.car,
+                          .distance = rival.racer.distance,
+                          .speed = rival.racer.speed,
+                          .inPits = rival.inPits,
+                          .out = rival.racer.finishedAt || rival.silent || isOut(rival)});
+    for (const FlagPasses::Owed& late : passes_.update({.now = clock_.now,
+                                                        .flag = shown.flag,
+                                                        .pace = pace / 3.6,
+                                                        .distance = laps_.distance(),
+                                                        .inPits = me_.inPits,
+                                                        .judged = judged},
+                                                       passed))
+        breaks("pass", RaceFault::NeutralPass, late.car);
+    yellow_.update(seconds,
+                   {.now = clock_.now,
+                    .s = wrap(laps_.distance(), lap_),
+                    .lap = lap_,
+                    .racing = !hasFinished(),
+                    .first = first},
+                   others);
+}
+
+void RoomRace::showFlags() {
+    if (flags_.flag()) {
+        const FlagNow now = flagNow(flags_.flag(), clock_.now);
+        const FlagJudge::Shown& shown = flags_.shown();
+        using Kind = RaceState::DirectorFlag::Kind;
+        const auto show = [&](Kind kind) {
+            state_.directorFlag = {.kind = kind,
+                                   .greenIn = now.greenIn,
+                                   .limit = now.limitKmh.value_or(0),
+                                   .tooFast = shown.tooFast,
+                                   .lap = flags_.flag()->laps.value_or(0)};
+        };
+        switch (now.kind) {
+        case RaceFlagKind::VirtualSafetyCar:
+            state_.safetyCar = {.ending = now.greenIn.has_value(),
+                                .spare = shown.spare.value_or(0.0),
+                                .grace = shown.grace,
+                                .speed = shown.speed.value_or(0.0)};
+            break;
+        case RaceFlagKind::FullCourseYellow:
+            show(Kind::FullCourseYellow);
+            state_.yellow = Yellow::Single;
+            break;
+        case RaceFlagKind::Red:
+            show(Kind::Red);
+            state_.yellow = Yellow::Single;
+            break;
+        case RaceFlagKind::Chequered:
+            show(Kind::Chequered);
+            break;
+        case RaceFlagKind::Green:
+            break;
+        }
+    }
+    if (watches_ || retired_)
+        return;
+    if (yellow_.shown())
+        state_.yellow = Yellow::Single;
+    if (const auto& mine = calls_.ownToServe(); !mine.empty()) {
+        const RaceCalls::OwnPenalty& first = mine.begin()->second;
+        state_.toServe = {.stops = first.kind == CallKind::StopGo,
+                          .seconds = first.seconds,
+                          .laps = std::max(0, first.before - lapsDone(laps_.distance())),
+                          .more = static_cast<int>(mine.size()) - 1};
+    }
+    if (const std::optional<FlagPasses::Owed> owed = passes_.first()) {
+        const double left = js::max(0.0, owed->until - clock_.now);
+        state_.owed = {
+            .car = owed->car, .left = left, .share = js::min(1.0, js::max(0.0, 1.0 - left / kGiveBack))};
+    }
+}
+
+std::vector<RoomRace::Owes> RoomRace::toServe() const {
+    std::vector<Owes> out;
+    for (const Call& call : calls_.toServe()) {
+        Owes& it = out.emplace_back(Owes{.call = call, .laps = {}});
+        if (!control_)
+            continue;
+        const Rival* const who = rival(call.peer);
+        for (const RejoinRecord::ToServe& left : control_->leftToServe(
+                 call.peer, lapsDone(who != nullptr ? who->racer.distance : laps_.distance())))
+            if (left.call == call.number)
+                it.laps = left.laps;
+    }
+    return out;
+}
+
+std::vector<std::string> RoomRace::runningOrder() const {
+    std::vector<std::string> out;
+    for (const auto& row : state_.order) {
+        if (row.player) {
+            out.push_back(own_.peer);
+            continue;
+        }
+        const auto it =
+            std::ranges::find_if(rivals_, [&](const Rival& one) { return one.racer.car == row.car; });
+        if (it != rivals_.end())
+            out.push_back(it->driver.peer);
+    }
+    return out;
+}
+
+void RoomRace::putBack(double s) {
+    laps_.goBack(s, clock_.now, laps_.distance() - wrap(laps_.lastPlace() - s, lap_));
+    laps_.spoil();
 }
 
 // ---- What the player is told ----
 
 void RoomRace::say(RaceCall call) {
-    call.id = ++calls_;
+    call.id = ++sayings_;
     call.at = clock_.now;
     said_.insert(said_.begin(), {clock_.now + kSaid, std::move(call)});
     if (said_.size() > kMostSaid)
@@ -693,7 +1062,7 @@ void RoomRace::say(RaceCall call) {
 std::optional<RaceCall> RoomRace::truceCall() {
     if (!hasTruce(start_.collisions) || watches_)
         return std::nullopt;
-    const bool ghost = ghosts_.contains(own_.peer);
+    const bool ghost = calls_.isGhost(own_.peer, clock_.now);
     RaceCall out{.kind = RaceCall::Kind::Note};
     if (clock_.now <= kTruceSaid && !ghost) {
         out.id = kTruceCall;
@@ -729,17 +1098,27 @@ std::optional<RaceCall> RoomRace::truceCall() {
 
 std::vector<RaceCall> RoomRace::callsNow() {
     std::vector<RaceCall> out;
+    if (!watches_)
+        out = yellow_.told(clock_.now);
     for (const auto& [until, call] : said_)
         if (clock_.now <= until)
             out.push_back(call);
     if (std::optional<RaceCall> truce = truceCall())
         out.push_back(*truce);
-    if (ghosts_.contains(own_.peer) && clock_.now <= kGhostSaid) {
+    if (std::ranges::find(start_.ghosted, own_.peer) != start_.ghosted.end() && clock_.now <= kGhostSaid) {
         const bool isNew = std::ranges::find(start_.onProbation, own_.peer) != start_.onProbation.end();
         out.push_back({.id = kGhostCall,
                        .kind = RaceCall::Kind::Note,
                        .note = isNew ? RaceCall::Note::NewDriver : RaceCall::Note::LetThrough});
     }
+    std::ranges::move(calls_.told(clock_.now,
+                                  [this](const std::string& peer) -> std::optional<std::size_t> {
+                                      if (peer == own_.peer)
+                                          return 0;
+                                      const Rival* const it = rival(peer);
+                                      return it != nullptr ? std::optional(it->racer.car) : std::nullopt;
+                                  }),
+                      std::back_inserter(out));
     if (out.size() > kMostShown)
         out.resize(kMostShown);
     return out;
@@ -788,6 +1167,8 @@ RaceState renumbered(RaceState race, std::span<const std::size_t> numbers) {
         if (call.other)
             to(*call.other);
     }
+    if (race.owed)
+        to(race.owed->car);
     if (race.splits.ahead)
         to(race.splits.ahead->car);
     if (race.splits.behind)

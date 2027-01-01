@@ -98,6 +98,16 @@ public:
              Ground& ground);
 
     const std::vector<Seat>& seats() const { return seats_; }
+    /// Whom this player's car touched since the picture before, and how fast they closed (m/s)
+    struct Touch {
+        std::string peer;
+        double speed = 0.0;
+    };
+    const std::optional<Touch>& touch() const { return touch_; }
+    /// This player's own racing speed there (m/s), and that of a car of some model; none as far as nobody
+    /// knows. The first time takes about 10 ms
+    std::optional<double> usual(double s);
+    std::optional<double> usualOf(const std::string& vehicle, double s);
     /// Goes up when somebody takes a seat, leaves one or changes their car
     std::uint64_t changes() const { return changes_; }
     /// For the drive
@@ -137,6 +147,9 @@ private:
     /// Where the others were last
     std::vector<GroundPoint> places_;
     std::uint64_t touched_ = 0;
+    std::optional<Touch> touch_;
+    /// By model; none for one that isn't known here
+    std::map<std::string, std::unique_ptr<OwnPace>> paces_;
 };
 
 } // namespace lcd::net

@@ -1,7 +1,9 @@
 #pragma once
 
 #include "net/messages.hpp"
+#include "net/steward/race_flags.hpp"
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,6 +34,19 @@ std::string_view titleOfClass(std::string_view carClass);
 /// @param trip there and back (ms)
 /// @param loss of the packets (%)
 int connectionSteps(const std::optional<double>& trip, double loss);
+
+/// A call of race control's or its director's, in the director's list
+std::string wordsOfCall(const Call& call);
+/// "fcy"... as the page names a flag, how it is drawn, and "Full-course yellow · 80 km/h · green in 7 s"
+struct FlagWords {
+    std::string_view kind;
+    std::string_view drawn;
+    std::string words;
+};
+FlagWords wordsOfFlag(const FlagNow& now, const std::optional<RaceFlagShown>& flag);
+/// What a full-course yellow may allow (km/h), and how long a stop-and-go may be (s)
+inline constexpr std::array kYellowLimits{60, 80, 100};
+inline constexpr std::array kStopGoSeconds{10, 20, 30};
 
 inline constexpr std::string_view kHiddenCode = "••••••";
 /// A line without any of these rooms' codes in it (`maskRoomCodesInText`)

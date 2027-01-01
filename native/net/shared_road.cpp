@@ -54,14 +54,7 @@ CarPacket SharedRoad::tell(const Own& own) {
                                          .s = car.place.s,
                                          .lapLength = track_.length(),
                                          .offTrack = car.place.offTrack,
-                                         .usual = [&]() -> std::optional<double> {
-                                             if (track_.data().pointToPoint)
-                                                 return std::nullopt;
-                                             if (!pace_)
-                                                 pace_ = std::make_unique<OwnPace>(track_, drivenLine(car_),
-                                                                                   car_.autopilot.paceLimits);
-                                             return pace_->at(car.place.s);
-                                         }});
+                                         .usual = [&] { return usual(car.place.s); }});
     const Vector3& at = own.pose.position;
     // On a race's grid each has a place of their own
     if (own.heldOnGrid)
@@ -95,6 +88,25 @@ CarPacket SharedRoad::tell(const Own& own) {
     out.hazard = (guard_ && racing && guard_->own.told()) || why_ != OwnSafety::Why::None;
     out.info.track = trackId_;
     return out;
+}
+
+std::optional<double> SharedRoad::usual(double s) {
+    if (track_.data().pointToPoint)
+        return std::nullopt;
+    if (!pace_)
+        pace_ = std::make_unique<OwnPace>(track_, drivenLine(car_), car_.autopilot.paceLimits);
+    return pace_->at(s);
+}
+
+std::optional<double> SharedRoad::usualOf(const std::string& vehicle, double s) {
+    if (track_.data().pointToPoint)
+        return std::nullopt;
+    const auto [it, fresh] = paces_.try_emplace(vehicle);
+    if (fresh && hasOwnCar(vehicle)) {
+        const CarData car = ownCar(vehicle);
+        it->second = std::make_unique<OwnPace>(track_, drivenLine(car), car.autopilot.paceLimits);
+    }
+    return it->second ? std::optional(it->second->at(s)) : std::nullopt;
 }
 
 std::size_t SharedRoad::seatOf(const RemoteCar& car) {
@@ -187,10 +199,15 @@ void SharedRoad::see(const std::vector<const RemoteCar*>& cars, const Own& own, 
     const GuardBody me{.at = {own.pose.position.x, own.pose.position.z},
                        .velocity = {velocity.x, velocity.z},
                        .brake = own.car.brake};
+    touch_.reset();
     // Of who it touched last, for the sound
     if (own.car.touched.times > touched_ && own.car.touched.car > 0 &&
-        static_cast<std::size_t>(own.car.touched.car) <= seats_.size())
-        seats_[static_cast<std::size_t>(own.car.touched.car) - 1].touches += own.car.touched.times - touched_;
+        static_cast<std::size_t>(own.car.touched.car) <= seats_.size()) {
+        Seat& seat = seats_[static_cast<std::size_t>(own.car.touched.car) - 1];
+        seat.touches += own.car.touched.times - touched_;
+        if (!seat.peer.empty())
+            touch_ = {.peer = seat.peer, .speed = own.car.touched.speed};
+    }
     touched_ = own.car.touched.times;
 
     DriveState like = own.car;

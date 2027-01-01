@@ -243,9 +243,16 @@ add_executable(lcd_net_tests
     lobby_view_test.cpp
     room_drivers_test.cpp
     room_weather_test.cpp
-    shared_road_test.cpp)
+    shared_road_test.cpp
+    steward_test.cpp)
 target_include_directories(lcd_net_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 target_link_libraries(lcd_net_tests PRIVATE lcd_net nlohmann_json::nlohmann_json)
+# The app's, which are Qt's too; without the app there is nothing of Qt
+find_package(Qt6 QUIET COMPONENTS Core)
+if(TARGET Qt6::Core)
+    target_sources(lcd_net_tests PRIVATE entry_list_test.cpp ../app/entry_list.cpp)
+    target_link_libraries(lcd_net_tests PRIVATE Qt6::Core)
+endif()
 target_compile_definitions(lcd_net_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME net COMMAND lcd_net_tests)
 

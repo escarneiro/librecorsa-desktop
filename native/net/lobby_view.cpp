@@ -1,5 +1,6 @@
 #include "net/lobby_view.hpp"
 
+#include "core/js_text.hpp"
 #include "net/room_drivers.hpp"
 #include "sim/weather.hpp"
 
@@ -150,6 +151,13 @@ std::optional<RoomSettings> withChoice(const RoomSettings& settings, std::string
         out.rules->penalties = on;
     } else if (what == "rules.damage") {
         good = word(kDamageWords, out.rules->damage);
+    } else if (what == "rules.stewards") {
+        good = flag;
+        out.rules->stewards = on;
+    } else if (what == "rules.pitStops") {
+        good = isOneOf(std::array{0, 1, 2}, number);
+        if (good)
+            out.rules->pitStops = *number;
     } else if (what == "rules.racingLine") {
         good = kind(kLineWords, out.rules->racingLine);
     } else if (what == "ghostMode") {
@@ -185,6 +193,8 @@ std::vector<std::pair<std::string_view, std::string>> choicesOf(const RoomSettin
         {"rules.trackLimits", onOff(s.rules->trackLimits)},
         {"rules.penalties", onOff(s.rules->penalties)},
         {"rules.damage", s.rules->damage},
+        {"rules.stewards", onOff(s.rules->stewards)},
+        {"rules.pitStops", std::to_string(s.rules->pitStops)},
         {"rules.racingLine", at(kLineWords, *s.rules->racingLine)},
         {"ghostMode", onOff(s.collisions == Collisions::Off)},
         {"collisions", at(kCollisionWords, s.collisions)}};
@@ -194,6 +204,78 @@ std::vector<std::pair<std::string_view, std::string>> choicesOf(const RoomSettin
         out.emplace_back("timeOfDay", *s.timeOfDay);
     if (s.timePace)
         out.emplace_back("timePace", std::to_string(std::lround(*s.timePace)));
+    return out;
+}
+
+std::string wordsOfCall(const Call& call) {
+    const std::string seconds = js::text(call.seconds.value_or(0.0)) + " s";
+    switch (call.kind) {
+    case CallKind::TimePenalty:
+        switch (call.reason) {
+        case CallReason::Unserved:
+            return "+" + seconds + ", penalty not served";
+        case CallReason::FullCourseYellow:
+        case CallReason::RedFlag:
+            return "+" + seconds + ", speeding under the flag";
+        case CallReason::VirtualSafetyCar:
+            return "+" + seconds + ", too fast under the safety car";
+        case CallReason::NeutralPass:
+            return "+" + seconds + ", overtook under the flag";
+        case CallReason::MandatoryStop:
+            return "+" + seconds + ", pit stop not made";
+        default:
+            return "+" + seconds + " penalty";
+        }
+    case CallKind::Disqualified:
+        return call.reason == CallReason::Unserved ? "Disqualified, penalty not served" : "Disqualified";
+    case CallKind::ToPits:
+        return "Sent back to the pits";
+    case CallKind::DriveThrough:
+        return "Drive-through";
+    case CallKind::StopGo:
+        return seconds + " stop-go";
+    case CallKind::Served:
+        return "Penalty served";
+    case CallKind::Cleared:
+        return call.settles ? "Penalty rescinded" : "All penalties rescinded";
+    case CallKind::Message:
+        return "Message: " + call.text.value_or("");
+    case CallKind::Investigation:
+        return "Under investigation";
+    case CallKind::NoAction:
+        return "No further action";
+    case CallKind::Removed:
+        return "Removed from the race";
+    case CallKind::Ghost:
+        return "Ghosted for " + js::text(call.ghostFor.value_or(0.0)) + " s";
+    default:
+        break;
+    }
+    return "Warning";
+}
+
+FlagWords wordsOfFlag(const FlagNow& now, const std::optional<RaceFlagShown>& flag) {
+    FlagWords out{.kind = "green", .drawn = "green", .words = "Green flag"};
+    switch (now.kind) {
+    case RaceFlagKind::FullCourseYellow:
+        out = {"fcy", "doubleYellow",
+               "Full-course yellow · " + std::to_string(now.limitKmh.value_or(kYellowLimits[1])) + " km/h"};
+        break;
+    case RaceFlagKind::VirtualSafetyCar:
+        out = {"vsc", "yellow", "Virtual safety car"};
+        break;
+    case RaceFlagKind::Red:
+        out = {"red", "red", "Red flag"};
+        break;
+    case RaceFlagKind::Chequered:
+        out = {"chequered", "chequered",
+               "Chequered flag after lap " + std::to_string(flag ? flag->laps.value_or(0) : 0)};
+        break;
+    case RaceFlagKind::Green:
+        break;
+    }
+    if (now.greenIn)
+        out.words += " · green in " + js::text(std::ceil(*now.greenIn)) + " s";
     return out;
 }
 

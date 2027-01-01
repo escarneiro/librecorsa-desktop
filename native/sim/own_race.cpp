@@ -56,6 +56,7 @@ RoomComputers::Now OwnRace::forComputers(double moment, bool away) const {
         out.rolls = race->formation->pace;
     out.flag = now_.flag;
     out.lastLap = now_.lastLap;
+    out.safetyCar = now_.safetyCar;
     out.away = away;
     out.lets = now_.lets;
     out.over = now_.over || now_.out;

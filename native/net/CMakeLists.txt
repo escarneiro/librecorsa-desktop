@@ -41,6 +41,26 @@ add_library(lcd_net STATIC
     shared_road.hpp
     state_relay.cpp
     state_relay.hpp
+    steward/car_history.cpp
+    steward/car_history.hpp
+    steward/contact_judge.cpp
+    steward/contact_judge.hpp
+    steward/driving_standards.cpp
+    steward/driving_standards.hpp
+    steward/pit_judges.cpp
+    steward/pit_judges.hpp
+    steward/race_calls.cpp
+    steward/race_calls.hpp
+    steward/race_control.cpp
+    steward/race_control.hpp
+    steward/race_flags.cpp
+    steward/race_flags.hpp
+    steward/road_moderation.cpp
+    steward/road_moderation.hpp
+    steward/road_yellow.cpp
+    steward/road_yellow.hpp
+    steward/steward.cpp
+    steward/steward.hpp
     wire.hpp)
 target_include_directories(lcd_net PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_net PUBLIC lcd_content PRIVATE ICU::uc)

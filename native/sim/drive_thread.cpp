@@ -230,6 +230,21 @@ void DriveThread::setOwnRace(OwnRace::Now now, std::optional<Clock::time_point> 
     ownGiven_ = std::move(now);
 }
 
+void DriveThread::sendToBox() {
+    const std::lock_guard lock(orders_);
+    asked_.push_back([this] {
+        if (!own_)
+            return;
+        if (const PitLane* lane = crew_.stops().lane())
+            car_.toPitBox(boxOf(*lane, own_->start().slot, own_->start().cars));
+        else
+            car_.toPlace(car_.place().s);
+        limits_.moved();
+        own_->spoil();
+        placements_++;
+    });
+}
+
 void DriveThread::endOwnRace() {
     const std::lock_guard lock(orders_);
     ownGiven_.reset();
@@ -629,7 +644,7 @@ std::optional<LimitsRules> DriveThread::limitsRules() {
 
 std::optional<PitStops::Asked> DriveThread::stopsAskedBy(const Race* race) {
     if (own_ && crew_.stops().lane() != nullptr)
-        return PitStops::Asked{.required = 0,
+        return PitStops::Asked{.required = own_->start().stops,
                                .twoCompounds = false,
                                .box = boxOf(*crew_.stops().lane(), own_->start().slot, own_->start().cars),
                                .tyres = car_.compound()};

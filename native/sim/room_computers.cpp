@@ -56,6 +56,7 @@ void RoomComputers::start(const Start& start, DrivenCar& host, Weather* weather)
     going_ = rolling_ = false;
     const auto& drivers = field_.drivers();
     lets_.assign(drivers.size(), false);
+    touched_.assign(drivers.size(), {});
     places_.clear();
     hold_ = {};
     lapped_ = {};
@@ -190,6 +191,7 @@ void RoomComputers::touchOthers(std::span<const OnlineCar> others, double since,
             const double speed = js::hypot(velocity.x - body.velocity.x, velocity.z - body.velocity.z);
             driver.car().shove(*shove);
             touches_++;
+            touched_[i] = {.car = car.seen.id, .speed = speed, .times = touched_[i].times + 1};
             if (speed > kBreaks)
                 driver.bumped(hitFrom(driver.car(), body.at, speed));
         }
@@ -243,6 +245,7 @@ void RoomComputers::drive(double seconds, const Now& now, std::span<const Online
     field_.shared->now = now.now;
     field_.shared->flag = now.flag;
     field_.shared->playerAway = now.away;
+    field_.shared->safetyCar = now.safetyCar;
     if (now.lastLap)
         for (const auto& driver : drivers)
             driver->finishAfter(*now.lastLap);
@@ -273,7 +276,10 @@ RoomComputers::Reading RoomComputers::reading(std::size_t driver) const {
                 .out = it.retired(),
                 .removed = it.removed(),
                 .lets = lets_[driver],
-                .inPits = it.inPits() || it.car().place().pit.has_value()};
+                .inPits = it.inPits() || it.car().place().pit.has_value(),
+                .touched = touched_[driver].car,
+                .touchSpeed = touched_[driver].speed,
+                .touches = touched_[driver].times};
     if (const double limit = start_.minutes * 60.0; limit > 0.0 && now_.now >= limit)
         out.lapsAtTimeUp = clock.lapsBy(limit);
     return out;

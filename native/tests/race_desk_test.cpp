@@ -89,6 +89,8 @@ struct Computer {
             } else if (std::holds_alternative<net::RaceDesk::Qualifies>(order)) {
                 qualifies++;
                 state = {};
+            } else if (std::holds_alternative<net::RaceDesk::ToPits>(order)) {
+                toPits++;
             } else {
                 left++;
                 own.reset();
@@ -121,6 +123,9 @@ struct Computer {
         packet.speedKmh = state.place.forwards * 3.6;
         const lcd::TrackSample at = pad().sampleAt(state.place.s);
         packet.position = {at.position.x, at.position.y, at.position.z};
+        packet.velocity = {at.tangent.x * state.place.forwards, 0.0, at.tangent.z * state.place.forwards};
+        const double half = 0.5 * std::atan2(at.tangent.x, at.tangent.z);
+        packet.turn = {0.0, std::sin(half), 0.0, std::cos(half)};
         packet.info.code = "DR" + std::to_string(number);
         packet.info.vehicle = "lc26";
         packet.info.track = "test_pad";
@@ -136,7 +141,7 @@ struct Computer {
             run.push_back(net::seenAs(car));
         for (const net::RemoteCar& car : run)
             cars.push_back(&car);
-        desk->see(cars);
+        desk->see(cars, desk->hidden() ? nullptr : &packet);
         desk->report(computers);
     }
 
@@ -188,6 +193,7 @@ struct Computer {
     std::vector<net::RaceDesk::Begins> begun;
     int qualifies = 0;
     int left = 0;
+    int toPits = 0;
     std::optional<net::Result> official;
 };
 
@@ -640,6 +646,148 @@ TEST_CASE("race desk: a rolling start, penalties and laps that don't count") {
     const auto hosts =
         std::ranges::find_if(party[1].race().results, [](const lcd::RaceResult& it) { return !it.player; });
     CHECK(hosts->penalty == 5.0);
+}
+
+TEST_CASE("race desk: race control's word reaches everybody, and a director's only by the host") {
+    using Kind = net::CallKind;
+    Party party(3);
+    party[0].room->settle(settingsFor(4));
+    REQUIRE(party[0].room->setDirector("peer_1", true));
+    party[0].room->start();
+    party.go(6.0);
+    CHECK_FALSE(party[0].desk->wave({.kind = net::RaceFlagKind::FullCourseYellow, .limitKmh = 80}));
+    while (party[0].race().phase == Phase::Lights)
+        party.go(1.0);
+    party.go(5.0);
+    const auto flagAt = [&](std::size_t i) {
+        return net::flagNow(party[i].desk->race()->flag(), party[i].desk->race()->clock().now);
+    };
+
+    // A guest who directs asks, one who doesn't can't
+    const net::FlagOrder yellow{.kind = net::RaceFlagKind::FullCourseYellow, .limitKmh = 80};
+    CHECK_FALSE(party[2].desk->wave(yellow));
+    CHECK(party[1].desk->wave(yellow));
+    party.go(1.0);
+    for (std::size_t i = 0; i < 3; i++)
+        CHECK(flagAt(i).isNeutral());
+    CHECK(party[0].desk->wave({.kind = net::RaceFlagKind::Green}));
+    party.go(12.0);
+    for (std::size_t i = 0; i < 3; i++)
+        CHECK_FALSE(flagAt(i).isNeutral());
+
+    CHECK_FALSE(party[2].desk->direct("peer_0", {.kind = Kind::TimePenalty, .seconds = 5}));
+    CHECK(party[1].desk->direct("peer_0", {.kind = Kind::TimePenalty, .seconds = 15}));
+    CHECK(party[0].desk->direct("peer_1", {.kind = Kind::ToPits}));
+    CHECK(party[0].desk->direct("peer_2", {.kind = Kind::Disqualified}));
+    party.go(1.0);
+    CHECK(party[0].toPits == 0);
+    CHECK(party[1].toPits == 1);
+    CHECK(party[2].toPits == 0);
+    for (std::size_t i = 0; i < 3; i++) {
+        CHECK(party[i].desk->race()->calls().isOut("peer_2"));
+        CHECK_FALSE(party[i].desk->race()->calls().isOut("peer_1"));
+        CHECK(party[i].desk->race()->calls().open("peer_0").size() == 1);
+    }
+    CHECK(party[2].desk->race()->hasRetired());
+    party.finish(400.0);
+    for (std::size_t i = 0; i < 3; i++) {
+        CHECK(places(party[i]) == "102");
+        for (const lcd::RaceResult& result : party[i].race().results)
+            CHECK(result.penalty ==
+                  (party[i].desk->race()->drivers()[result.car].peer == "peer_0" ? 15.0 : 0.0));
+    }
+}
+
+TEST_CASE("race desk: the host judges what two cars have told it of their touch") {
+    using Kind = net::CallKind;
+    Party party(3);
+    net::RoomSettings settings = settingsFor(20);
+    settings.rules.emplace();
+    settings.rules->stewards = true;
+    settings.rules->penalties = true;
+    party[0].room->settle(settings);
+    party[0].speed = 62.0;
+    party[1].speed = 55.0;
+    party[2].speed = 50.0;
+    party[0].room->start();
+    party.go(6.0);
+    // Nobody is judged before the start
+    party[1].desk->touched("peer_1", "peer_2", 9.0);
+    while (party[0].race().phase == Phase::Lights)
+        party.go(0.5);
+    party.go(5.0);
+    CHECK(party[0].desk->race()->calls().all().empty());
+
+    // `behind` runs into `before`, which loses much of its speed
+    const auto ram = [&](std::size_t behind, std::size_t before) {
+        const auto gap = [&] {
+            return lcd::wrap(party[before].state.place.s - party[behind].state.place.s, pad().length());
+        };
+        party[before].speed = 50.0;
+        // Not by a whole lap, which would bring blue flags
+        party[behind].speed = 5.0;
+        while (gap() > 100.0 || gap() < 20.0)
+            party.go(0.1);
+        party[behind].speed = 58.0;
+        for (int i = 0; i < 4000 && gap() > 4.7; i++)
+            party.go(0.016);
+        REQUIRE(gap() < 5.0);
+        REQUIRE(gap() > 4.0);
+        // Both tell of it, more than once
+        for (int i = 0; i < 3; i++) {
+            party[behind].desk->touched(party[behind].peer, party[before].peer, 8.0);
+            party[before].desk->touched(party[before].peer, party[behind].peer, 8.0);
+            party[behind].speed = 45.0;
+            party[before].speed = 25.0;
+            party.go(0.1);
+        }
+        party.go(5.0);
+    };
+    const auto of = [&](std::size_t at, Kind kind) {
+        std::string out;
+        for (const net::Call& call : party[at].desk->race()->calls().all())
+            if (call.kind == kind)
+                out += call.peer.back();
+        return out;
+    };
+    ram(2, 1);
+    for (std::size_t i = 0; i < 3; i++) {
+        INFO(i);
+        CHECK(of(i, Kind::Investigation).size() == 1);
+        CHECK(of(i, Kind::TimePenalty) == "2");
+        CHECK(party[i].desk->race()->calls().all().back().other == "peer_1");
+    }
+    // The host is judged as anybody is
+    ram(0, 2);
+    for (std::size_t i = 0; i < 3; i++) {
+        INFO(i);
+        CHECK(of(i, Kind::TimePenalty) == "20");
+        CHECK(party[i].desk->race()->calls().all().back().reason == net::CallReason::Collision);
+    }
+    // A flag that somebody takes no notice of
+    REQUIRE(party[0].desk->wave({.kind = net::RaceFlagKind::FullCourseYellow, .limitKmh = 80}));
+    for (const auto& one : party.all)
+        one->speed = 20.0;
+    party[1].speed = 60.0;
+    party.go(25.0);
+    for (std::size_t i = 0; i < 3; i++) {
+        INFO(i);
+        const std::vector<net::Call> all = party[i].desk->race()->calls().all();
+        CHECK(std::ranges::any_of(all, [](const net::Call& call) {
+            return call.peer == "peer_1" && call.reason != net::CallReason::Contact &&
+                   call.kind != Kind::Investigation;
+        }));
+        CHECK(std::ranges::none_of(
+            all, [](const net::Call& call) { return call.peer == "peer_0" && call.kind == Kind::Warning; }));
+    }
+    // Somebody back in the room is told of every call again
+    party[1].connect();
+    party.join(party[1]);
+    party.go(5.0);
+    REQUIRE(party[1].desk->race() != nullptr);
+    CHECK(party[1].desk->race()->calls().all().size() >= 8);
+    CHECK(std::ranges::equal(party[1].desk->race()->calls().all(), party[0].desk->race()->calls().all(), {},
+                             &net::Call::number, &net::Call::number));
 }
 
 TEST_CASE("race desk: a race on another circuit isn't for this car") {

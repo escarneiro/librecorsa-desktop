@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -62,7 +63,20 @@ enum class RaceFault {
     BlueFlag,
     // Behind the virtual safety car: for too long, or still as it went in
     TooFast,
-    TooFastAtEnd
+    TooFastAtEnd,
+    // In a room: by its steward or its race director
+    Punt,
+    Contact,
+    Weaving,
+    WrongWay,
+    Blocking,
+    IncidentLimit,
+    Director,
+    YellowSpeeding,
+    RedSpeeding,
+    NeutralPass,
+    /// A penalty that wasn't served in its laps
+    Unserved
 };
 
 struct ContactBlame {
@@ -85,7 +99,20 @@ struct RaceCall {
         Flag,
         Green,
         // In a room, to the player: `note` says what
-        Note
+        Note,
+        // And what its race control does
+        Disqualified,
+        ToPits,
+        Removed,
+        /// To be served within so many laps (`limit`), as a stop of so many `seconds`
+        DriveThrough,
+        StopGo,
+        Served,
+        Rescinded,
+        /// The race director's `text`
+        Message,
+        /// For so many `seconds`
+        Ghosted
     };
     enum class Note {
         None,
@@ -101,7 +128,20 @@ struct RaceCall {
         LetThrough
     };
     /// Which one, or under which
-    enum class Flag { None, Yellow, DoubleYellow, SafetyCar, SafetyCarEnding };
+    enum class Flag {
+        None,
+        Yellow,
+        DoubleYellow,
+        SafetyCar,
+        SafetyCarEnding,
+        // A room's race director shows these, and the one before: at most so fast (`limit`, km/h), or until
+        // the end of that lap; what ends does so in `seconds`
+        FullCourseYellow,
+        FullCourseYellowEnding,
+        Red,
+        RedEnding,
+        Chequered
+    };
     std::uint64_t id = 0;
     Kind kind = Kind::Investigation;
     /// Whom it is about, and who else was in it
@@ -109,12 +149,25 @@ struct RaceCall {
     std::optional<std::size_t> other{};
     RaceFault why = RaceFault::None;
     Flag flag = Flag::None;
+    /// Under a yellow one, as far as known
+    enum class Ahead { None, Stopped, Slow, WrongWay, OffTrack, Hazard };
+    Ahead ahead = Ahead::None;
     /// Of a penalty; for speeding in the pits, the limit (km/h) is `limit`
     double seconds = 0.0;
     double limit = 0.0;
     /// Seconds since the start
     double at = 0.0;
     Note note = Note::None;
+    /// What follows a warning in so long (s): out of the race, or only back to the pits
+    std::optional<double> within{};
+    bool outNext = false;
+    /// The others drive through the car from here on
+    bool ghostForGood = false;
+    /// `other` is the player, where that isn't who it is about
+    bool otherIsPlayer = false;
+    /// A message to everybody
+    bool toAll = false;
+    std::string text{};
 
     bool operator==(const RaceCall&) const = default;
 };

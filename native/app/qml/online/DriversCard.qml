@@ -162,7 +162,7 @@ Card {
                         width: parent.width
                         elide: Text.ElideRight
                         role: "hint"
-                        text: line.is.car ?? ""
+                        text: [line.is.number ? "#" + line.is.number : "", line.is.team, line.is.car].filter(Boolean).join(" · ")
                     }
                 }
                 Row {
@@ -186,6 +186,13 @@ Card {
                         size: "sm"
                         icon: "host"
                         text: "Host"
+                    }
+                    Badge {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: line.is.director === true && !line.is.host
+                        size: "sm"
+                        tone: "info"
+                        text: "Race director"
                     }
                     Badge {
                         anchors.verticalCenter: parent.verticalCenter
@@ -222,6 +229,29 @@ Card {
                         variant: "ghost"
                         text: "Change car"
                         onClicked: card.picksCar = !card.picksCar
+                    }
+                    Button {
+                        objectName: "roomCalls" + line.index
+                        visible: line.is.inRace === true
+                        size: "sm"
+                        text: "Calls"
+                        onClicked: directorCard.ask(line.is.peer)
+                    }
+                    Button {
+                        objectName: "roomEntry" + line.index
+                        visible: card.hosts && !line.is.computer && !card.status.racing
+                        size: "sm"
+                        variant: "ghost"
+                        text: "Number"
+                        onClicked: entryCard.ask(line.is)
+                    }
+                    Button {
+                        objectName: "roomDirector" + line.index
+                        visible: card.hosts && !line.is.me && !line.is.computer && !card.status.racing
+                        size: "sm"
+                        variant: "ghost"
+                        text: line.is.director ? "Not director" : "Make director"
+                        onClicked: card.room.setDirector(line.is.peer, !line.is.director)
                     }
                     Button {
                         objectName: "roomKick" + line.index
@@ -402,6 +432,16 @@ Card {
         cancelLabel: card.status.qualifying ? "Keep qualifying" : "Keep racing"
         icon: "warning"
         onConfirmed: card.room.end()
+    }
+    EntryCard {
+        id: entryCard
+
+        room: card.room
+    }
+    DirectorCard {
+        id: directorCard
+
+        room: card.room
     }
     ConfirmDialog {
         id: kickCard

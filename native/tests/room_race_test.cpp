@@ -6,10 +6,13 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -61,6 +64,16 @@ net::RaceStart startOf(const Json& from) {
     if (from.contains("qualifying"))
         for (auto& times = out.qualifying.emplace(); const Json& time : from.at("qualifying"))
             times.push_back({.peer = time.at("peer"), .lap = maybe(time.at("ms"))});
+    if (from.contains("rules")) {
+        const Json& rules = from.at("rules");
+        out.rules = net::RoomRules{.preset = rules.at("preset"),
+                                   .trackLimits = false,
+                                   .penalties = rules.at("penalties"),
+                                   .damage = "off",
+                                   .stewards = rules.at("stewards"),
+                                   .racingLine = std::nullopt,
+                                   .pitStops = rules.value("pitStops", 0)};
+    }
     if (from.contains("ghostedPeers"))
         out.ghosted = from.at("ghostedPeers").get<std::vector<std::string>>();
     if (from.contains("probationPeers"))
@@ -111,7 +124,111 @@ net::RejoinRecord recordOf(const Json& from) {
         out.laps.push_back(maybe(lap));
     out.best = maybe(from, "best");
     out.penalty = from.value("pen", 0.0);
+    if (from.contains("serve"))
+        for (const Json& one : from.at("serve"))
+            out.toServe.push_back({.call = one.at("n"), .laps = one.at("laps")});
+    out.stops = from.value("stops", 0);
     return out;
+}
+
+template <class T, std::size_t N> T named(const std::array<std::string_view, N>& words, const Json& word) {
+    const auto it = std::ranges::find(words, word.get<std::string>());
+    REQUIRE(it != words.end());
+    return static_cast<T>(it - words.begin());
+}
+
+net::Call callOf(const Json& from) {
+    net::Call out{.number = from.at("n"),
+                  .kind = named<net::CallKind>(net::kCallWords, from.at("kind")),
+                  .reason = named<net::CallReason>(net::kReasonWords, from.at("reason")),
+                  .peer = from.at("peer"),
+                  .at = from.at("atS"),
+                  .seconds = maybe(from, "seconds"),
+                  .ghostFor = maybe(from, "ghostS"),
+                  .ghostUntil = maybe(from, "ghostUntilS"),
+                  .nextIn = maybe(from, "inS"),
+                  .toAll = from.value("all", false)};
+    if (from.contains("other"))
+        out.other = from.at("other").get<std::string>();
+    if (from.contains("next"))
+        out.next = named<net::CallKind>(net::kCallWords, from.at("next"));
+    if (from.contains("withinLaps"))
+        out.withinLaps = from.at("withinLaps").get<int>();
+    if (from.contains("clears"))
+        out.settles = from.at("clears").get<int>();
+    if (from.contains("text"))
+        out.text = from.at("text").get<std::string>();
+    return out;
+}
+
+net::RaceFlagKind flagNamed(const std::string& word) {
+    return word == "green" ? net::RaceFlagKind::Green
+           : word == "fcy" ? net::RaceFlagKind::FullCourseYellow
+           : word == "vsc" ? net::RaceFlagKind::VirtualSafetyCar
+           : word == "red" ? net::RaceFlagKind::Red
+                           : net::RaceFlagKind::Chequered;
+}
+
+std::optional<net::RaceFlagShown> flagOf(const Json& from) {
+    if (from.is_null())
+        return std::nullopt;
+    net::RaceFlagShown out{.race = from.at("id"),
+                           .kind = flagNamed(from.at("kind")),
+                           .number = from.at("n"),
+                           .at = from.at("atS")};
+    if (from.contains("limitKmh"))
+        out.limitKmh = from.at("limitKmh").get<int>();
+    if (from.contains("laps"))
+        out.laps = from.at("laps").get<int>();
+    out.greenAt = maybe(from, "greenAtS");
+    return out;
+}
+
+std::vector<double> numbersOf(const std::optional<net::RaceFlagShown>& flag) {
+    if (!flag)
+        return {};
+    return {static_cast<double>(flag->kind),
+            static_cast<double>(flag->number),
+            flag->at,
+            static_cast<double>(flag->limitKmh.value_or(-1)),
+            static_cast<double>(flag->laps.value_or(-1)),
+            flag->greenAt.value_or(-1.0)};
+}
+
+net::DirectorOrder orderOf(const Json& from) {
+    const std::string kind = from.at("kind");
+    net::DirectorOrder out;
+    out.kind = kind == "clear" ? net::CallKind::Cleared : named<net::CallKind>(net::kCallWords, kind);
+    out.seconds = from.value("seconds", 0);
+    if (from.contains("n"))
+        out.number = from.at("n").get<int>();
+    out.text = from.value("text", "");
+    out.toAll = from.value("all", false);
+    return out;
+}
+
+/// Of a car, for the host's steward: id, when sent and come, across, along, speed, km/h, brake, lap, race,
+/// flags
+void tellSteward(net::RoomRace& race, const Json& row, std::size_t i) {
+    const auto next = [&row, &i]() -> const Json& { return row.at(i++); };
+    net::CarPacket packet;
+    packet.peer = next();
+    packet.at = next();
+    const double arrival = next();
+    packet.position[0] = next();
+    packet.position[2] = next();
+    packet.velocity[2] = next();
+    packet.speedKmh = next();
+    packet.brake = next();
+    packet.throttle = 0.5;
+    packet.along = next();
+    net::RaceProgress& said = packet.info.race.emplace();
+    said.race = race.start().id;
+    said.distance = next();
+    const unsigned flags = next();
+    packet.inPits = (flags & 1U) != 0;
+    packet.offTrack = (flags & 2U) != 0;
+    race.hear(packet.peer, packet, arrival);
 }
 
 /// A row of what is heard of a car, as the tool writes it
@@ -176,7 +293,7 @@ double seatOf(const std::string& peer, std::size_t racers) {
 }
 
 void write(Written& out, const lcd::RaceState& state, const std::vector<net::RoomRace::Driver>& drivers,
-           double now, bool looksOn, std::size_t racers) {
+           double now, bool looksOn, std::size_t racers, bool controlled) {
     using Phase = lcd::RaceState::Phase;
     out.add(state.phase == Phase::Lights   ? 0
             : state.phase == Phase::Racing ? 1
@@ -197,9 +314,47 @@ void write(Written& out, const lcd::RaceState& state, const std::vector<net::Roo
     for (const auto& side : {state.splits.ahead, state.splits.behind})
         out.add(side ? side->gap : kNone, side ? number(side->grew) : kNone);
     out.add(!state.blue ? 0 : state.blue->warned ? 2 : 1);
-    for (const lcd::RaceCall& call : state.calls)
+    for (const lcd::RaceCall& call : state.calls) {
+        using Kind = lcd::RaceCall::Kind;
+        using Flag = lcd::RaceCall::Flag;
+        constexpr std::uint64_t kCalled = 2'000'000;
+        if (call.kind != Kind::Note && call.id > kCalled) {
+            out.add(200, call.id - kCalled, call.within.value_or(0.0));
+            continue;
+        }
+        if (call.kind == Kind::Warning) {
+            out.add(300, 2, 0);
+            continue;
+        }
+        if (call.kind != Kind::Note) {
+            const bool ends = call.flag == Flag::SafetyCarEnding || call.flag == Flag::RedEnding ||
+                              call.flag == Flag::FullCourseYellowEnding;
+            out.add(300,
+                    call.kind == Kind::Green || ends                                      ? 1
+                    : call.flag == Flag::SafetyCar || call.flag == Flag::FullCourseYellow ? 0
+                                                                                          : 3,
+                    ends ? call.seconds : call.limit);
+            continue;
+        }
         out.add(call.note == lcd::RaceCall::Note::LetThrough ? lcd::RaceCall::Note::NewDriver : call.note,
                 call.limit);
+    }
+    if (controlled) {
+        const auto& flag = state.directorFlag;
+        out.add(-10, flag ? static_cast<double>(flag->kind) : kNone);
+        if (flag)
+            out.add(number(flag->greenIn), flag->limit, flag->lap, yes(flag->tooFast));
+        out.add(yes(state.safetyCar.has_value()));
+        if (state.safetyCar)
+            out.add(yes(state.safetyCar->ending), state.safetyCar->spare, state.safetyCar->grace,
+                    state.safetyCar->speed);
+        out.add(yes(state.yellow != lcd::Yellow::None), yes(state.toServe.has_value()));
+        if (state.toServe)
+            out.add(yes(state.toServe->stops), state.toServe->seconds, state.toServe->laps,
+                    state.toServe->more);
+        out.add(state.owed ? seatOf(drivers[state.owed->car].peer, racers) : kNone,
+                state.owed ? state.owed->left : kNone, state.owed ? state.owed->share : kNone);
+    }
     out.add(-2, yes(state.closed), yes(state.official));
     for (const lcd::RaceResult& it : state.results)
         out.add(seatOf(drivers[it.car].peer, racers), number(it.time), number(it.gap), it.lapsDown, it.laps,
@@ -213,6 +368,8 @@ void write(Written& out, const net::RoomRace::Letter& letter, std::size_t racers
                 yes(finish->disqualified), finish->trackLimits);
         return;
     }
+    if (!std::holds_alternative<net::Result>(letter))
+        return;
     const auto& result = std::get<net::Result>(letter);
     out.add(-5, yes(result.final));
     for (const net::ResultRow& row : result.rows)
@@ -241,7 +398,10 @@ std::string play(const Json& game) {
         all.push_back(driverOf(one));
     net::RoomRace race(start, lap, driverOf(game.at("own")), roster, looksOn);
     if (game.at("host"))
-        race.keepBook();
+        race.keepBook({.pitLane = !game.at("pit").is_null(),
+                       .exempt = game.value("exempt", std::vector<std::string>{})});
+    const bool controlled = game.value("controlled", false);
+    std::size_t called = 0;
     if (late)
         race.beginReturn();
     else if (!looksOn)
@@ -271,6 +431,25 @@ std::string play(const Json& game) {
                 race.takeFinish(event.at(1), finishOf(event.at(2)));
             else if (what == "result")
                 race.take(resultOf(event.at(1)));
+            else if (what == "call")
+                race.takeCall(callOf(event.at(1)), event.at(2));
+            else if (what == "flag")
+                race.setFlag(flagOf(event.at(1)));
+            else if (what == "breach")
+                race.takeBreach(
+                    event.at(1),
+                    {.race = start.id, .flag = event.at(2).at("n"), .why = event.at(2).at("why")});
+            else if (what == "direct")
+                CHECK(race.direct(event.at(1), orderOf(event.at(2))) == event.at(3).get<bool>());
+            else if (what == "wave") {
+                const Json& order = event.at(1);
+                CHECK(numbersOf(race.wave(
+                          {.kind = flagNamed(order.at("kind")), .limitKmh = order.value("limitKmh", 80)})) ==
+                      numbersOf(flagOf(event.at(2))));
+            } else if (what == "touch")
+                race.touched(event.at(1), event.at(2), event.at(3), event.at(4), event.at(3));
+            else if (what == "hear")
+                tellSteward(race, event, 1);
             else if (what == "record") {
                 const std::optional<net::RejoinRecord> record = race.recordOf(event.at(1));
                 CHECK(record.has_value() == !event.at(2).is_null());
@@ -280,6 +459,12 @@ std::string play(const Json& game) {
                     CHECK(record->laps == theirs.laps);
                     CHECK(record->best == theirs.best);
                     CHECK(record->penalty == theirs.penalty);
+                    CHECK(record->stops == theirs.stops);
+                    REQUIRE(record->toServe.size() == theirs.toServe.size());
+                    for (std::size_t k = 0; k < theirs.toServe.size(); k++) {
+                        CHECK(record->toServe[k].call == theirs.toServe[k].call);
+                        CHECK(record->toServe[k].laps == theirs.toServe[k].laps);
+                    }
                 }
             }
         });
@@ -307,7 +492,10 @@ std::string play(const Json& game) {
             each([&](const std::string& what, const Json& event) {
                 if (what == "on")
                     race.goOn(event.at(1));
-                else if (what == "spoil")
+                else if (what == "box") {
+                    CHECK(race.goesToPits());
+                    race.putBack(event.at(1));
+                } else if (what == "spoil")
                     race.spoilLap();
                 else if (what == "retire")
                     race.retire(lcd::OutReason::Damage);
@@ -320,7 +508,7 @@ std::string play(const Json& game) {
                                                       .penalty = penalty,
                                                       .disqualified = penalty > 25.0,
                                                       .strikes = static_cast<int>(penalty / 5.0)});
-            write(out, state, race.drivers(), race.clock().now, looksOn, start.grid.size());
+            write(out, state, race.drivers(), race.clock().now, looksOn, start.grid.size(), controlled);
         }
         const net::RaceProgress said = race.progress();
         if (!kept) {
@@ -328,11 +516,35 @@ std::string play(const Json& game) {
                     number(said.last), number(said.penalty), said.lapsAtTimeUp ? *said.lapsAtTimeUp : kNone,
                     yes(said.retired));
             race.see(seen, project);
+            if (frame.size() > 9)
+                tellSteward(race, frame.at(9), 0);
+            if (controlled) {
+                race.judge(now);
+                race.watchFlags(std::max(30.0, frame.at(2).get<double>()) * 3.6, 0.0, {});
+            }
             for (const net::RemoteCar& car : cars)
                 out.add(yes(race.opensTo(car.peer)));
         }
         for (const net::RoomRace::Letter& letter : race.letters())
             write(out, letter, start.grid.size());
+        if (controlled) {
+            const std::vector<net::Call> calls = race.calls().all();
+            const auto seat = [](const std::string& peer) {
+                return peer.front() == 'w' ? 100.0 : std::stod(peer.substr(1));
+            };
+            if (calls.size() != std::exchange(called, calls.size()))
+                for (const net::Call& it : calls)
+                    out.add(-7, it.number, it.kind, it.reason, seat(it.peer), it.at,
+                            it.other ? seat(*it.other) : kNone, number(it.seconds), number(it.ghostFor),
+                            number(it.ghostUntil), it.next ? static_cast<double>(*it.next) : kNone,
+                            number(it.nextIn), it.withinLaps ? *it.withinLaps : kNone,
+                            it.settles ? *it.settles : kNone, it.text.value_or("").size(), yes(it.toAll));
+            std::vector<net::RoomRace::Owes> owed = race.toServe();
+            std::ranges::sort(owed, {}, [](const net::RoomRace::Owes& it) { return it.call.number; });
+            for (const net::RoomRace::Owes& it : owed)
+                out.add(-8, it.call.number, seat(it.call.peer), yes(it.call.kind == net::CallKind::StopGo),
+                        it.call.seconds.value_or(0.0), it.laps ? *it.laps : kNone);
+        }
         if (goesOn)
             out.add(-6, yes(*goesOn));
 
@@ -383,7 +595,7 @@ struct Two {
     explicit Two(bool hosts = false, net::RaceStart start = started()) : race(start, 1000.0, me(), roster()) {
         race.setPresent({"me", "it"});
         if (hosts)
-            race.keepBook();
+            race.keepBook({.pitLane = false});
         race.lineUp(990.0);
     }
     static net::RaceStart started() {

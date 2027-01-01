@@ -8,10 +8,13 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -22,10 +25,11 @@ namespace lcd::net {
 /// `drive-session.ts` do between a room and a `MultiplayerRace`)
 class RaceDesk {
 public:
-    explicit RaceDesk(Room& room) : room_(room) {}
+    explicit RaceDesk(Room& room);
 
     /// The circuit that is driven, which has to live as long; or none
-    void setRoad(const Track* track, std::string trackId);
+    /// @param pitLane it has one to stop in
+    void setRoad(const Track* track, std::string trackId, bool pitLane = false);
 
     // ---- For the player's car to do ----
 
@@ -41,6 +45,8 @@ public:
         std::string carClass;
         /// `OwnRace::Start::backAt`
         std::optional<double> backAt;
+        /// Of every car
+        int stops = 0;
         /// The host's: the computer's drivers, for its computer to run
         struct Computers {
             /// Each one's on the grid, 0 for the front
@@ -57,7 +63,9 @@ public:
     struct Qualifies {};
     /// It isn't in a race any more
     struct Leaves {};
-    using Order = std::variant<Begins, Qualifies, Leaves>;
+    /// To its box, by race control's word; where there is none it stands still where it is
+    struct ToPits {};
+    using Order = std::variant<Begins, Qualifies, Leaves, ToPits>;
     std::vector<Order> orders() { return std::exchange(orders_, {}); }
 
     // ---- As time goes by ----
@@ -67,12 +75,23 @@ public:
         const DriveState& car;
         /// Its laps count for nothing in qualifying
         bool autopilot = false;
+        /// Its own racing speed where it is (m/s), as far as known
+        std::optional<double> usual{};
     };
     /// Once a picture, before the room's `frame`
     /// @param now of the room's clock (ms)
     void follow(double now, const Own* own);
     /// After it
-    void see(std::span<const RemoteCar* const> cars);
+    /// @param packet what this car just told the others, if it did
+    void see(std::span<const RemoteCar* const> cars, const CarPacket* packet = nullptr);
+    /// How fast another car races there itself (m/s), for the yellow flag: by its model's name
+    void setUsual(std::function<std::optional<double>(const std::string& vehicle, double s)> usual) {
+        usual_ = std::move(usual);
+    }
+    /// One of the computer's drivers, run here: for race control
+    void heard(const CarPacket& packet);
+    /// This player's car touched another's, or one of the computer's touched somebody's
+    void touched(const std::string& own, const std::string& other, double closing);
 
     // ---- The computer's drivers, on the host's computer ----
 
@@ -113,6 +132,10 @@ public:
 
     // ---- What the player does ----
 
+    /// As the race's director: about a driver, or a message to all
+    /// @returns whether it can be done now
+    bool direct(const std::string& peer, const DirectorOrder& order);
+    bool wave(const FlagOrder& order);
     /// Out of the race. A host who has finished goes alone while the others still race; before that it ends
     /// for all
     void leave();
@@ -125,10 +148,15 @@ private:
     void follow(const DriveState& car);
     void time(const Own* own);
     void tellPresent(RoomRace& race) const;
+    /// This player's, or the one that the host still keeps
+    RoomRace* raceOf(std::string_view id);
+    std::vector<RoadYellow::Car> onRoad(std::span<const RemoteCar* const> cars) const;
+    bool isJudged() const;
 
     Room& room_;
     const Track* track_ = nullptr;
     std::string trackId_;
+    bool pitLane_ = false;
     std::vector<Order> orders_;
     double now_ = 0.0;
 
@@ -139,6 +167,13 @@ private:
     /// The car is where the order put it
     bool placed_ = false;
     std::size_t calls_ = 0;
+    /// As it was sent to its box: how often it had been put somewhere
+    std::optional<std::uint64_t> goesFrom_;
+    std::uint64_t placements_ = 0;
+    std::optional<double> ownUsual_;
+    std::function<std::optional<double>(const std::string&, double)> usual_;
+    /// When each pair was last reported (ms)
+    std::map<std::pair<std::string, std::string>, double> touches_;
     int spoilt_ = 0;
     std::vector<RoomDriver> computers_;
     /// Whose finish or end has been told

@@ -1190,6 +1190,18 @@ Item {
             slim: hud.model.noticesCompact
         }
         Race.FlagNotice {
+            objectName: "directorFlag"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.director
+            slim: hud.model.noticesCompact
+        }
+        Race.FlagNotice {
+            objectName: "toServe"
+            anchors.horizontalCenter: parent.horizontalCenter
+            call: hud.race.toServe
+            slim: hud.model.noticesCompact
+        }
+        Race.FlagNotice {
             objectName: "flagNotice"
             anchors.horizontalCenter: parent.horizontalCenter
             call: layout.item?.ownCalls ? ({}) : hud.race.flag

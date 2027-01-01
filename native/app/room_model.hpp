@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/entry_list.hpp"
 #include "app/online_session.hpp"
 #include "app/package_hashes.hpp"
 #include "content/game_content.hpp"
@@ -32,8 +33,12 @@ class RoomModel : public QObject {
     /// host has it)}
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
     /// [{peer, name, code, colour, me, host, car, ready, lap, wrongCar, relayed, trip, loss, steps,
-    /// computer}], the computer's drivers after the others
+    /// computer, number, team, director}], the computer's drivers after the others
     Q_PROPERTY(QVariantList players READ players NOTIFY playersChanged)
+    /// While this player directs the race that is on: {can, hosts, kind, drawn, words, neutral, ending,
+    /// limits, stopGos}; the drivers then have {inRace, calls: [{number, at, text, open}], owes, penalty,
+    /// disqualified}
+    Q_PROPERTY(QVariantMap control READ control NOTIFY controlChanged)
     /// By the names that `set` takes, in its words; and what is only read: circuit, circuitQuality, distance,
     /// cars, carsHint
     Q_PROPERTY(QVariantMap choices READ choices NOTIFY choicesChanged)
@@ -66,12 +71,14 @@ public:
     };
     explicit RoomModel(Hooks hooks, QObject* parent = nullptr);
 
-    /// The last room of one's own is kept in this file
+    /// The last room of one's own is kept in this file, and its drivers' numbers and teams in "entries.json"
+    /// beside
     void useFile(std::filesystem::path file);
 
     bool possible() const { return OnlineSession::possible(); }
     QVariantMap status() const { return status_; }
     QVariantList players() const { return players_; }
+    QVariantMap control() const { return control_; }
     QVariantMap choices() const { return choices_; }
     QVariantMap warnings() const { return warnings_; }
     QVariantList cars() const { return cars_; }
@@ -105,6 +112,18 @@ public:
     Q_INVOKABLE void end();
     Q_INVOKABLE void remove(const QString& peer);
     Q_INVOKABLE void switchCircuit();
+    /// @returns why it can't be, or ""
+    Q_INVOKABLE QString setEntry(const QString& peer, const QString& number, const QString& team);
+    Q_INVOKABLE void setDirector(const QString& peer, bool on);
+    // As the race's director: whether it can be done
+    /// @param kind "time", "drive_through", "stop_go", "warning", "pits", "dq", "message" or "clear"
+    /// @param number seconds; or the call that is cleared, 0 for all
+    Q_INVOKABLE bool direct(const QString& peer, const QString& kind, int number, const QString& words);
+    Q_INVOKABLE bool tellAll(const QString& words);
+    /// @param kind "green", "fcy", "vsc", "red" or "chequered"
+    Q_INVOKABLE bool wave(const QString& kind, int limit);
+    /// The host's: another race, in the order the cars are in or from the grid
+    Q_INVOKABLE void startAgain(bool inOrder);
     Q_INVOKABLE void switchCar(const QString& id);
 
     /// Each time the room has gone on. It may be over after that (`over`)
@@ -121,6 +140,7 @@ public:
 signals:
     void statusChanged();
     void playersChanged();
+    void controlChanged();
     void choicesChanged();
     void warningsChanged();
     void carsChanged();
@@ -135,10 +155,14 @@ private:
     void hear(OnlineSession& session);
     void show(OnlineSession* session, Clock::time_point now);
     QVariantMap statusOf(const OnlineSession* session, Clock::time_point now);
-    void showPlayers(const net::Room& room);
+    void showPlayers(const OnlineSession& session);
+    void showControl(const OnlineSession& session);
+    /// What its director sees of a driver in the race that is on
+    void addCalls(QVariantMap& row, const std::string& peer, const net::RoomRace& race) const;
     void showChoices(const net::Room& room);
     void showWarnings(const net::Room& room);
     void keep(const net::Room& room);
+    std::function<net::Room::Entry(const std::string&)> entriesOf() const;
     void tellLeft(const QString& title, const QString& body, const QString& todo);
     /// The host's settings, which are free to change
     bool isOpen(const net::Room& room) const;
@@ -151,6 +175,10 @@ private:
     std::string kept_;
     QVariantMap status_;
     QVariantList players_;
+    QVariantMap control_;
+    EntryList entries_;
+    /// The one that has them
+    const OnlineSession* hosted_ = nullptr;
     QVariantMap choices_;
     QVariantMap warnings_;
     QVariantList cars_;

@@ -92,6 +92,12 @@ Item {
             width: parent.width
             scene: page.scene
         }
+        RaceControlCard {
+            objectName: "raceControlCard"
+            visible: page.room.control.can === true
+            width: parent.width
+            room: page.room
+        }
         Disclosure {
             objectName: "roomMore"
             x: 8

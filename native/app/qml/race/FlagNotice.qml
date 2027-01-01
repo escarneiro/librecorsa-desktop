@@ -2,7 +2,8 @@ import QtQuick
 import "../ui"
 
 // A flag that is out, at the HUD's top centre: its badge, what to do, and behind the virtual safety car the seconds to
-// spare (the web's RaceIncidentFeed.tsx). `call` is RaceModel's `safetyCar` or `flag`.
+// spare (the web's RaceIncidentFeed.tsx); or what is to be served in the pits. `call` is RaceModel's `safetyCar`,
+// `flag`, `director` or `toServe`.
 Item {
     id: notice
 
@@ -25,6 +26,15 @@ Item {
         thick: notice.call.big === true && notice.call.ring === "info"
         urgent: notice.call.urgent === true
     }
+    Component {
+        id: cloth
+
+        Flag {
+            size: notice.big ? 20 : 16
+            pole: Theme.badgeLook(notice.call.tone ?? "neutral", "solid").ink
+            kind: notice.call.flag || "yellow"
+        }
+    }
     Row {
         id: words
 
@@ -37,16 +47,13 @@ Item {
             tone: notice.call.tone ?? "neutral"
             variant: "solid"
             size: notice.big ? "lg" : "sm"
-            leading: Flag {
-                size: notice.big ? 20 : 16
-                pole: Theme.badgeLook(notice.call.tone ?? "neutral", "solid").ink
-                kind: notice.call.flag ?? "yellow"
-            }
+            icon: notice.call.icon ?? ""
+            leading: notice.call.icon ? null : cloth
             text: notice.call.badge ?? ""
         }
         UiText {
             anchors.verticalCenter: parent.verticalCenter
-            visible: notice.plate
+            visible: notice.plate && text !== ""
             role: "data"
             size: notice.slim ? 13 : 16
             lineHeightFactor: 1

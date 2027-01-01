@@ -50,6 +50,8 @@ public:
         bool flag = false;
         /// It ends after so many laps, once that is known and not as it began
         std::optional<int> lastLap{};
+        /// The race director's virtual safety car is out
+        bool safetyCar = false;
         // Of the host's car: nobody drives it, it lets all through, its race is over
         bool away = false;
         bool lets = false;
@@ -84,6 +86,11 @@ public:
         /// It lets all through: it stands about, is in the pits or out
         bool lets = false;
         bool inPits = false;
+        /// Another player's car that it touched last (`ReplayCar::id`), how fast (m/s), and how many such
+        /// touches there were
+        int touched = 0;
+        double touchSpeed = 0.0;
+        std::uint64_t touches = 0;
     };
     Reading reading(std::size_t driver) const;
     /// What happened among them and with the host's car in the last `drive`
@@ -117,6 +124,13 @@ private:
     ClearHold hold_;
     LappedPairs lapped_;
     std::size_t touches_ = 0;
+    struct Touch {
+        int car = 0;
+        double speed = 0.0;
+        std::uint64_t times = 0;
+    };
+    /// By driver, each one's last
+    std::vector<Touch> touched_;
 };
 
 } // namespace lcd

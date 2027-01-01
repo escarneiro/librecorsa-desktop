@@ -12,7 +12,16 @@
 namespace lcd {
 
 /// Why a car is out of its race
-enum class OutReason { Damage, Collision, Wall, Suspension, TrackLimits, TimeLimit, Disconnected };
+enum class OutReason {
+    Damage,
+    Collision,
+    Wall,
+    Suspension,
+    TrackLimits,
+    TimeLimit,
+    Disconnected,
+    RaceControl
+};
 
 enum class DamageLevel { Off, Reduced, Full };
 /// By its name in the settings: "off", "reduced" or "full"

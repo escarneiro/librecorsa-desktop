@@ -3820,13 +3820,14 @@ void SceneControls::joinRoad() {
     if (listed != nullptr)
         if (const ManifestSkin* worn = wornSkin(*listed, settings_.carSkins))
             skin = static_cast<std::size_t>(worn - listed->skins.data());
-    online_->setRoad(OnlineSession::Driven{
-        .track = *track_,
-        .car = *data_,
-        .trackId = trackId_,
-        .carId = carId_,
-        .skin = skin,
-        .skins = listed != nullptr ? std::max<std::size_t>(listed->skins.size(), 1) : 1});
+    online_->setRoad(
+        OnlineSession::Driven{.track = *track_,
+                              .car = *data_,
+                              .trackId = trackId_,
+                              .carId = carId_,
+                              .skin = skin,
+                              .skins = listed != nullptr ? std::max<std::size_t>(listed->skins.size(), 1) : 1,
+                              .pitLane = track_->data().pitLane.has_value()});
 }
 
 std::vector<net::SharedRoad::Look> SceneControls::onlineLooks() const {
@@ -3998,6 +3999,9 @@ void SceneControls::takeRoomOrders() {
     for (const net::RaceDesk::Order& order : online_->desk().orders()) {
         if (const auto* begins = std::get_if<net::RaceDesk::Begins>(&order)) {
             roomStart_ = *begins;
+        } else if (std::holds_alternative<net::RaceDesk::ToPits>(order)) {
+            if (live_)
+                live_->sendToBox();
         } else if (std::holds_alternative<net::RaceDesk::Leaves>(order)) {
             roomStart_.reset();
             if (!live_)
@@ -4052,6 +4056,7 @@ void SceneControls::startRoomRace(const net::RaceDesk::Begins& begins) {
                          .byHand = !begins.rolling && !settings_.autoGearbox &&
                                    begins.manualStart.value_or(settings_.race.launch == "manual"),
                          .penalties = rules.penalties,
+                         .stops = begins.stops,
                          .limits = limitsRules(carClass_, rules.preset,
                                                rules.trackLimits && rules.penalties ? "auto" : "off"),
                          .damage = damageLevelNamed(rules.damage),

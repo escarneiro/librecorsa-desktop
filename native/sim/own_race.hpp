@@ -37,6 +37,8 @@ public:
         bool byHand = false;
         /// Mistakes cost time
         bool penalties = true;
+        /// That each car has to make in the pits
+        int stops = 0;
         LimitsRules limits{};
         DamageLevel damage = DamageLevel::Off;
         /// Back in a race that goes on: from the car's box, or without a pit lane from here on the lap (m)
@@ -64,6 +66,8 @@ public:
         bool flag = false;
         std::optional<int> lastLap{};
         bool lets = false;
+        /// The race director's virtual safety car is out
+        bool safetyCar = false;
     };
     struct Reading {
         std::uint64_t run = 0;

@@ -17,8 +17,9 @@ std::string flagWords(RaceCall::Flag flag) {
         return "VSC";
     case RaceCall::Flag::DoubleYellow:
         return "double yellow";
-    case RaceCall::Flag::Yellow:
-    case RaceCall::Flag::None:
+    case RaceCall::Flag::FullCourseYellow:
+        return "full-course yellow";
+    default:
         break;
     }
     return "yellow";
@@ -50,11 +51,33 @@ std::string whyOf(const RaceCall& call, const std::string& other) {
     case RaceFault::Passed:
         return "Overtaking under " + flagWords(call.flag) + " · " + other;
     case RaceFault::BlueFlag:
-        return "Ignoring blue flag · " + other;
+        return other.empty() ? "Ignoring the blue flag" : "Ignoring blue flag · " + other;
     case RaceFault::TooFast:
         return "VSC delta infringement";
     case RaceFault::TooFastAtEnd:
         return "VSC delta negative at green flag";
+    case RaceFault::Punt:
+        return "Hitting " + other + " from behind under braking";
+    case RaceFault::Contact:
+        return "Repeated contact";
+    case RaceFault::Weaving:
+        return "More than one change of direction";
+    case RaceFault::WrongWay:
+        return "Driving the wrong way";
+    case RaceFault::Blocking:
+        return "Stopped on track too long";
+    case RaceFault::IncidentLimit:
+        return "Too many collisions";
+    case RaceFault::Director:
+        return "Race director's decision";
+    case RaceFault::YellowSpeeding:
+        return "Speeding under the full-course yellow";
+    case RaceFault::RedSpeeding:
+        return "Speeding under the red flag";
+    case RaceFault::NeutralPass:
+        return "Overtaking under the full-course yellow or safety car";
+    case RaceFault::Unserved:
+        return "Penalty not served in time";
     case RaceFault::None:
         break;
     }
@@ -83,6 +106,67 @@ RaceCallText noteText(const RaceCall& call) {
     return {};
 }
 
+/// A warning, told to the one who drives so or to somebody who watches
+RaceCallText warningText(const RaceCall& call, bool player, const std::string& name,
+                         const std::string& other) {
+    if (call.why == RaceFault::Passed)
+        return {"Overtake under " + flagWords(call.flag), "Give the place back to " + other};
+    if (player && call.why == RaceFault::BlueFlag)
+        return {"Blue flag warning", "Let " + other + " through"};
+    if (call.why == RaceFault::Contact)
+        return {"Warning", "Contact with " + (call.otherIsPlayer ? name : other)};
+    const bool wrongWay = call.why == RaceFault::WrongWay;
+    if (player && (wrongWay || call.why == RaceFault::Blocking)) {
+        std::string detail = wrongWay ? "Turn around" : "Keep moving or pull off track";
+        if (call.within && *call.within > 0.0)
+            detail += (call.outNext ? " · removed from race in " : " · sent to pits in ") +
+                      js::toFixed(*call.within, 0) + " s";
+        return {wrongWay ? "Wrong way" : "Stopped on track", detail};
+    }
+    return {player ? "Warning" : name + " · Warning", whyOf(call, other)};
+}
+
+RaceCallText flagText(const RaceCall& call) {
+    const std::string green = "Green in " + js::toFixed(call.seconds, 0) + " s";
+    const std::string limit = js::toFixed(call.limit, 0);
+    switch (call.flag) {
+    case RaceCall::Flag::SafetyCar:
+        return {"Virtual Safety Car", "Maintain positive delta · no overtaking"};
+    case RaceCall::Flag::SafetyCarEnding:
+        return {"VSC ending", call.seconds > 0.0 ? green : "Hold positive delta · prepare for green"};
+    case RaceCall::Flag::DoubleYellow:
+        return {"Double yellow", "Car stopped ahead · slow down, no overtaking"};
+    case RaceCall::Flag::FullCourseYellow:
+        return {"Full-course yellow", "Slow to " + limit + " km/h · no overtaking"};
+    case RaceCall::Flag::FullCourseYellowEnding:
+        return {"Full-course yellow ending", green};
+    case RaceCall::Flag::Red:
+        return {"Red flag", "Race stopped · slow down and return to the pit lane"};
+    case RaceCall::Flag::RedEnding:
+        return {"Race resuming", green};
+    case RaceCall::Flag::Chequered:
+        return {"Chequered flag", "The race ends after lap " + limit};
+    case RaceCall::Flag::Yellow:
+    case RaceCall::Flag::None:
+        break;
+    }
+    switch (call.ahead) {
+    case RaceCall::Ahead::Stopped:
+        return {"Yellow flag", "Car stopped ahead"};
+    case RaceCall::Ahead::Slow:
+        return {"Yellow flag", "Slow car ahead"};
+    case RaceCall::Ahead::WrongWay:
+        return {"Yellow flag", "Car going the wrong way"};
+    case RaceCall::Ahead::OffTrack:
+        return {"Yellow flag", "Car off the track ahead"};
+    case RaceCall::Ahead::Hazard:
+        return {"Yellow flag", "Incident ahead"};
+    case RaceCall::Ahead::None:
+        break;
+    }
+    return {"Yellow flag", "Incident ahead · no overtaking"};
+}
+
 } // namespace
 
 RaceCallText raceCallText(const RaceCall& call, bool player,
@@ -91,35 +175,22 @@ RaceCallText raceCallText(const RaceCall& call, bool player,
     const auto name = [&] { return nameOf(call.car); };
     switch (call.kind) {
     case RaceCall::Kind::Investigation:
-        return {"Contact with " + other, "Under investigation"};
+        // The other one in it may be the player
+        return {"Contact with " + (call.otherIsPlayer ? name() : other), "Under investigation"};
     case RaceCall::Kind::Penalty: {
         if (call.why == RaceFault::TrackLimits)
             return {name() + " disqualified", whyOf(call, other)};
         const std::string seconds = js::toFixed(call.seconds, 0) + " s ";
-        return {player ? seconds + "time penalty" : name() + " · " + seconds + "penalty", whyOf(call, other)};
+        return {player ? seconds + "time penalty" : name() + " · " + seconds + "penalty",
+                whyOf(call, other) + (call.ghostForGood ? " · Ghosted for the rest of the race" : "")};
     }
     case RaceCall::Kind::Warning:
-        if (call.why == RaceFault::Passed)
-            return {"Overtake under " + flagWords(call.flag), "Give the place back to " + other};
-        if (call.why == RaceFault::BlueFlag)
-            return {"Blue flag warning", "Let " + other + " through"};
-        return {player ? "Warning" : name() + " · Warning", whyOf(call, other)};
+        return warningText(call, player, name(), other);
     case RaceCall::Kind::NoAction:
         return {call.why == RaceFault::Passed ? "Position handed back" : "Racing incident",
                 "No further action"};
     case RaceCall::Kind::Flag:
-        switch (call.flag) {
-        case RaceCall::Flag::SafetyCar:
-            return {"Virtual Safety Car", "Maintain positive delta · no overtaking"};
-        case RaceCall::Flag::SafetyCarEnding:
-            return {"VSC ending", "Hold positive delta · prepare for green"};
-        case RaceCall::Flag::DoubleYellow:
-            return {"Double yellow", "Car stopped ahead · slow down, no overtaking"};
-        case RaceCall::Flag::Yellow:
-        case RaceCall::Flag::None:
-            return {"Yellow flag", "Incident ahead · no overtaking"};
-        }
-        break;
+        return flagText(call);
     case RaceCall::Kind::Green:
         if (call.flag == RaceCall::Flag::SafetyCar)
             return {"Green flag", "Track clear · racing resumes"};
@@ -128,15 +199,60 @@ RaceCallText raceCallText(const RaceCall& call, bool player,
         return noteText(call);
     case RaceCall::Kind::Out:
         return {player ? "You are out of the race" : name() + " is out of the race", whyOf(call, other)};
+    case RaceCall::Kind::Disqualified:
+        return {player ? "Disqualified" : name() + " disqualified", whyOf(call, other)};
+    case RaceCall::Kind::ToPits:
+        return {player ? "Sent to the pits" : name() + " sent to the pits", whyOf(call, other)};
+    case RaceCall::Kind::Removed:
+        return {player ? "Removed from the race" : name() + " removed from the race", whyOf(call, other)};
+    case RaceCall::Kind::DriveThrough:
+    case RaceCall::Kind::StopGo: {
+        const std::string what = call.kind == RaceCall::Kind::DriveThrough
+                                     ? "drive-through"
+                                     : js::toFixed(call.seconds, 0) + " s stop-go";
+        if (!player)
+            return {name() + " · " + what, whyOf(call, other)};
+        return {(call.kind == RaceCall::Kind::DriveThrough ? "Drive-through" : what) + " penalty",
+                "Serve it in the pit lane within " + js::toFixed(call.limit, 0) + " laps"};
+    }
+    case RaceCall::Kind::Served:
+        return {player ? "Penalty served" : name() + " · penalty served", {}};
+    case RaceCall::Kind::Rescinded:
+        return {player ? "Penalty rescinded" : name() + " · penalty rescinded",
+                whyOf({.why = RaceFault::Director}, {})};
+    case RaceCall::Kind::Message:
+        return {player || call.toAll ? "Race director" : "Race director to " + name(), call.text};
+    case RaceCall::Kind::Ghosted:
+        return {"Ghosted for " + js::toFixed(call.seconds, 0) + " s",
+                "You pass through other cars until then"};
     }
     return {};
+}
+
+const char* flagNameOf(RaceCall::Flag flag) {
+    switch (flag) {
+    case RaceCall::Flag::DoubleYellow:
+    case RaceCall::Flag::FullCourseYellow:
+    case RaceCall::Flag::FullCourseYellowEnding:
+        return "doubleYellow";
+    case RaceCall::Flag::Red:
+    case RaceCall::Flag::RedEnding:
+        return "red";
+    case RaceCall::Flag::Chequered:
+        return "chequered";
+    default:
+        break;
+    }
+    return "yellow";
 }
 
 const RaceCall* firstCall(std::span<const RaceCall> calls, RaceMessages shows) {
     const auto it = std::ranges::find_if(calls, [shows](const RaceCall& call) {
         return shows == RaceMessages::All ||
                (call.kind != RaceCall::Kind::NoAction && call.kind != RaceCall::Kind::Flag &&
-                call.kind != RaceCall::Kind::Green && call.kind != RaceCall::Kind::Note);
+                call.kind != RaceCall::Kind::Green && call.kind != RaceCall::Kind::Note &&
+                call.kind != RaceCall::Kind::Rescinded && call.kind != RaceCall::Kind::Served &&
+                call.kind != RaceCall::Kind::Ghosted);
     });
     return it == calls.end() ? nullptr : &*it;
 }
@@ -152,6 +268,47 @@ SafetyCarPlate safetyCarPlate(const SafetyCar::Shown& shown) {
               : shown.grace > 0.0 ? "Slow to target"
               : shown.ending      ? "Prepare for green"
                                   : "No overtaking";
+    return out;
+}
+
+DirectorPlate directorPlate(const RaceState::DirectorFlag& flag, double speed) {
+    using Kind = RaceState::DirectorFlag::Kind;
+    DirectorPlate out;
+    out.tooFast = flag.tooFast;
+    out.urgent = flag.tooFast || flag.kind == Kind::Red;
+    const std::string limit = std::to_string(flag.limit);
+    switch (flag.kind) {
+    case Kind::FullCourseYellow:
+        out.flag = "doubleYellow";
+        out.word = "Full-course yellow";
+        out.text = "Slow to " + limit + " km/h · no overtaking";
+        break;
+    case Kind::Red:
+        out.flag = "red";
+        out.word = "Red flag";
+        out.text = "Race stopped · " + limit + " km/h to the pit lane";
+        break;
+    case Kind::Chequered:
+        out.flag = "chequered";
+        out.word = "Chequered flag";
+        out.text = "The race ends after lap " + std::to_string(flag.lap);
+        return out;
+    }
+    if (flag.greenIn)
+        out.text = "Green in " + js::text(std::ceil(*flag.greenIn)) + " s";
+    out.speed = js::text(js::round(speed)) + "/" + limit;
+    return out;
+}
+
+DirectorPlate directorPlate(const RaceState::ToServe& penalty) {
+    DirectorPlate out;
+    out.urgent = true;
+    out.word = penalty.stops ? js::text(penalty.seconds) + " s stop-go penalty" : "Drive-through penalty";
+    out.text = penalty.laps > 0
+                   ? "Serve within " + std::to_string(penalty.laps) + (penalty.laps == 1 ? " lap" : " laps")
+                   : "Serve it this lap";
+    if (penalty.more > 0)
+        out.text += " · " + std::to_string(penalty.more) + " more";
     return out;
 }
 

@@ -67,6 +67,7 @@ private:
     /// @param done set at its end
     const char* tryRoomPage();
     const char* tryOnline(bool& done);
+    const char* tryRaceControl();
     const char* tryDamage();
     /// The HUD's tyres, fuel and electronics against the car's own
     const char* tryBlade();

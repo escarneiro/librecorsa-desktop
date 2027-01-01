@@ -13,8 +13,8 @@
 namespace lcd::net {
 
 /// The official result of a race in a room, kept by its host: each car tells its finish once, and the result
-/// is final when everybody is in, or some time after the first (the web's `official-result.ts`; what race
-/// control adds to it comes with 11.10). Times are the race's own (ms) where nothing else is said
+/// is final when everybody is in, or some time after the first (the web's `official-result.ts`). Times are
+/// the race's own (ms) where nothing else is said
 class ResultBook {
 public:
     explicit ResultBook(const RaceStart& start);
@@ -54,6 +54,19 @@ public:
 
     /// The car won't come home
     bool retire(const std::string& peer);
+    /// What race control has called for a car so far
+    struct Called {
+        /// (s)
+        double penalty = 0.0;
+        bool disqualified = false;
+        bool removed = false;
+
+        bool operator==(const Called&) const = default;
+    };
+    /// @returns whether that is something new
+    bool setCalled(const std::string& peer, const Called& called);
+    /// The chequered flag comes out before its time: nobody runs more laps than this. The first one stands
+    void chequer(int laps);
 
     /// How far a car has come that is still out
     struct Progress {
@@ -65,6 +78,7 @@ public:
 
 private:
     bool onGrid(std::string_view peer) const;
+    Called called(std::string_view peer) const;
 
     std::string race_;
     std::vector<std::string> grid_;
@@ -78,6 +92,8 @@ private:
     double closesAfter_;
     bool final_ = false;
     std::set<std::string, std::less<>> retired_;
+    std::map<std::string, Called, std::less<>> called_;
+    bool chequered_ = false;
 };
 
 } // namespace lcd::net

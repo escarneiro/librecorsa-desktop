@@ -69,6 +69,10 @@ class RaceModel : public QObject {
     Q_PROPERTY(QVariantMap call READ call NOTIFY callChanged)
     /// Behind the virtual safety car: {flag, tone, badge, spare, tooFast, text, ring, urgent}, or empty
     Q_PROPERTY(QVariantMap safetyCar READ safetyCar NOTIFY flagsChanged)
+    /// The flag that a room's race director shows, and what the player has to serve in the pits: as
+    /// `safetyCar`, with {icon} where there is no flag; or empty
+    Q_PROPERTY(QVariantMap director READ director NOTIFY directorChanged)
+    Q_PROPERTY(QVariantMap toServe READ toServe NOTIFY directorChanged)
     /// The flag that is out where the player is: {flag, tone, badge, text, ring, urgent, big}, or empty while
     /// race control says something; a new blue one is big for a moment, whatever it says
     Q_PROPERTY(QVariantMap flag READ flag NOTIFY flagsChanged)
@@ -117,6 +121,8 @@ public:
     QVariantMap card() const { return card_; }
     QVariantMap call() const { return call_; }
     QVariantMap safetyCar() const { return safetyCar_; }
+    QVariantMap director() const { return director_; }
+    QVariantMap toServe() const { return toServe_; }
     QVariantMap flag() const { return flag_; }
     QVariantMap battle() const { return battle_; }
     bool finalLap() const { return finalLap_; }
@@ -137,6 +143,7 @@ signals:
     void cardChanged();
     void callChanged();
     void flagsChanged();
+    void directorChanged();
     void battleChanged();
     void finalLapChanged();
 
@@ -148,7 +155,7 @@ private:
     void showCall(const PlayerSettings& settings);
     /// After showCall
     /// @returns how the blue flag is heard
-    hud::BlueFlagCue::Heard showFlags(const PlayerSettings& settings, double nowMs);
+    hud::BlueFlagCue::Heard showFlags(const PlayerSettings& settings, double speed, double nowMs);
     /// @param fresh the race has moved on since the last time
     /// @param own the player drives: only their own battles count
     void showFeed(bool fresh, bool cards, bool own, double nowMs);
@@ -168,6 +175,8 @@ private:
     QVariantMap card_;
     QVariantMap call_;
     QVariantMap safetyCar_;
+    QVariantMap director_;
+    QVariantMap toServe_;
     QVariantMap flag_;
     hud::BlueFlagCue blueCue_;
     bool blueCalled_ = false;

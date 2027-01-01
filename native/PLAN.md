@@ -15,7 +15,7 @@ commit message.
 
 | Order | Step | Why there |
 | --: | :-- | :-- |
-| **1** | **11.10**, **11.11** Race control and big rooms | **Next.** Private rooms then have all the web's have. They need neither its boards nor its physics |
+| **1** | **11.11** Big rooms and spectators | **Next.** Private rooms then have all the web's have. They need neither its boards nor its physics |
 | 2 | **11.16** Online in the packages, and its whole check | No released build has the rooms yet |
 | 3 | **P.4** The next release | Six circuits, sound, career, replay and rooms are waiting for players |
 | 4 | **14.1** V4: whether, and which revision | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
@@ -37,7 +37,7 @@ commit message.
 | Mods panel, Settings | Import, convert, switch off; .zip, .7z and .rar; what drives, chosen in Settings | 2026-12-31 |
 | **9** Laps, replay, career | Laps kept, ghosts, telemetry page, replay, clips, flashback, career. Telemetry over UDP moved to 13.1 | 2026-12-31 |
 | **10** Sound | Kerbs, road, sound with a place, other cars, spotter, music | 2026-12-31 |
-| **11** Online, as far as 11.9 | Private rooms with races and computer drivers, on the web's own room server | 2026-12-31 |
+| **11** Online, as far as 11.10 | Private rooms with races, computer drivers and race control, on the web's own room server | 2026-12-31 |
 | **15.1** Race control's mended rules | As upstream's of 26 December: a course cut costs at most 30 s, places count only if taken from cars that race, riding a wall costs every 3 s, no passing under the virtual safety car | 2026-12-31 |
 | **C.1** to **C.3** Content | Six circuits that come with the releases, and their credits | 2026-12-31 |
 | **P.1** Packaging | Flatpak, AppImage, Windows zip; `native-0.1.0` and `native-0.2.0` published | 2026-12-29 |
@@ -100,7 +100,6 @@ rooms. The wire format is the same (version 7).
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **11.10** Race control in a room: the stewards, on the computer's drivers too, the race director's calls and flags, required stops and penalties to serve, numbers and teams (`net/steward/` as in `bac648e5e`: nobody is blamed for a car that was spinning before the touch; the computer's drivers keep their places under the room's virtual safety car too, `setRoomVsc`) | L | Made-up incidents are judged as on the web |
 | [ ] | **11.11** Big rooms through the server (over 8 cars), spectators with their cameras and delay | M | 20 made-up cars in a room |
 | [ ] | **11.16** The packages with online play, and the milestone's check: cost, memory, hours in a room, sanitizers, made-up messages by the million | M | Two packages meet in a room; clean |
 | [ ] | **11.12** The boards: switches, the driver's key, laps sent and kept back while there is no network, their ghosts (`board-client.ts`, `board-queue.ts`, `leaderboard.ts`). Waits for 14 and the owner | L | A lap driven here stands on a local server's board, and its ghost comes back |
@@ -217,7 +216,7 @@ driving device. Not planned: what serves phones, touch, browsers or the site, St
 
 ## 7. How we work
 
-1. One step at a time, in the order of section 1. Say "do step 11.10" to start.
+1. One step at a time, in the order of section 1. Say "do step 11.11" to start.
 2. Read the reference for that step first, including its header comment and its `verify-*.ts` suite.
 3. Port behaviour before improving it. Fixes that change results go in separate commits.
 4. A step is done when its check passes and has been run, not when the code compiles.

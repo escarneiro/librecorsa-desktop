@@ -350,6 +350,8 @@ public:
         bool flag = false;
         /// The player's car isn't driven now: for the others it isn't there
         bool playerAway = false;
+        /// The race director's virtual safety car is out
+        bool safetyCar = false;
     };
     std::optional<Shared> shared;
     /// @param guest none while it isn't on the road

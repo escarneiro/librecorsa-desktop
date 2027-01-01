@@ -188,15 +188,15 @@ struct RoomDriver {
 
 /// The flag a race director last showed
 struct RaceFlagShown {
-    std::string race;
+    std::string race{};
     RaceFlagKind kind = RaceFlagKind::Green;
     /// Goes up with each
     int number = 1;
     /// Of the race's time (s)
     double at = 0.0;
-    std::optional<int> limitKmh;
-    std::optional<int> laps;
-    std::optional<double> greenAt;
+    std::optional<int> limitKmh{};
+    std::optional<int> laps{};
+    std::optional<double> greenAt{};
 };
 
 struct RaceStart {
@@ -284,21 +284,21 @@ struct Call {
     int number = 1;
     CallKind kind = CallKind::Warning;
     CallReason reason = CallReason::Contact;
-    std::string peer;
+    std::string peer{};
     /// Of the race's time (s)
     double at = 0.0;
-    std::optional<std::string> other;
-    std::optional<double> seconds;
+    std::optional<std::string> other{};
+    std::optional<double> seconds{};
     /// How long, and until when, the others drive through it (s)
-    std::optional<double> ghostFor;
-    std::optional<double> ghostUntil;
+    std::optional<double> ghostFor{};
+    std::optional<double> ghostUntil{};
     /// What follows a warning (`ToPits` or `Removed`), and in how long (s)
-    std::optional<CallKind> next;
-    std::optional<double> nextIn;
-    std::optional<int> withinLaps;
+    std::optional<CallKind> next{};
+    std::optional<double> nextIn{};
+    std::optional<int> withinLaps{};
     /// The number of the call it settles
-    std::optional<int> settles;
-    std::optional<std::string> text;
+    std::optional<int> settles{};
+    std::optional<std::string> text{};
     bool toAll = false;
 };
 
@@ -307,8 +307,8 @@ struct Call {
 struct DirectorOrder {
     CallKind kind = CallKind::Warning;
     int seconds = 0;
-    std::optional<int> number;
-    std::string text;
+    std::optional<int> number{};
+    std::string text{};
     bool toAll = false;
 };
 
@@ -411,10 +411,10 @@ struct FlagAsked {
     FlagOrder flag;
 };
 struct FlagBroken {
-    std::string race;
+    std::string race{};
     int flag = 1;
     /// "fcy", "vsc", "red" or "pass"
-    std::string why;
+    std::string why{};
 };
 struct Rejoin {
     std::string race;

@@ -64,6 +64,8 @@ public:
         /// Its livery, by its place in the car's list, and how long that is
         std::size_t skin = 0;
         std::size_t skins = 1;
+        /// The circuit has one to stop in
+        bool pitLane = false;
     };
     void setRoad(const std::optional<Driven>& driven);
     /// The package that the circuit driven comes from, once its hash is known
@@ -137,6 +139,8 @@ private:
     void hear();
     /// @returns whether it waits for its circuit
     bool holds(const net::RoomNews& news);
+    /// To race control, as far as there is one
+    void tellTouches(std::span<const RoomComputers::Reading> readings);
     /// Once, in the log
     void tellResult();
     std::optional<Clock::time_point> momentOf(std::optional<double> ms) const {
@@ -159,6 +163,8 @@ private:
     std::shared_ptr<const RaceState> numbered_;
     std::shared_ptr<const RaceState> numberedFrom_;
     bool told_ = false;
+    /// Of the computer's drivers with other players' cars, as far as they were told
+    std::vector<std::uint64_t> touches_;
     std::vector<net::RoomNews> news_;
     /// The room's start that waits for its circuit
     std::optional<net::RoomNews> held_;

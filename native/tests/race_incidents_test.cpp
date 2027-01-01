@@ -41,8 +41,10 @@ const char* nameOf(RaceCall::Kind kind) {
         return "green";
     case RaceCall::Kind::Note:
         return "note";
+    default:
+        // Only a room's race control says the others
+        return "";
     }
-    return "";
 }
 
 std::string carName(std::size_t car) {

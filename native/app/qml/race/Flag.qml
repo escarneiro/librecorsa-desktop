@@ -6,7 +6,7 @@ import "../ui"
 Item {
     id: flag
 
-    /// green, yellow, doubleYellow, blue, white, black, blackWhite or chequered
+    /// green, yellow, doubleYellow, blue, white, black, blackWhite, red or chequered
     property string kind: "green"
     property real size: 16
     property color pole: Theme.chalk
@@ -33,10 +33,10 @@ Item {
             PathSvg { path: flag.twice ? "M2.5 21.5V4M13 21.5V4" : "M4 21.5V3.5" }
         }
         ShapePath {
-            strokeColor: ({ green: Theme.green, yellow: Theme.amber, doubleYellow: Theme.amber, blue: Theme.cyan, white: Theme.chalk, black: Theme.slate, blackWhite: Theme.keyline, chequered: Theme.keyline })[flag.kind]
+            strokeColor: ({ green: Theme.green, yellow: Theme.amber, doubleYellow: Theme.amber, blue: Theme.cyan, white: Theme.chalk, black: Theme.slate, blackWhite: Theme.keyline, red: Theme.crimson, chequered: Theme.keyline })[flag.kind]
             strokeWidth: flag.kind === "chequered" || flag.kind === "blackWhite" ? 2 : 1.5
             joinStyle: ShapePath.RoundJoin
-            fillColor: ({ green: Theme.green, yellow: Theme.amber, doubleYellow: Theme.amber, blue: Theme.cyan, white: Theme.chalk, black: Theme.void_, blackWhite: Theme.chalk, chequered: Theme.chalk })[flag.kind]
+            fillColor: ({ green: Theme.green, yellow: Theme.amber, doubleYellow: Theme.amber, blue: Theme.cyan, white: Theme.chalk, black: Theme.void_, blackWhite: Theme.chalk, red: Theme.crimson, chequered: Theme.chalk })[flag.kind]
             PathSvg { path: flag.twice ? flag.pair : flag.cloth }
         }
         ShapePath {

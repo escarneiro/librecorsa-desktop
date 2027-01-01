@@ -62,6 +62,8 @@ std::string outWords(OutReason why) {
         return "Time expired";
     case OutReason::Disconnected:
         return "Disconnected";
+    case OutReason::RaceControl:
+        return "Race control";
     }
     return {};
 }

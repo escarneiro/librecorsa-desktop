@@ -123,6 +123,36 @@ struct RaceState {
     std::vector<RaceResult> results;
     /// They don't change any more
     bool closed = false;
+    /// The one that a room's race director shows over the whole race. A virtual safety car is `safetyCar`, as
+    /// in any race, and under a yellow or red one `yellow` is out too
+    struct DirectorFlag {
+        enum class Kind { FullCourseYellow, Red, Chequered };
+        Kind kind = Kind::FullCourseYellow;
+        /// Green comes in so long (s)
+        std::optional<double> greenIn{};
+        /// km/h
+        int limit = 0;
+        /// The player's car is
+        bool tooFast = false;
+        /// The last one
+        int lap = 0;
+
+        bool operator==(const DirectorFlag&) const = default;
+    };
+    std::optional<DirectorFlag> directorFlag{};
+    /// What the player has to serve in the pits first
+    struct ToServe {
+        bool stops = false;
+        /// To stand (s)
+        double seconds = 0.0;
+        /// 0 for this lap
+        int laps = 0;
+        /// After it
+        int more = 0;
+
+        bool operator==(const ToServe&) const = default;
+    };
+    std::optional<ToServe> toServe{};
     // In a room: it is one of its races, and the results are its host's, not this computer's own
     bool online = false;
     bool official = false;

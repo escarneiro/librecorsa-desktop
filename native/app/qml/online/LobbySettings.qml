@@ -201,6 +201,19 @@ Column {
             hint: "Time added for track limits and jump starts"
         }
         Row_ {
+            name: "rules.stewards"
+            label: "Race control"
+            kind: "toggle"
+            hint: "Penalises collisions and punts; warns then sends drivers to the pits for wrong-way driving or stopping on track. Judged by the host."
+        }
+        Row_ {
+            name: "rules.pitStops"
+            label: "Mandatory pit stops"
+            kind: "segmented"
+            hint: "Each car stops in its pit box this many times. A stop missed by the flag is 30 s on its time. A circuit without a pit lane asks for none."
+            options: [{ id: "0", label: "None" }, { id: "1", label: "1" }, { id: "2", label: "2" }]
+        }
+        Row_ {
             name: "rules.damage"
             label: "Damage"
             kind: "segmented"

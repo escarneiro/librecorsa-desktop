@@ -63,6 +63,8 @@ add_executable(librecorsa-desktop
     mods_model.hpp
     soundtrack.cpp
     soundtrack.hpp
+    entry_list.cpp
+    entry_list.hpp
     online_session.cpp
     online_session.hpp
     package_hashes.cpp
@@ -212,11 +214,14 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/race/PodiumBoard.qml
     qml/race/PodiumNames.qml
     qml/race/QualifyingGrid.qml
+    qml/online/DirectorCard.qml
     qml/online/DriversCard.qml
+    qml/online/EntryCard.qml
     qml/online/LobbyRow.qml
     qml/online/LobbySettings.qml
     qml/online/MoreWays.qml
     qml/online/MultiplayerScreen.qml
+    qml/online/RaceControlCard.qml
     qml/online/RoomCard.qml
     qml/online/RoomPage.qml
     qml/race/RacePanel.qml

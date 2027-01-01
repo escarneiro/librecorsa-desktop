@@ -2720,7 +2720,15 @@ const char* SelfTest::tryFlagNotices() {
         return QVariantMap{{"flag", flag}, {"tone", tone},    {"badge", "Badge"}, {"text", "What to do"},
                            {"ring", tone}, {"urgent", false}, {"big", big}};
     };
+    QVariantMap red = plate;
+    red["flag"] = "red";
+    QVariantMap serve = plate;
+    serve["flag"] = "";
+    serve["icon"] = "pitLane";
+    serve["spare"] = "";
     for (const Case& it : {Case{"safetyCarPlate", "hud.race.safetyCar", plate, 36.0},
+                           Case{"directorFlag", "hud.race.director", red, 36.0},
+                           Case{"toServe", "hud.race.toServe", serve, 36.0},
                            Case{"flagNotice", "hud.race.flag", chip("yellow", "warn", false), 32.0},
                            Case{"flagNotice", "hud.race.flag", chip("blue", "info", true), 48.0}}) {
         auto* item = root->findChild<QQuickItem*>(it.name);
@@ -5618,6 +5626,45 @@ const char* SelfTest::tryRoomPage() {
     if (item("roomKick1") == nullptr || item("roomKick0") != nullptr)
         return end("a player who came isn't on the page");
 
+    // A number and a team for them, and race control's word
+    {
+        const auto inCard = [root](const char* name) {
+            return visibleItem(root->window()->contentItem(), name);
+        };
+        const auto give = [&](const char* button, const char* number, const char* team) {
+            if (!push(button))
+                return false;
+            QCoreApplication::sendPostedEvents();
+            QQuickItem* field = inCard("entryNumber");
+            QQuickItem* name = inCard("entryTeam");
+            QQuickItem* save = inCard("entrySave");
+            if (field == nullptr || name == nullptr || save == nullptr)
+                return false;
+            field->setProperty("text", number);
+            name->setProperty("text", team);
+            QMetaObject::invokeMethod(save, "clicked");
+            hear();
+            return true;
+        };
+        const auto driver = [&](int i) { return room.players()[i].toMap(); };
+        if (!give("roomEntry1", "07", " Blue  Racing ") || driver(1)["number"] != "07" ||
+            driver(1)["team"] != "Blue Racing")
+            return end("a driver isn't given their number and team");
+        if (!give("roomEntry0", "07", "") || driver(0)["number"].toString() == "07" ||
+            inCard("entryNumber")->property("error").toString().isEmpty())
+            return end("two drivers may have one number, or the card doesn't say why not");
+        if (auto* card = root->findChild<QObject*>("roomEntryCard"))
+            QMetaObject::invokeMethod(card, "close");
+        QCoreApplication::sendPostedEvents();
+        if (driver(1)["director"].toBool() || !push("roomDirector1"))
+            return end("a guest directs the race unasked, or can't be made its director");
+        hear();
+        if (!driver(1)["director"].toBool() || item("roomDirector0") != nullptr)
+            return end("a guest isn't made the race's director");
+        if (item("raceControlCard") != nullptr || item("roomCalls1") != nullptr)
+            return end("race control is there without a race");
+    }
+
     // The host's choices, on the page and to the others
     wire->messages.clear();
     room.set("laps", "7");
@@ -5766,6 +5813,77 @@ const char* SelfTest::tryRoomPage() {
     return end(nullptr);
 }
 
+const char* SelfTest::tryRaceControl() {
+    SceneControls& scene = window_.scene();
+    RoomModel& room = scene.room();
+    QQuickItem* root = window_.overlay()->root();
+    auto* race = qobject_cast<RaceModel*>(scene.race());
+    const auto item = [root](const char* name) { return visibleItem(root->window()->contentItem(), name); };
+    const auto click = [&](const char* name) {
+        QQuickItem* there = item(name);
+        if (there == nullptr || !there->isEnabled())
+            return false;
+        QMetaObject::invokeMethod(there, "clicked");
+        scene.state();
+        QCoreApplication::sendPostedEvents();
+        return true;
+    };
+    const auto confirm = [root](const char* name) {
+        if (auto* card = root->findChild<QObject*>(name))
+            QMetaObject::invokeMethod(card, "finish", Q_ARG(QVariant, QVariant("confirmed")));
+    };
+    const auto driver = [&room] { return room.players()[0].toMap(); };
+    // The HUD hears it from the drive, a few steps later
+    const auto comes = [&](const auto& there) {
+        for (int i = 0; i < 200 && !there(); i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            scene.state();
+        }
+        return there();
+    };
+    const auto back = [&](const char* problem) {
+        scene.setPaused(false);
+        return problem;
+    };
+
+    scene.setPaused(true);
+    scene.setMenuChoice(static_cast<int>(scene.menuItems().indexOf("Multiplayer")));
+    pressKey(Qt::Key_Return);
+    QCoreApplication::sendPostedEvents();
+    if (item("raceControlCard") == nullptr || item("roomCalls0") == nullptr)
+        return back("the host of a room's race has no race control on its page");
+    if (item("controlGreen")->isEnabled() || !click("controlFcy") || room.control()["kind"] != "fcy" ||
+        !item("controlGreen")->isEnabled())
+        return back("the race's yellow doesn't come out at race control's word");
+    if (race == nullptr || !comes([race] { return !race->director().isEmpty(); }))
+        return back("the race's yellow isn't on the HUD");
+    if (!click("controlGreen") || !room.control()["ending"].toBool())
+        return back("the race's yellow doesn't end");
+
+    if (!click("roomCalls0") || item("directorPlus5") == nullptr)
+        return back("a driver's calls don't open");
+    if (!click("directorPlus5") || !click("directorDriveThrough") || driver()["calls"].toList().size() != 2 ||
+        driver()["penalty"].toInt() != 5 || driver()["owes"].toString().isEmpty())
+        return back("the director's penalties aren't the driver's");
+    if (!comes([race] { return !race->toServe().isEmpty(); }))
+        return back("the penalty to be served isn't on the HUD");
+    if (!click("directorRescindAll") || driver()["penalty"].toInt() != 0 ||
+        !driver()["owes"].toString().isEmpty() || !comes([race] { return race->toServe().isEmpty(); }))
+        return back("penalties that were taken back stay");
+    if (auto* card = root->findChild<QObject*>("directorCard"))
+        QMetaObject::invokeMethod(card, "close");
+    QCoreApplication::sendPostedEvents();
+    // Asked first
+    if (!click("controlRed") || room.control()["kind"] == "red")
+        return back("the race is stopped without a question");
+    confirm("controlQuestion");
+    scene.state();
+    if (room.control()["kind"] != "red")
+        return back("the race isn't stopped after its question");
+    pressKey(Qt::Key_Escape);
+    return back(nullptr);
+}
+
 const char* SelfTest::tryOnline(bool& done) {
     SceneControls& scene = window_.scene();
     const auto live = scene.liveState();
@@ -5789,7 +5907,7 @@ const char* SelfTest::tryOnline(bool& done) {
             return "the drive ended on the way into a room, or lost its autopilot";
         return next();
     }
-    if (onlineStep_ == 8) {
+    if (onlineStep_ == 9) {
         scene.setAutopilot(false);
         done = true;
         return nullptr;
@@ -5894,16 +6012,27 @@ const char* SelfTest::tryOnline(bool& done) {
         return onlineFrames_ < 20 ? nullptr : next();
     }
     case 6:
-        // Asked for anew, it is another one; then out of it
+        // Asked for anew, it is another one: a rolling one, which comes sooner; then out of it
         if (onlineFrames_ == 1) {
             onlineRun_ = live->ownRace ? live->ownRace->run : 0;
+            net::RoomSettings rolling = scene.online()->room().settings();
+            rolling.start = net::StartKind::Rolling;
+            scene.online()->room().settle(rolling, true);
             scene.restartRace();
         }
         if (onlineFrames_ < 20 || !live->ownRace || live->ownRace->run == onlineRun_)
             return late("a room's race can't be started again");
+        return next();
+    case 7: {
+        // Race control, once it is on its way
+        if (!live->ownRace || !live->ownRace->started)
+            return late("a room's race doesn't start");
+        if (const char* problem = tryRaceControl())
+            return problem;
         scene.leaveRoomRace();
         return next();
-    case 7:
+    }
+    case 8:
         if (scene.racing() || live->ownRace || live->race)
             return late("a room's race goes on without this player");
         if (scene.online() == nullptr || !scene.live() || scene.menuItems().contains("Leave race"))

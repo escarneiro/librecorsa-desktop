@@ -44,6 +44,9 @@ std::string_view nameOf(const RaceIncidents::PlayerCall& call) {
     case RaceFault::MovedAcross:
     case RaceFault::Damage:
         break;
+    default:
+        // Those of a room's race control: a round has none
+        break;
     }
     return "collision";
 }

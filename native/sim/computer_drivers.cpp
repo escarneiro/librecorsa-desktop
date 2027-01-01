@@ -1039,8 +1039,9 @@ void DriverField::raiseFlags(double seconds, const Watch& with) {
     // Not so far behind it that something may be wrong (s)
     constexpr double kObeys = 2.0;
     const std::optional<SafetyCar::Shown> shown = safetyCar_.shown();
-    plan_.hold(shown.has_value(), shown && shown->spare < kObeys && player_ != nullptr &&
-                                      !player_->autopilotDrives && !passes_.owesAny());
+    const bool directors = shared && shared->safetyCar;
+    plan_.hold(shown || directors, (shown ? shown->spare < kObeys : directors) && player_ != nullptr &&
+                                       !player_->autopilotDrives && !passes_.owesAny());
     plan_.findSlow(seconds, now_);
 }
 

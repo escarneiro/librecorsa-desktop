@@ -11,7 +11,7 @@
 
 // Ported from the web version's src/lib/sim/multiplayer-sync.ts (the lobby, race start and clock parts,
 // update's sending half, and what its room server says of a room) and src/lib/net/room-config.ts. Left out
-// until their steps: the host's list of numbers and teams (11.10), races at set times (11.14)
+// until their step: races at set times (11.14)
 
 namespace lcd::net {
 
@@ -784,6 +784,20 @@ void Room::heardOf(const std::string& peer, double at) {
     tellLobby();
 }
 
+void Room::setEntries(std::function<Entry(const std::string& name)> entries) {
+    entries_ = std::move(entries);
+    if (hosting_)
+        tellLobby();
+}
+
+std::optional<std::string> Room::numberHolder(std::string_view peer, std::string_view number) const {
+    if (lobby_)
+        for (const RoomPlayer& one : lobby_->players)
+            if (one.peer != peer && !one.spectator && one.number == number)
+                return one.name;
+    return std::nullopt;
+}
+
 bool Room::setDirector(std::string_view peer, bool on) {
     RoomPlayer* const known = hosting_ ? member(peer) : nullptr;
     if (known == nullptr || known->director == on)
@@ -821,6 +835,12 @@ std::vector<RoomPlayer> Room::players() const {
     const auto codes = ownCodes(given);
     for (std::size_t i = 0; i < out.size() && i < codes.size(); i++)
         out[i].code = codes[i].second;
+    if (entries_)
+        for (RoomPlayer& one : out) {
+            Entry entry = entries_(one.name);
+            one.number = std::move(entry.number);
+            one.team = std::move(entry.team);
+        }
     return out;
 }
 

@@ -118,6 +118,9 @@ public:
     /// @param lights, starts when the first red light comes on and when the race starts, as far as known
     void setOwnRace(OwnRace::Now now, std::optional<Clock::time_point> lights,
                     std::optional<Clock::time_point> starts);
+    /// Race control puts the car into its box; without a pit lane it stands still where it is. In one order
+    /// with `ask`
+    void sendToBox();
     /// The car isn't in it any more: it goes on where it is, without a race
     void endOwnRace();
     /// Of a room's qualifying, in which the player drives by the host's clock, for the screen

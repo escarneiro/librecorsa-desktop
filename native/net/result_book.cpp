@@ -39,7 +39,10 @@ ResultBook::Refusal ResultBook::problem(std::string_view peer, const Finished& f
         return Refusal::Unseen;
     if (finish.laps < 1 || finish.laps > laps_)
         return Refusal::LapCount;
-    if (time_) {
+    if (chequered_) {
+        if (!first_ && finish.laps != laps_)
+            return Refusal::TooShort;
+    } else if (time_) {
         if (finish.time < *time_ - kSlack)
             return Refusal::BeforeTime;
     } else if (!first_ && finish.laps != laps_) {
@@ -78,12 +81,31 @@ bool ResultBook::due(double now) const {
     if (!closes)
         return false;
     return now >= *closes || std::ranges::all_of(grid_, [this](const std::string& peer) {
-               return has(peer) || retired_.contains(peer);
+               const Called call = called(peer);
+               return has(peer) || retired_.contains(peer) || call.disqualified || call.removed;
            });
 }
 
 bool ResultBook::retire(const std::string& peer) {
     return onGrid(peer) && !has(peer) && retired_.insert(peer).second;
+}
+
+ResultBook::Called ResultBook::called(std::string_view peer) const {
+    const auto it = called_.find(peer);
+    return it != called_.end() ? it->second : Called{};
+}
+
+bool ResultBook::setCalled(const std::string& peer, const Called& now) {
+    if (!onGrid(peer) || called(peer) == now)
+        return false;
+    called_[peer] = now;
+    return true;
+}
+
+void ResultBook::chequer(int laps) {
+    if (final_ || std::exchange(chequered_, true))
+        return;
+    laps_ = std::clamp(laps, 1, laps_);
 }
 
 Result ResultBook::result(const std::function<std::optional<Progress>(const std::string&)>& progress) const {
@@ -98,7 +120,7 @@ Result ResultBook::result(const std::function<std::optional<Progress>(const std:
         const std::string& peer = grid_[i];
         Line& line = lines.emplace_back();
         // Not home, whatever it said later
-        line.removed = retired_.contains(peer);
+        line.removed = retired_.contains(peer) || called(peer).removed;
         line.progress = progress(peer);
         if (const auto found = finishes_.find(peer); found != finishes_.end() && !line.removed)
             line.finish = &found->second;
@@ -107,7 +129,7 @@ Result ResultBook::result(const std::function<std::optional<Progress>(const std:
         racer.distance = line.progress ? line.progress->distance : -static_cast<double>(i);
         if (line.finish != nullptr) {
             racer.finishedAt = line.finish->time;
-            racer.penalty = line.finish->penalty;
+            racer.penalty = line.finish->penalty + called(peer).penalty;
             racer.finishLaps = line.finish->laps;
         }
     }
@@ -115,7 +137,8 @@ Result ResultBook::result(const std::function<std::optional<Progress>(const std:
     putInOrder(racers, std::numeric_limits<double>::infinity());
     const auto disqualified = [this](const Racer& racer) {
         const auto found = finishes_.find(grid_[racer.car]);
-        return found != finishes_.end() && found->second.disqualified;
+        return called(grid_[racer.car]).disqualified ||
+               (found != finishes_.end() && found->second.disqualified);
     };
     std::ranges::stable_partition(racers, [&](const Racer& racer) { return !disqualified(racer); });
 
@@ -126,7 +149,7 @@ Result ResultBook::result(const std::function<std::optional<Progress>(const std:
         ResultRow& row = out.rows.emplace_back();
         row.peer = grid_[racer.car];
         row.position = static_cast<int>(out.rows.size());
-        row.penalty = line.finish != nullptr ? line.finish->penalty : 0.0;
+        row.penalty = (line.finish != nullptr ? line.finish->penalty : 0.0) + called(row.peer).penalty;
         if (line.finish != nullptr && !no)
             row.time = line.finish->time + row.penalty;
         row.laps = line.finish != nullptr ? line.finish->laps

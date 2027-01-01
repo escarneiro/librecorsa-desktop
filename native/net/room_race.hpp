@@ -4,6 +4,10 @@
 #include "net/messages.hpp"
 #include "net/remote_cars.hpp"
 #include "net/result_book.hpp"
+#include "net/steward/race_calls.hpp"
+#include "net/steward/race_control.hpp"
+#include "net/steward/race_flags.hpp"
+#include "net/steward/road_yellow.hpp"
 #include "sim/flags.hpp"
 #include "sim/lap_clock.hpp"
 #include "sim/online_contact.hpp"
@@ -51,9 +55,7 @@ private:
 
 /// A race in a room as one of its computers sees it. Everybody goes by the host's clock: the lights, the time
 /// of the race. Each counts its own laps and says how far it is; from that each works out the order for
-/// itself, and the host the result (the web's `MultiplayerRace`).
-///
-/// Left out: race control and its director, required stops (11.10)
+/// itself, and the host the result; the host runs its race control too (the web's `MultiplayerRace`)
 class RoomRace {
 public:
     struct Driver {
@@ -115,6 +117,8 @@ public:
     /// `drivers`
     /// @param own is of no use from one who watches
     const RaceState& drive(const Own& own);
+    /// m/s
+    double speed() const { return me_.speed; }
     /// As the last `drive` left it
     const RaceState& state() const { return state_; }
     /// The lap being driven doesn't count
@@ -125,8 +129,8 @@ public:
     bool hasFinished() const { return laps_.finishedAt().has_value(); }
     /// Somebody has
     bool flagIsOut() const;
-    /// Of a race over a time, once that is up
-    const std::optional<int>& lastLap() const { return lastLap_; }
+    /// Of a race over a time, once that is up; or of one that its director ended
+    std::optional<int> lastLap() const;
     /// What it says with each packet
     RaceProgress progress() const;
     /// For the player alone: shown for some seconds
@@ -145,20 +149,72 @@ public:
 
     // ---- The result ----
 
-    /// This computer is the host's: it keeps the result
-    void keepBook();
+    struct Keeps {
+        /// The circuit has one to stop in
+        bool pitLane = false;
+        /// Race control says nothing to them: the computer's drivers
+        std::vector<std::string> exempt{};
+    };
+    /// This computer is the host's: it keeps the result, and race control
+    void keepBook(const Keeps& keeps);
     bool keepsBook() const { return book_.has_value(); }
     /// A finish that came to the host
     void takeFinish(const std::string& peer, const Finished& finish);
     /// A car that can't go on, by the host's word
     void retireRival(const std::string& peer);
     /// The host has stepped out, and the others go on
+    /// @param now the host's (ms)
     /// @returns whether there is still something to do
     bool keepBook(double now, std::span<const RemoteCar* const> cars, const Project& project);
     void take(const Result& result);
-    /// What has to be sent since the last time: a guest's finish to the host, the host's result to everybody
-    using Letter = std::variant<Finished, Result>;
+    /// What has to be sent since the last time: a guest's finish and its breaches of a flag to the host, the
+    /// host's result and its race control's calls to everybody
+    using Letter = std::variant<Finished, Result, Called, FlagBroken>;
     std::vector<Letter> letters() { return std::exchange(letters_, {}); }
+
+    // ---- Race control, for everybody ----
+
+    /// @param replay made before this computer came
+    void takeCall(const Call& call, bool replay);
+    /// The one that the race's director shows
+    void setFlag(const std::optional<RaceFlagShown>& flag);
+    const std::optional<RaceFlagShown>& flag() const { return flags_.flag(); }
+    /// The one that computer's drivers keep to
+    bool safetyCarIsOut() const;
+    /// Once a picture, after `drive`: this player's car under that flag, and who is in trouble ahead of it
+    /// @param own its racing speed there (km/h)
+    /// @param first where the grid begins, past the line (m)
+    /// @param others where they are on the road
+    void watchFlags(double own, double first, std::span<const RoadYellow::Car> others);
+    /// This player's car has to go to its box: told once
+    bool goesToPits() { return calls_.takeToPits(); }
+    /// It stands there, or where it was if there is none
+    void putBack(double s);
+    /// As the order was last shown
+    std::vector<std::string> runningOrder() const;
+    /// All that was called, and what a director may still take back
+    const RaceCalls& calls() const { return calls_; }
+    /// To serve by car, with the laps that are left for it; those only the host knows
+    struct Owes {
+        Call call;
+        std::optional<int> laps;
+    };
+    std::vector<Owes> toServe() const;
+
+    // ---- And what its host does for it ----
+
+    bool hasSteward() const { return control_ && control_->steward() != nullptr; }
+    // Times are the host's (ms)
+    void hear(const std::string& peer, const CarPacket& packet, double arrival);
+    void touched(const std::string& from, const std::string& other, double at, double closing, double now);
+    /// Once a picture, after all of that
+    void judge(double now);
+    /// @returns whether it can be done
+    bool direct(const std::string& peer, const DirectorOrder& order);
+    /// @returns the flag to show from now on; none where that changes nothing
+    std::optional<RaceFlagShown> wave(const FlagOrder& order);
+    /// A guest's own computer found it
+    void takeBreach(const std::string& peer, const FlagBroken& breach);
 
     // ---- Back after this program had ended ----
 
@@ -190,6 +246,8 @@ private:
         bool inPits = false;
         /// Raises no flag: off the track, a danger, silent
         bool exempt = false;
+        /// Nobody knows well where it is
+        bool silent = false;
         CompoundSlot tyres = CompoundSlot::Soft;
         std::optional<int> lapsAtTimeUp;
         /// As seen from here, when the time was up
@@ -200,6 +258,7 @@ private:
     const Rival* rival(std::string_view peer) const;
     Clock clockAt(double now) const;
     double lapsToRun();
+    double lapsUnflagged();
     /// The most laps that anybody runs
     int mostLaps() const;
     bool onOpeningLap(double distance) const;
@@ -214,6 +273,16 @@ private:
     void close(const std::vector<Racer>& ordered);
     void order(const std::vector<Racer>& ordered);
     int lapAt(double distance) const;
+    int lapsDone(double distance) const;
+    bool isOut(const Rival& rival) const { return rival.racer.out || calls_.isOut(rival.driver.peer); }
+    void tell(const Call& call);
+    /// The pits, as far as the host knows
+    void watchPits(double seconds);
+    /// What race control has called goes into the book
+    void count();
+    void breaks(std::string_view why, RaceFault fault, std::optional<std::size_t> other);
+    void announce(const RaceFlagShown& flag);
+    void showFlags();
 
     const RaceStart start_;
     const double lap_;
@@ -233,7 +302,6 @@ private:
     std::set<std::string, std::less<>> present_;
     std::set<std::string, std::less<>> wrecked_;
     /// Through whom everybody drives all race long
-    std::set<std::string, std::less<>> ghosts_;
     LappedPairs lapped_;
     bool timeUpSeen_ = false;
     std::optional<int> lastLap_;
@@ -259,9 +327,21 @@ private:
     std::optional<RejoinRecord> record_;
     double carried_ = 0.0;
 
+    RaceCalls calls_;
+    std::optional<RaceControl> control_;
+    std::optional<double> servedAt_;
+    /// As the host told it to a car that came back: `RaceCalls::setBefore`
+    std::map<int, int> serveBefore_;
+    FlagJudge flags_;
+    FlagPasses passes_;
+    RoadYellow yellow_;
+    std::optional<double> flaggedAt_;
+    /// The chequered flag came out early, for that lap
+    std::optional<int> flagLap_;
+
     /// Until when each is shown
     std::vector<std::pair<double, RaceCall>> said_;
-    std::uint64_t calls_ = 0;
+    std::uint64_t sayings_ = 0;
     bool inTruce_ = false;
     std::optional<double> truceOver_;
 };
