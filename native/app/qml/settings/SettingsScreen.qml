@@ -92,6 +92,10 @@ FocusScope {
         windowMode: { id: "windowMode", kind: "segmented", key: "desktop.windowMode", label: "Window mode",
                       hint: "F11 or Alt+Enter switches it anywhere, while driving too", def: "windowed",
                       options: [{ id: "windowed", label: "Windowed" }, { id: "fullscreen", label: "Fullscreen" }] },
+        // The desktop version's own, while physics V4 is being ported (milestone 14)
+        physics: { id: "physics", kind: "segmented", key: "desktop.physics", label: "Physics",
+                   hint: "V4 is upstream's newer physics, still being ported; from the next drive. Laps on it aren't kept yet",
+                   def: "v3", options: [{ id: "v3", label: "V3" }, { id: "v4", label: "V4 (trial)" }] },
         // The web's three, which there say only what its pages speak of; here the choice drives
         activeDevice: { id: "activeDevice", kind: "tiles", key: "desktop.activeDevice", label: "Drive with", def: "auto", columns: 2, options: [
             { id: "auto", label: "Automatic", icon: "controls", detail: "The wheel when one is plugged in, else the controller" },
@@ -216,7 +220,7 @@ FocusScope {
                               "racingLineShape", "racingLineWarning", "trackEdges", "trackEdgeColour"] },
                   after: ["ghost", "ghostLap", "pitGuide", "autoGearbox", "autoClutch", "autoOvertake", "gamepadAssist"] },
                 { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] },
-                { title: texts.driving.onTrack, rows: ["realism", "practiceDamage"] }
+                { title: texts.driving.onTrack, rows: ["realism", "practiceDamage", "physics"] }
             ] },
             { id: "steering", label: texts.screen.tabs.driving.steering, advancedOnly: texts.screen.steeringInAdvanced, cards: [
                 { title: texts.driving.keyboardSteering, rows: ["keyboard-preset", "keyboard-selfSteerStrength", "keyboard-dampingStrength",

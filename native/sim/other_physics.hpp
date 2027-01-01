@@ -30,13 +30,16 @@ public:
     virtual void setGarage(Vehicle& car, const ChassisSetup& setup, AeroPackage package) = 0;
 };
 
-/// Makes a car's other physics, or none where it can't drive the car (which then drives on V3)
-using OtherPhysicsMaker = std::unique_ptr<OtherPhysics> (*)(const CarData& car);
+/// Makes a car's other physics, or none where it can't drive the car (which then drives on V3). `player`: the
+/// player's own car, else one of the others, which may be driven in less detail
+using OtherPhysicsMaker = std::unique_ptr<OtherPhysics> (*)(const CarData& car, bool player);
 
-/// The player's car made from now on drives on `maker`'s physics; none: on V3 again
+/// The cars made from now on drive on `maker`'s physics; none: on V3 again. Ignored after `forceOtherPhysics`
 void useOtherPhysics(OtherPhysicsMaker maker);
+/// As `useOtherPhysics`, for good: the command line's choice, which the settings don't change
+void forceOtherPhysics(OtherPhysicsMaker maker);
 bool otherPhysicsInUse();
 /// None without one in use, or for a car it can't drive
-std::unique_ptr<OtherPhysics> otherPhysicsFor(const CarData& car);
+std::unique_ptr<OtherPhysics> otherPhysicsFor(const CarData& car, bool player = true);
 
 } // namespace lcd

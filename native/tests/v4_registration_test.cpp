@@ -14,6 +14,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -286,4 +287,82 @@ TEST_CASE("physics V4: the program's vehicle drives on V4 and reads its state") 
     CarData bare = data;
     bare.v4Registration.reset();
     CHECK(v4::v4PhysicsFor(bare) == nullptr);
+}
+
+namespace {
+
+/// The program's vehicle on level road, on V4 (`v4`) or V3, after `steps` of `input`
+Vehicle drivenBy(const CarData& data, bool v4, const DriverInput& input, int steps,
+                 const lcd::ChassisSetup* setup = nullptr, bool player = true) {
+    static LevelRoad road;
+    Vehicle car(data, road, data.fitted[0]);
+    if (v4) {
+        std::unique_ptr<OtherPhysics> physics = v4::v4PhysicsFor(data, player);
+        REQUIRE(physics != nullptr);
+        car.usePhysics(std::move(physics));
+    }
+    if (setup != nullptr)
+        car.setGarage(*setup, AeroPackage::Balanced);
+    car.setup.automaticGearbox = true;
+    car.setup.automaticClutch = true;
+    car.place({0.0, 0.0}, 0.0, 25.0);
+    for (int i = 0; i < steps; ++i)
+        car.step(input);
+    return car;
+}
+
+} // namespace
+
+TEST_CASE("physics V4: the wheel's pull in a steady corner, as V3's") {
+    // What the force feedback reads (`SteeringPull`): the same way round on both physics, of a like size
+    const CarData data = ownCar("lc-gt3");
+    for (const double steer : {0.05, -0.05}) {
+        CAPTURE(steer);
+        DriverInput input;
+        input.throttle = 0.3;
+        input.steer = steer;
+        const Vehicle v3 = drivenBy(data, false, input, 1500);
+        const Vehicle v4 = drivenBy(data, true, input, 1500);
+        const double ours = v3.state().steering.mean;
+        const double theirs = v4.state().steering.mean;
+        CAPTURE(ours);
+        CAPTURE(theirs);
+        CHECK(ours * theirs > 0.0);
+        CHECK(std::abs(theirs) > std::abs(ours) / 4.0);
+        CHECK(std::abs(theirs) < std::abs(ours) * 4.0);
+        CHECK(std::abs(theirs) <= 1.0);
+        // And the car goes round the same way
+        CHECK(v3.state().position.x * v4.state().position.x > 0.0);
+    }
+}
+
+TEST_CASE("physics V4: the garage reaches the car through the program's vehicle") {
+    const CarData data = ownCar("amg-gt3");
+    DriverInput input;
+    input.throttle = 1.0;
+    const Vehicle plain = drivenBy(data, true, input, 2000);
+    lcd::ChassisSetup steeper;
+    steeper[ChassisField::FrontWingClicks] = 6.0;
+    steeper[ChassisField::RearWingClicks] = 6.0;
+    const Vehicle winged = drivenBy(data, true, input, 2000, &steeper);
+    CAPTURE(plain.state().air.downforce);
+    CAPTURE(winged.state().air.downforce);
+    CHECK(winged.state().air.downforce > plain.state().air.downforce * 1.02);
+}
+
+TEST_CASE("physics V4: the others' cars drive in less detail, as upstream's world drives them") {
+    const CarData data = ownCar("lc-gt3");
+    DriverInput input;
+    input.throttle = 1.0;
+    const auto timed = [&](bool player) {
+        const auto from = std::chrono::steady_clock::now();
+        const Vehicle car = drivenBy(data, true, input, 2000, nullptr, player);
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+        CHECK(std::hypot(car.state().velocity.x, car.state().velocity.z) > 20.0);
+        return seconds;
+    };
+    const double own = timed(true);
+    const double other = timed(false);
+    MESSAGE("4 s driven: the player's " << own << " s, another's " << other << " s");
+    CHECK(other < own * 0.85);
 }

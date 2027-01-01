@@ -61,6 +61,8 @@ public:
     DriveThread(const CarData& car, const Track& track, double pace = 1.0, Ground* ground = nullptr,
                 const Walls* walls = nullptr, const Traffic::Wish& others = {});
     ~DriveThread();
+    /// The player's car drives on another physics than V3 (`otherPhysicsFor`), from the start
+    bool otherPhysics() const { return otherPhysics_; }
     DriveThread(const DriveThread&) = delete;
     DriveThread& operator=(const DriveThread&) = delete;
 
@@ -226,6 +228,7 @@ private:
     const CarShape shape_;
     const Track& track_;
     DrivenCar car_;
+    bool otherPhysics_ = false;
     PitCrew crew_;
     Traffic others_;
     /// They are on the circuit

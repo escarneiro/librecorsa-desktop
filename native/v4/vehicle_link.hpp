@@ -11,7 +11,8 @@
 // (branch `trial/v4-physics`), in-process
 namespace lcd::v4 {
 
-/// None for a car without a registration, or one that V4 refuses (said on stderr)
-std::unique_ptr<OtherPhysics> v4PhysicsFor(const CarData& car);
+/// None for a car without a registration, or one that V4 refuses (said on stderr). The others' cars (`player`
+/// false) drive in less detail, as upstream's world drives them ("AI-lite": two substeps)
+std::unique_ptr<OtherPhysics> v4PhysicsFor(const CarData& car, bool player = true);
 
 } // namespace lcd::v4

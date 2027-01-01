@@ -320,8 +320,10 @@ int main(int argc, char** argv) {
     if (options.isSet(physics)) {
         const QString which = options.value(physics);
         if (which == "v4")
-            lcd::useOtherPhysics(&lcd::v4::v4PhysicsFor);
-        else if (which != "v3")
+            lcd::forceOtherPhysics(&lcd::v4::v4PhysicsFor);
+        else if (which == "v3")
+            lcd::forceOtherPhysics(nullptr);
+        else
             return fail("--physics: v3 or v4");
     }
     if (const char* problem = lcd::strictFpProblem())

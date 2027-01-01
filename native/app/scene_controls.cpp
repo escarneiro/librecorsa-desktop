@@ -9,7 +9,10 @@
 #include "input/driving_settings.hpp"
 #include "input/free_look.hpp"
 #include "net/room_weather.hpp"
+#include "sim/other_physics.hpp"
 #include "sim/setup_sheet.hpp"
+
+#include "v4/vehicle_link.hpp"
 
 #include <QDateTime>
 #include <QKeyEvent>
@@ -2426,8 +2429,10 @@ void SceneControls::keepLap(LapRecorder::Lap lap) {
         if (sessionLaps_.size() > kSessionLaps)
             sessionLaps_.pop_back();
     }
-    // Not with other cars about, as in the web version: their tow makes a lap faster
-    if (!laps_ || carId_.empty() || trackId_.empty() || others_.count() > 0)
+    // Not with other cars about, as in the web version: their tow makes a lap faster. Not on physics V4
+    // either, until its laps carry a number of their own (11.12.1)
+    if (!laps_ || carId_.empty() || trackId_.empty() || others_.count() > 0 ||
+        (live_ && live_->otherPhysics()))
         return;
     const bool counts = lap.summary.valid && !lap.summary.autopilot;
     if (counts && kept.conditions && lapClass(*kept.conditions) == lapClass_ &&
@@ -2663,6 +2668,8 @@ void SceneControls::putSetupOn() {
 }
 
 void SceneControls::applySettings() {
+    // From the next drive; the command line's `--physics` wins
+    useOtherPhysics(settings_.physics == "v4" ? &v4::v4PhysicsFor : nullptr);
     if (downloads_.allowed() != settings_.downloads ||
         downloads_.server().toStdString() != settings_.contentServer) {
         downloads_.setServer(QString::fromStdString(settings_.contentServer), settings_.downloads);

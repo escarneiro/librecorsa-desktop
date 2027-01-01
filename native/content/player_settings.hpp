@@ -521,6 +521,9 @@ struct PlayerSettings {
     /// "windowed" or "fullscreen" (`desktop.windowMode`): the desktop version's own, which the web leaves to the
     /// browser; its rules never read a `desktop` key, so the web version leaves it alone
     std::string windowMode = "windowed";
+    /// "v3" or "v4" (`desktop.physics`): which physics the cars drive on, from the next drive. The desktop
+    /// version's own: the web's pages are all on V4 now
+    std::string physics = "v3";
     /// What drives (`desktop.activeDevice`): "auto", "keyboard", "controller" or "wheel". The desktop
     /// version's own again: the web's `device` says only what its pages speak of, and its wheel drives
     /// whenever it is plugged in

@@ -513,6 +513,8 @@ public:
     void setGarage(const ChassisSetup& chassis, AeroPackage package);
     /// Driven by another physics from now on. `place` it after this
     void usePhysics(std::unique_ptr<OtherPhysics> physics) { other_ = std::move(physics); }
+    /// Driven by another physics than V3
+    bool otherPhysics() const { return other_ != nullptr; }
     /// The front wheels' angle at full lock (rad)
     double lock() const { return setup.lock.value_or(lock_); }
     void setGround(Ground& ground) { ground_ = &ground; }

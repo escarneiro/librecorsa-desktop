@@ -390,9 +390,11 @@ private:
 
 } // namespace
 
-std::unique_ptr<OtherPhysics> v4PhysicsFor(const CarData& car) {
+std::unique_ptr<OtherPhysics> v4PhysicsFor(const CarData& car, bool player) {
     if (!car.v4Registration) {
-        std::fprintf(stderr, "Physics: %s has no registration for V4: it drives on V3\n", car.name.c_str());
+        if (player)
+            std::fprintf(stderr, "Physics: %s has no registration for V4: it drives on V3\n",
+                         car.name.c_str());
         return nullptr;
     }
     try {
@@ -402,12 +404,16 @@ std::unique_ptr<OtherPhysics> v4PhysicsFor(const CarData& car) {
         inputs.car = readRegisteredCar(nlohmann::json::parse(*car.v4Registration));
         inputs.tyres.compound = CompoundSlot::Soft;
         FlatGround level;
-        auto made = std::make_unique<V4Car>(spawnCar(inputs, level), car);
-        const OwnControls controls(car.controls, car.chassis.steeringRatio);
-        for (const std::string& missing : controls.missing())
-            std::fprintf(stderr, "Physics: V4 has no %s: %s drives without it\n", missing.c_str(),
-                         car.name.c_str());
-        std::fprintf(stderr, "Physics: %s drives on V4\n", car.name.c_str());
+        SpawnedCar spawned = spawnCar(inputs, level);
+        spawned.vehicle.aiLitePhysics = !player;
+        auto made = std::make_unique<V4Car>(std::move(spawned), car);
+        if (player) {
+            const OwnControls controls(car.controls, car.chassis.steeringRatio);
+            for (const std::string& missing : controls.missing())
+                std::fprintf(stderr, "Physics: V4 has no %s: %s drives without it\n", missing.c_str(),
+                             car.name.c_str());
+            std::fprintf(stderr, "Physics: %s drives on V4\n", car.name.c_str());
+        }
         return made;
     } catch (const std::exception& error) {
         std::fprintf(stderr, "Physics: V4 refuses %s, which drives on V3: %s\n", car.name.c_str(),

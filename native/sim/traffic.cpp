@@ -28,6 +28,7 @@ Traffic::Traffic(const Wish& wish, const Track& track, Ground* ground, const Wal
     for (std::size_t i = 0; i < wish.cars; i++) {
         cars_.push_back(
             std::make_unique<DrivenCar>(wish.kinds[i % wish.kinds.size()], track, ground, walls, edges_));
+        cars_.back()->usePhysics(otherPhysicsFor(wish.kinds[i % wish.kinds.size()], false));
         field_.add(*cars_.back(), profiles[i % profiles.size()], wish.skill);
     }
 }
@@ -74,6 +75,7 @@ void Traffic::startRoom(DrivenCar& player, const CarData& car, const RoomCompute
     const std::span<const DriverProfile> profiles = driverProfiles();
     for (std::size_t i = 0; i < start.places.size(); i++) {
         cars_.push_back(std::make_unique<DrivenCar>(car, track_, ground_, walls_, edges_));
+        cars_.back()->usePhysics(otherPhysicsFor(car, false));
         cars_.back()->vehicle().realism = player.vehicle().realism;
         field_.add(*cars_.back(), profiles[i % profiles.size()], start.skill);
     }
