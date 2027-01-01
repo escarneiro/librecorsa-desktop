@@ -75,7 +75,12 @@ std::string sevenZip(const Files& files) {
     REQUIRE(archive_write_open_memory(a, out.data(), out.size(), &used) == ARCHIVE_OK);
     for (const auto& [name, what] : files) {
         archive_entry* e = archive_entry_new();
+#ifdef _WIN32
+        // Its writer takes a UTF-8 name through the computer's character set, which may lack some of it
+        archive_entry_copy_pathname_w(e, fs::path(std::u8string(name.begin(), name.end())).c_str());
+#else
         archive_entry_set_pathname_utf8(e, name.c_str());
+#endif
         const bool folder = name.ends_with('/');
         archive_entry_set_filetype(e, folder ? AE_IFDIR : AE_IFREG);
         archive_entry_set_perm(e, 0644);
