@@ -495,6 +495,9 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     // Over all the parts that settled it, as the web version's force feedback takes it
     state_.steering.settled = steeringSum_ / ((kHeldSteps + (rolling ? 0 : kFreeSteps)) * kParts);
     steeringSum_ = 0.0;
+    // The web reads its mean as it places a car: a frame's force is of the steps after it
+    frameSteeringSum_ = 0.0;
+    frameSteeringParts_ = 0;
     placed_ = true;
     lastAsked_ = std::numeric_limits<double>::quiet_NaN();
     askedRate_ = 0.0;
@@ -756,6 +759,8 @@ void Vehicle::part(double time, const DriverInput& input, const Looking& looking
         help ? driversTorque(onSteering, dot(state_.velocity, axes_.forward), *help) : onSteering;
     state_.steering.now = std::clamp(hands / car_.chassis.fullTorque, -1.0, 1.0);
     steeringSum_ += state_.steering.now;
+    frameSteeringSum_ += state_.steering.now;
+    frameSteeringParts_++;
 
     drive(time, input, roadTorque);
     pushAir(time);

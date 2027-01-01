@@ -230,6 +230,11 @@ public:
     const LapTimes& times() const { return timer_.times(); }
     const DriverAids& electronics() const { return electronics_; }
     Autopilot& autopilot() { return autopilot_; }
+    /// The pedals the player last gave, throttle and brake, before the aids, the limiter or the grid hold
+    /// them; the autopilot's while it drives
+    std::array<double, 2> pedals() const { return pedals_; }
+    /// Lost under the road in the last frame and put back on it, which ended that frame's drive
+    bool lostNow() const { return lostNow_; }
     const Autopilot& autopilot() const { return autopilot_; }
     /// Gained forwards in its last step (m/s²)
     double gaining() const { return along_; }
@@ -464,6 +469,8 @@ private:
     double wallContact_ = 0.0;
     double steering_ = 0.0;
     std::optional<double> lastWheel_;
+    std::array<double, 2> pedals_{};
+    bool lostNow_ = false;
     GridHold hold_;
     SteeringAssist assist_;
     // Of the last step (m/s²)

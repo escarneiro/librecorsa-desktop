@@ -142,6 +142,8 @@ const FIELDS: Field[] = [
   [["wheel", "ffbFilterS"], "number", 0, 0.05],
   [["wheel", "ffbDownforceComp"], "number", 0, 1],
   [["wheel", "ffbCollisionGuard"], "boolean"],
+  [["wheel", "telemetryOut"], "boolean"],
+  [["wheel", "telemetryPort"], "rounded", 1024, 65535],
   [["wheel", "ffbPerCar"], "carForces"],
   [["audio", "volume"], "number", 0, 1],
   [["audio", "kerbs"], "number", 0, 1.5],

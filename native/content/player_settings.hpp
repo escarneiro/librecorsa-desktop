@@ -111,6 +111,10 @@ struct WheelSettings {
     double ffbFilterS = 0.0;
     double ffbDownforceComp = 0.0;
     bool ffbCollisionGuard = true;
+    /// Telemetry sent over UDP to a local bridge, 60 packets a second (the web's `telemetry-out.ts`), and its
+    /// port
+    bool telemetryOut = false;
+    double telemetryPort = 20790.0;
     /// What its buttons do, and those of other devices beside it (`desktop.wheelButtons`)
     WheelButtons buttons = defaultWheelButtons();
     /// The rim, the pedals and a handbrake lever as the player calibrated them (`desktop.wheelSteer`,

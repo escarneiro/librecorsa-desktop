@@ -25,6 +25,7 @@ import {
   cameraFeelRows,
   carMirrors,
   collisionGuard,
+  telemetryOut,
   controllerFineTuning,
   controllerSteerAssist,
   defaultView,
@@ -336,6 +337,8 @@ add(toggle({ id: "ffbInvert", label: setupText.forces.invert, hint: setupText.fo
 for (const row of ffbEffects) add(row);
 for (const row of ffbFineTuning) add(row, row.id === "ffbCurve" ? "ffbCurve" : undefined);
 add(collisionGuard);
+// The Profile pane's telemetry card (its port row is the pane's own: the port's, in SettingsScreen.qml)
+add(telemetryOut);
 // Display, audio
 add(defaultView, "camera");
 // 0 in the port's settings is the car's own

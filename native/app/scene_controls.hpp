@@ -24,6 +24,7 @@
 #include "app/show_model.hpp"
 #include "app/soundtrack.hpp"
 #include "app/telemetry_model.hpp"
+#include "app/telemetry_sender.hpp"
 #include "app/watch_model.hpp"
 #include "audio/car_sound_player.hpp"
 #include "content/cabin.hpp"
@@ -678,6 +679,8 @@ public:
     ControlBindings& bindings() { return *bindings_; }
     /// The car's data as loaded, before any setup (none while nothing drives)
     const CarData* carData() const { return data_ ? &*data_ : nullptr; }
+    /// Telemetry packets sent over UDP so far
+    int telemetrySent() const { return udp_.sent(); }
     const PlayerSettings& settings() const { return settings_; }
     bool settingsOpen() const { return settingsOpen_; }
     bool resultsOpen() const { return resultsOpen_; }
@@ -1173,6 +1176,8 @@ private:
     bool driving_ = false;
     std::optional<CarData> data_;
     HudModel hud_;
+    /// The drive's telemetry over UDP, when the player switched it on (13.1)
+    TelemetrySender udp_;
     HudEditorModel hudEditor_;
     hud::ShiftBeep shiftBeep_;
     std::unique_ptr<MfdModel> mfd_;

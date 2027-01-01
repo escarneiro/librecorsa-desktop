@@ -28,6 +28,7 @@ add_executable(librecorsa-desktop
     hud_others.cpp
     hud_others.hpp
     hud_model.cpp
+    telemetry_sender.cpp
     hud_model.hpp
     hud_tables.cpp
     hud_tables.hpp

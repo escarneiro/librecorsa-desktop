@@ -1,10 +1,11 @@
 #include "content/car_file.hpp"
 #include "content/circuit_ground.hpp"
 #include "content/circuit_walls.hpp"
-#include "content/pit_road.hpp"
 #include "content/model.hpp"
+#include "content/pit_road.hpp"
 #include "content/track_file.hpp"
 #include "core/jsmath.hpp"
+#include "input/telemetry_out.hpp"
 #include "sim/corner_learning.hpp"
 #include "sim/day_clock.hpp"
 #include "sim/drive_force.hpp"
@@ -562,6 +563,42 @@ void follow(const Json& drive) {
     };
     // And where it is in the pit lane
     Hash pitted;
+    // And the telemetry packet sent out after each frame, all but what the game gives it
+    Hash packets;
+    const auto send = [&] {
+        const lcd::DriveState state = lcd::stateOf(car);
+        const lcd::ChassisAngles angles = lcd::chassisAngles(state.pose.orientation);
+        std::vector<double> all;
+        lcd::TelemetryExtra extra;
+        extra.yawRate = car.place().turning;
+        extra.pitch = angles.pitch;
+        extra.roll = angles.roll;
+        const lcd::TelemetryPacket p = lcd::telemetryPacket(lcd::telemetryIn(state, track.length()), extra);
+        constexpr std::array<std::string_view, 4> kSurfaces{"asphalt", "kerb", "runoff", "grass"};
+        const auto flag = [](bool b) { return b ? 1.0 : 0.0; };
+        for (const double y :
+             {p.speedKmh, p.rpm, p.gear, p.throttle, p.brake, p.steer, p.clutch, p.gLat, p.gLon, p.gVert,
+              p.yawRate, p.pitch, p.roll, p.ersPct, flag(p.boost), flag(p.drs),
+              p.aeroMode == "Z_MODE"   ? 1.0
+              : p.aeroMode == "X_MODE" ? 2.0
+                                       : 0.0,
+              p.fuelKg})
+            all.push_back(y);
+        for (const auto* four :
+             {&p.tyreTempC, &p.tyrePsi, &p.tyreWearPct, &p.brakeTempC, &p.wheelSlip, &p.suspTravelMm})
+            for (const double y : *four)
+                all.push_back(y);
+        for (const std::string& kind : p.surface) {
+            const auto at = std::ranges::find(kSurfaces, kind);
+            all.push_back(at == kSurfaces.end() ? -1.0 : static_cast<double>(at - kSurfaces.begin()));
+        }
+        for (const double y :
+             {p.lap, p.lapTimeMs, p.lastLapMs, p.bestLapMs, p.position, p.trackPos, flag(p.kerb),
+              flag(p.offTrack), flag(p.abs), flag(p.tc), p.ffb, p.oversteerPct, p.understeerPct})
+            all.push_back(y);
+        for (const double y : all)
+            packets.add(y);
+    };
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");
     std::size_t press = 0;
@@ -651,6 +688,7 @@ void follow(const Json& drive) {
         frame++;
         look();
         stand();
+        send();
         if (const auto& spot = car.place().pit) {
             pitted.add(spot->laneM);
             pitted.add(spot->offset);
@@ -662,6 +700,7 @@ void follow(const Json& drive) {
     if (drive.contains("pitted"))
         CHECK_MESSAGE(pitted.text() == drive["pitted"].get<std::string>(), "where it was in the pit lane");
     CHECK_MESSAGE(stands.text() == drive.at("stands").get<std::string>(), "how the tyres stand");
+    CHECK_MESSAGE(packets.text() == drive.at("packets").get<std::string>(), "the telemetry packets");
     CHECK(hash.text() == hashes.back().get<std::string>());
     CHECK(next + 1 == hashes.size());
     if (drive.contains("corners") && drive["corners"].is_null()) {

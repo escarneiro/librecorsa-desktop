@@ -4107,6 +4107,15 @@ var rows = {
   "key": "wheel.ffbCollisionGuard",
   "def": true
  },
+ "telemetryOut": {
+  "id": "telemetryOut",
+  "kind": "toggle",
+  "label": "UDP telemetry",
+  "hint": "Sends live telemetry to a local bridge for dashboards and bass shakers",
+  "advanced": true,
+  "key": "wheel.telemetryOut",
+  "def": false
+ },
  "camera": {
   "id": "camera",
   "kind": "select",

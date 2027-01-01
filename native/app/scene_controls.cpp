@@ -3595,6 +3595,18 @@ SceneState SceneControls::drawn() {
     followRoom(seconds);
     followLaps();
     const bool driven = driving_ || live_;
+    {
+        // Live while the player drives; a menu, the pause, a replay or the title screen send one packet at
+        // rest
+        static const auto start = std::chrono::steady_clock::now();
+        const double sinceStart = std::chrono::duration<double, std::milli>(now - start).count();
+        udp_.frame(sinceStart, settings_.wheel.telemetryOut, static_cast<int>(settings_.wheel.telemetryPort),
+                   {.state = live_ ? &live_->state() : nullptr,
+                    .live = live_ && !waiting(),
+                    .car = carData(),
+                    .track = trackId_,
+                    .lapLength = track_ ? track_->length() : 0.0});
+    }
     CarPose car = parked_;
     CarShape shape = parkedShape_;
     if (live_) {

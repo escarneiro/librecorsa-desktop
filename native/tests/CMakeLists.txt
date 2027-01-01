@@ -51,6 +51,7 @@ if(LCD_BUILD_APP)
         driving_settings_test.cpp
         force_test.cpp
         headlight_switch_test.cpp
+        telemetry_out_test.cpp
         input_test.cpp
         menu_nav_test.cpp
         mfd_test.cpp
@@ -222,7 +223,7 @@ find_package(nlohmann_json REQUIRED CONFIG)
 find_package(ZLIB REQUIRED)
 find_package(LibArchive 3.8 REQUIRED)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
-target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB LibArchive::LibArchive
+target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud lcd_input nlohmann_json::nlohmann_json ZLIB::ZLIB LibArchive::LibArchive
     OpenSSL::Crypto)
 file(READ ${PROJECT_SOURCE_DIR}/packaging/content/catalogue-key.txt LCD_CATALOGUE_KEY)
 string(STRIP "${LCD_CATALOGUE_KEY}" LCD_CATALOGUE_KEY)

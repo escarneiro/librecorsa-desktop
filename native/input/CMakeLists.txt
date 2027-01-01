@@ -33,6 +33,8 @@ add_library(lcd_input STATIC
     mfd.cpp
     mfd.hpp
     menu_pad.hpp
+    telemetry_out.cpp
+    telemetry_out.hpp
     wheel.cpp
     wheel.hpp
     wheel_driver.cpp

@@ -125,8 +125,12 @@ DriveState stateOf(const DrivenCar& car) {
     out.tyreWindow = vehicle.tyre(true).data.heat.best;
     out.throttle = vehicle.lastInput().throttle;
     out.brake = vehicle.lastInput().brake;
+    out.pedals = car.pedals();
+    out.placed = vehicle.placedSinceStep();
+    out.putBack = car.lostNow();
     out.wheelBrakes = vehicle.lastInput().brakes;
     out.stalled = from.drive.stall.stalled;
+    out.steeringTorque = -(car.lostNow() ? from.steering.settled : vehicle.frameSteering());
     const AirForces& air = from.air;
     out.chassis.height = 0.5 * (air.frontHeight + air.rearHeight);
     out.chassis.frontHeight = air.frontHeight;

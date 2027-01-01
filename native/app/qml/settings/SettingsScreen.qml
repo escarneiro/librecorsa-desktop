@@ -112,6 +112,9 @@ FocusScope {
         contentServer: { id: "contentServer", kind: "text", key: "desktop.contentServer", label: "Content server", longest: 256, wide: true,
                          hint: "Where cars and circuits are downloaded from; only what LibreCorsa Desktop's key signed is taken",
                          def: "https://librecorsa-content.edercarneiru1.workers.dev" },
+        // The web's Profile pane: its port row (the pane's own, not among the exported rows), typed as a whole number
+        telemetryPort: { id: "telemetryPort", kind: "text", key: "wheel.telemetryPort", label: "UDP port", port: true,
+                         advanced: true, def: 20790 },
         // The web's profile card
         driverCode: { id: "driverCode", kind: "text", key: "profile.code", label: texts.profile.code,
                       hint: "Three letters, in the order, the results and on the circuit map", def: "DRV" },
@@ -316,6 +319,7 @@ FocusScope {
             { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverName", "driverCode", "driverColour"] },
                 { title: "Online", shown: () => scene.room.possible, rows: ["roomServer"] },
                 { title: "Downloads", rows: ["contentDownloads", "contentServer"] },
+                { title: "Telemetry", rows: ["telemetryOut", "telemetryPort"] },
                 { title: "Your stats", description: () => "Combined totals across all sessions. Visible only to you.", bindings: "totals", rows: [] }] }
         ] }
     ])
@@ -573,6 +577,8 @@ FocusScope {
             return texts.audio.interfaceSoundOff;
         if ((row.id === "spotterVolume" || row.id === "spotterVoice" || row.id === "spotterRadio") && !values["audio.spotter"])
             return texts.audio.spotterOff;
+        if (row.id === "telemetryPort" && !values["wheel.telemetryOut"])
+            return "Requires UDP telemetry";
         if (row.id === "raceMusic" && !values["audio.raceMusicOn"])
             return texts.audio.raceMusicOff;
         if (row.id === "nextTrack" && scene.music.title === "")
@@ -647,6 +653,9 @@ FocusScope {
             return scene.music.title === "" ? "Nothing" : scene.music.composer === "" ? scene.music.title : `${scene.music.title}, ${scene.music.composer}`;
         if (row.id === "muted")
             return bindings.keys.mute[0] ? "Key " + bindings.keys.mute[0] : "";
+        // The web's CLAIMED_TELEMETRY_PORTS
+        if (row.id === "telemetryPort" && values["wheel.telemetryPort"] === 20777)
+            return "Port 20777 conflicts with the F1 games' telemetry (default 20790)";
         return row.hint || "";
     }
     /// What "Auto" stands for among the cars drawn (the web's `autoMaxVisibleCars`)
@@ -1334,6 +1343,14 @@ FocusScope {
 
                 /// Letters without their accents, which the settings would leave out; other rows' as they are
                 function keep() {
+                    // As the web's port field: only a whole number in the range is taken
+                    if (r.row.port) {
+                        const n = Number(text.trim());
+                        if (text.trim() !== "" && Number.isInteger(n) && n >= 1024 && n <= 65535 && String(n) !== r.saved)
+                            screen.write(r.row, n);
+                        text = r.saved;
+                        return;
+                    }
                     if (r.row.longest !== undefined) {
                         if (text !== r.saved)
                             screen.write(r.row, text.trim());
@@ -1347,8 +1364,9 @@ FocusScope {
                 }
 
                 objectName: "written-" + r.row.id
+                enabled: r.off === null
                 width: r.row.wide ? 280 : r.row.longest !== undefined ? 200 : 120
-                maximumLength: r.row.longest ?? 8
+                maximumLength: r.row.port ? 5 : r.row.longest ?? 8
                 onAccepted: keep()
                 onCursorChanged: if (!cursor)
                     keep()

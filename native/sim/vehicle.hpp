@@ -525,6 +525,19 @@ public:
     void setRoughness(const RoadRoughness* roughness) { roughness_ = roughness; }
     /// It was placed after its last step
     bool placedSinceStep() const { return placed_; }
+    /// A frame of the game begins: `frameSteering` is of its steps from now on (the web reads its mean at
+    /// each frame's end, and as it places a car, which uses up the settling's)
+    void startFrame() {
+        frameSteeringSum_ = 0.0;
+        frameSteeringParts_ = 0;
+    }
+    /// The steering's torque on the rim (the vehicle's sign, + to the left) over every part of every step
+    /// since `startFrame`, as the web's `takeFfbAverage`; the latest part's before any
+    double frameSteering() const {
+        if (frameSteeringParts_ > 0)
+            return frameSteeringSum_ / frameSteeringParts_;
+        return state_.steering.now;
+    }
 
     double speed() const { return length(state_.velocity); }
     /// What the last step was given, as it took it (pedals clamped): the web's `lastInputs`
@@ -978,6 +991,9 @@ private:
     double rearRoll_ = 0.0;
     // Over the parts of a step
     double steeringSum_ = 0.0;
+    // And of a frame
+    double frameSteeringSum_ = 0.0;
+    int frameSteeringParts_ = 0;
     double engineWork_ = 0.0;
     double shaftWork_ = 0.0;
     int parts_ = 0;

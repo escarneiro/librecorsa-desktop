@@ -689,3 +689,12 @@ TEST_CASE("settings: the folder chosen for mods") {
     CHECK_FALSE(file.load().modFolder);
     CHECK(Json::parse(textOf(folder.path / "settings.json"))["other"] == 1);
 }
+
+TEST_CASE("the telemetry's port: the F1 games' 20777 of old moves to the default, typed it stays") {
+    CHECK(parsePlayerSettings(R"({"wheel": {"telemetryPort": 20777}})").wheel.telemetryPort == 20790.0);
+    CHECK(parsePlayerSettings(R"({"wheel": {"telemetryPort": 20777.4}})").wheel.telemetryPort == 20777.0);
+    CHECK(parsePlayerSettings(R"({"wheel": {"telemetryPort": 80}})").wheel.telemetryPort == 1024.0);
+    PlayerSettings changed;
+    CHECK(setSettingField(changed, "wheel.telemetryPort", 20777.0));
+    CHECK(changed.wheel.telemetryPort == 20777.0);
+}

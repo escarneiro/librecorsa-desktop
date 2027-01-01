@@ -763,6 +763,8 @@ GuideReading DrivenCar::guideReading() const {
 void DrivenCar::drive(double seconds, const PlayerInput& input) {
     if (!std::isfinite(seconds) || seconds <= 0.0)
         return;
+    vehicle_.startFrame();
+    lostNow_ = false;
     waiting_ = js::min(waiting_ + seconds, kMostAtOnce);
     int steps = 0;
     for (double left = waiting_; left >= kVehicleStep; left -= kVehicleStep)
@@ -813,6 +815,11 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     const std::optional<double> to =
         input.steer ? std::optional(std::isfinite(*input.steer) ? *input.steer : 0.0) : std::nullopt;
     const double from = wheel ? lastWheel_.value_or(*to) : 0.0;
+    // The web's telemetry has them every frame, one too short for a step too
+    if (!autopilotDrives) {
+        const auto pedal = [](double value) { return std::isfinite(value) ? clamp(value, 0.0, 1.0) : 0.0; };
+        pedals_ = {pedal(input.throttle), pedal(input.brake)};
+    }
     for (int k = 0; k < steps; k++) {
         DriverInput now;
         bool limited = false;
@@ -847,6 +854,8 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
                 now.throttle = Autopilot::revs(vehicle_, clamp(vehicle_.surroundings.wetness, 0.0, 1.0));
             }
         }
+        if (autopilotDrives)
+            pedals_ = {now.throttle, now.brake};
         stepOnce(now);
     }
     if (!wheel)
@@ -862,8 +871,10 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     tellOfFlaps(lapPlace, vehicle_.state().lapPlace);
 
     timer_.pass(driven * 1000.0);
-    if (recoverIfLost())
+    if (recoverIfLost()) {
+        lostNow_ = true;
         return;
+    }
     if (autopilotDrives && autopilotRecovers && autopilot_.cap >= kCapToMove)
         recoverIfStuck(driven);
     else

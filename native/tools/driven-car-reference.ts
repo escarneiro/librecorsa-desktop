@@ -39,6 +39,7 @@ import { DEFAULT_DEVICE_ASSIST_TUNING, steeringAssistSettings, type DeviceAssist
 import { KB_STEER_RETURN_S, KB_STEER_RISE_S } from "../../src/lib/input/keyboard-steer";
 import { FfbShaper, type FfbShapeSettings } from "../../src/lib/input/ffb-shaper";
 import { revRangeFor } from "../../src/lib/sim/rev-range";
+import { buildTelemetryPacket, chassisAngles, type TelemetryOutPacket } from "./telemetry-out-bac648e5e";
 import type { LiveTunerPatch, RacingLineId, TyreSetup } from "../../src/types/f1";
 import { CHASSIS_LIMITS, type ChassisSetup, DEFAULT_CHASSIS_SETUP } from "../../src/lib/sim/car-setup";
 import { garageTables } from "./garage-tables";
@@ -711,6 +712,19 @@ const tracesDir = path.join(ROOT, "native/traces/reference");
 if (traced) mkdirSync(tracesDir, { recursive: true });
 const orNothing = (x: number | null): number => x ?? NaN;
 
+const SURFACE_NAMES = ["asphalt", "kerb", "runoff", "grass"];
+/** The telemetry packet's numbers (`telemetry-out.ts`), all but the ones the game gives it (car, circuit, clock, the car's figures) */
+function packetNumbers(p: TelemetryOutPacket): number[] {
+  return [
+    p.speedKmh, p.rpm, p.gear, p.throttle, p.brake, p.steer, p.clutch, p.gLat, p.gLon, p.gVert, p.yawRate, p.pitch, p.roll,
+    p.ersPct, Number(p.boost), Number(p.drs), ["", "Z_MODE", "X_MODE"].indexOf(p.aeroMode), p.fuelKg,
+    ...p.tyreTempC, ...p.tyrePsi, ...p.tyreWearPct, ...p.brakeTempC, ...p.wheelSlip, ...p.suspTravelMm,
+    ...p.surface.map((k) => SURFACE_NAMES.indexOf(k)), p.lap, p.lapTimeMs, p.lastLapMs, p.bestLapMs, p.position, p.trackPos,
+    Number(p.kerb), Number(p.offTrack), Number(p.abs), Number(p.tc), p.ffb, p.oversteerPct, p.understeerPct,
+  ];
+}
+const packetAngles = { pitchRad: 0, rollRad: 0 };
+
 function run(drive: Drive, index: number) {
   const sim = new F12026CarSim(circuit(drive.track, drive.climb, undefined, drive.pits, drive.leaveM), null, CARS[drive.car]);
   // What the made-up driver steers, as it goes: a point each 0.2 s, straight between
@@ -860,6 +874,8 @@ function run(drive: Drive, index: number) {
   };
   // Where it is in the pit lane
   const pits = new Hash();
+  // The telemetry packet sent out after each frame (telemetry-out.ts), of the car as the frame left it
+  const packets = new Hash();
   const visits = { lane: 0, limited: 0, joins: 0, off: 0 };
   let inLane = false;
   let now = 0;
@@ -947,6 +963,9 @@ function run(drive: Drive, index: number) {
     stand();
     const spot = t.pitLane;
     for (const y of spot ? [spot.laneM, spot.offsetM, Number(spot.inLimitZone)] : [-1]) pits.add(y);
+    chassisAngles(v.quaternion, packetAngles);
+    const packet = buildTelemetryPacket(t, { car: "", track: "", maxRpm: 0, yawRateRadS: sim.yawRateRadS, ...packetAngles, nowMs: 0 });
+    for (const y of packetNumbers(packet)) packets.add(y);
     visits.lane += Number(!!spot);
     visits.limited += Number(!!spot?.inLimitZone);
     visits.joins += Number(!!spot && !inLane);
@@ -960,7 +979,7 @@ function run(drive: Drive, index: number) {
   if (walled) console.error(`${d.name}: against a wall ${walled} frames, ${(sim as unknown as { wallHardHits: number }).wallHardHits} hard hits at the end`);
   console.error(`${d.name}: ${frames} frames, at ${sim.sMeters.toFixed(0)} m, ${(v.speedMs * 3.6).toFixed(0)} km/h, lap ${t.lapCount}, last ${t.lastLapTimeMs?.toFixed(0)}, best ${t.bestLapTimeMs?.toFixed(0)}, off ${seen.off}, traction ${seen.least.toFixed(2)}, ABS ${seen.leastAbs.toFixed(2)}, fuel ${own.fuelKg.toFixed(2)}`);
   // The sliders as the assist got them; JSON has no NaN, so a broken one is written as null
-  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), stands: stands.text, ...(d.pits !== undefined ? { pitted: pits.text } : {}), names: reader.columns.map((c) => c.name) };
+  return { ...d, ...(d.assist ? { assist } : {}), hashes, ...(d.learns ? { corners: sim.ownCornerGains() } : {}), ...(force ? { force: { settings: force.settings, hash: force.hash.text } } : {}), stands: stands.text, packets: packets.text, ...(d.pits !== undefined ? { pitted: pits.text } : {}), names: reader.columns.map((c) => c.name) };
 }
 
 // ---- Laps timed on ways round that no car could drive

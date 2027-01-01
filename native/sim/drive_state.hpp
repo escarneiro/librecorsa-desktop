@@ -138,6 +138,14 @@ struct DriveState {
     /// The pedals as the car took them, 0 to 1 (the aids' cuts come after)
     double throttle = 0.0;
     double brake = 0.0;
+    /// As the player gave them, before the aids (the web's telemetry has these); the autopilot's while it
+    /// drives
+    std::array<double, 2> pedals{};
+    /// Put somewhere since its last step
+    bool placed = false;
+    /// Lost under the road and put back on it in the last frame: the web's telemetry is then what the
+    /// placement left, the settling's mean force and the car's own pedals
+    bool putBack = false;
     /// The player's pedal, whatever the car makes of it: 1 when it is down
     double clutch = 0.0;
     /// How far the car's own is closed, 1 for all of it
@@ -151,6 +159,9 @@ struct DriveState {
     double brakeBias = 56.0;
     /// The engine map that the player chose, 1 to 5
     int engineMap = 1;
+    /// The steering's torque from the tyres over the last step, -1 to 1, + turning the rim right (the web's
+    /// `ffbTorqueNorm`, before the wheel's settings shape it)
+    double steeringTorque = 0.0;
     /// Of the steering wheel's force, while the player feels it
     std::optional<ForceReading> force;
     bool stalled = false;

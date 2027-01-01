@@ -237,6 +237,8 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.number({"wheel", "ffbFilterS"}, w.ffbFilterS, 0.0, 0.05);
     visit.number({"wheel", "ffbDownforceComp"}, w.ffbDownforceComp, 0.0, 1.0);
     visit.boolean({"wheel", "ffbCollisionGuard"}, w.ffbCollisionGuard);
+    visit.boolean({"wheel", "telemetryOut"}, w.telemetryOut);
+    visit.port({"wheel", "telemetryPort"}, w.telemetryPort);
     visit.carForces({"wheel", "ffbPerCar"}, w.carForces);
     visit.wheelButtons({"desktop", "wheelButtons"}, w.buttons);
     visit.wheelRim({"desktop", "wheelSteer"}, w.axes.steer);
@@ -600,6 +602,13 @@ struct Reader {
         number(path, value, lo, hi);
         value = js::round(value);
     }
+    /// The telemetry's port: 20777, the default once, is the F1 games' port, so a saved one moves to the
+    /// default
+    void port(Path path, double& value) const {
+        if (const Json* v = at(doc, path); v && v->is_number() && v->get<double>() == 20777.0)
+            return;
+        rounded(path, value, 1024.0, 65535.0);
+    }
     void whole(Path path, double& value, double lo, double hi) const {
         if (const Json* v = at(doc, path); v && v->is_number())
             if (const double x = v->get<double>(); isWholeWithin(x, lo, hi))
@@ -893,6 +902,7 @@ struct Writer {
 
     void number(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
     void rounded(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
+    void port(Path path, const double& value) const { placeOf(doc, path) = value; }
     void whole(Path path, const double& value, double, double) const { placeOf(doc, path) = value; }
     void wholeOrNone(Path path, const std::optional<double>& value, double, double) const {
         placeOf(doc, path) = value ? Json(*value) : Json(nullptr);
@@ -1055,6 +1065,7 @@ struct Lister {
 
     void number(Path path, const double& value, double, double) const { out.emplace_back(nameOf(path), value); }
     void rounded(Path path, const double& value, double lo, double hi) const { number(path, value, lo, hi); }
+    void port(Path path, const double& value) const { number(path, value, 1024.0, 65535.0); }
     void whole(Path path, const double& value, double lo, double hi) const { number(path, value, lo, hi); }
     /// 0 for none
     void wholeOrNone(Path path, const std::optional<double>& value, double, double) const {
@@ -1119,6 +1130,8 @@ struct Setter {
         number(path, field, lo, hi);
         field = js::round(field);
     }
+    /// Typed as the web's field takes it, 20777 too: only a file read again moves that one to the default
+    void port(Path path, double& field) const { rounded(path, field, 1024.0, 65535.0); }
     void whole(Path path, double& field, double lo, double hi) const {
         if (const double* v = std::get_if<double>(&value);
             v && nameOf(path) == key && isWholeWithin(*v, lo, hi)) {
