@@ -2,6 +2,7 @@
 
 #include "hud/hud_format.hpp"
 #include "hud/tyre_card.hpp"
+#include "sim/drive_state.hpp"
 
 #include <array>
 #include <optional>
@@ -14,13 +15,15 @@
 namespace lcd::hud {
 
 /// The palette's colours by meaning (`globals.css`, `palette.css`)
-enum class Tone { Chalk, Slate, Gain, Loss, Best, Caution, Red, Green, Yellow, Shift, Info };
+enum class Tone { Chalk, Slate, Gain, Loss, Best, Caution, Red, Green, Yellow, Shift, Info, Dim };
 
-/// What a hybrid's battery is doing (the web's `ErsState`, without the modes that no car here has yet)
-enum class EnergyState { Neutral, Deploy, Braking, LiftCoast, SuperClip, Trickle, Clipped };
+/// What a hybrid's battery is doing (the web's `ErsState`)
+enum class EnergyState { Neutral, Deploy, Braking, LiftCoast, SuperClip, Trickle, Clipped, Boost, Overtake };
 /// @param power the electric motor's (kW, below 0 when it charges)
 /// @param throttle, brake the pedals, 0 to 1
-EnergyState energyStateOf(double power, double throttle, double brake, double speedKmh);
+/// @param boost a single-seater's, or null
+EnergyState energyStateOf(double power, double throttle, double brake, double speedKmh,
+                          const BoostReading* boost = nullptr);
 
 /// The state held for a moment, so that one frame between two others doesn't flicker
 class HeldEnergy {
@@ -88,6 +91,9 @@ struct BladeInputs {
         /// Percent
         double charge = 0.0;
         EnergyState state = EnergyState::Neutral;
+        /// A single-seater's boost and overtake mode, and its way with the battery
+        std::optional<BoostReading> boost{};
+        std::optional<EnergyMode> mode{};
     };
     std::optional<Energy> energy;
 
@@ -137,8 +143,13 @@ struct BladeReadings {
         std::string charge;
         double bar = 0.0;
         Tone tone = Tone::Info;
+        /// "ERS · Attack"
+        std::string title;
         std::string word;
         Tone wordTone = Tone::Info;
+        /// How the word stands: as text, on a plate of its colour, in a frame, or crossed out
+        enum class Look { Text, Plate, Frame, Crossed };
+        Look look = Look::Text;
 
         bool operator==(const Energy&) const = default;
     };

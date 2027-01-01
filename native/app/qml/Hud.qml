@@ -866,6 +866,7 @@ Item {
             objectName: "damagePanel"
             width: parent.width
             damage: hud.model.damage
+            open: hud.model.openCar
             visible: damage.overall !== undefined && !layout.item?.ownDamage
         }
     }
@@ -1164,6 +1165,46 @@ Item {
             title: urgent ? "Fuel critical" : "Low fuel"
             detail: hud.model.fuelLeft
             urgent: hud.model.lowFuel === "critical"
+        }
+        // The moving wing and the overtake mode: what race control says, a straight ahead, a press that is kept
+        Rectangle {
+            id: flapNotice
+
+            readonly property var said: hud.model.flapNotice
+
+            objectName: "flapNotice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: said.text !== undefined
+            width: flapRow.width + 24
+            height: 40
+            radius: Ui.Theme.rowRadius
+            color: Ui.Theme.alpha(Ui.Theme.void_, 0.84)
+            border.width: 1
+            border.color: "#1affffff"
+
+            Row {
+                id: flapRow
+
+                x: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 10
+
+                Ui.Badge {
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: "lg"
+                    tone: flapNotice.said.tone ?? "info"
+                    variant: flapNotice.said.variant ?? "solid"
+                    icon: flapNotice.said.icon ?? ""
+                    text: flapNotice.said.badge ?? ""
+                }
+                Ui.UiText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "disp"
+                    size: 16
+                    lineHeightFactor: 1
+                    text: flapNotice.said.text ?? ""
+                }
+            }
         }
         // A new piece of music
         Notice {

@@ -3,7 +3,7 @@
  * `tests/tuner_presets_test.cpp` (content/tuner_presets, the presets in the settings file): made-up cars' dials with
  * their steps, bars and texts (those of hybrids in a list of their own); runs of presses; buttons held and let go, frame by frame; typed characters; a car's
  * extra switches; presets, whole and broken; and the Pit tab's presses and plans. Cars whose
- * battery has modes are left out. From the repository's root:
+ * battery has modes are in lists of their own too. From the repository's root:
  *
  *   npx tsx native/tools/mfd-reference.ts > native/tests/mfd_reference.json
  */
@@ -35,6 +35,7 @@ const maps = words.mfd.car.engineMaps;
 const text = {
   off: words.mfd.car.off,
   custom: words.mfd.car.custom,
+  ersModes: { CHR: words.mfd.car.ersModes.charge, LIC: words.mfd.car.ersModes.lowSpeed, BAL: words.mfd.car.ersModes.balanced, RAC: words.mfd.car.ersModes.race, PSH: words.mfd.car.ersModes.attack },
   engineMaps: [maps.quali, maps.race, maps.smooth, maps.lean, maps.wet],
   tx: (key: string, values: Record<string, unknown>) => {
     if (key === "car.kw") return words.mfd.car.kw.replace("{kw}", String(values.kw));
@@ -79,6 +80,7 @@ const dialsOf = (t: LiveTunerState) => ({
   brakeBiasPct: t.brakeBiasPct,
   brakeMigrationPct: t.brakeMigrationPct,
   engineMap: t.engineMap,
+  ...(t.hasErs ? { ersMode: t.ersMode } : {}),
   ...(t.hasTcSlipAngle ? { tcSlipAngleLevel: t.tcSlipAngleLevel } : {}),
   ...(t.hasCockpitDiff ? { diffEntry: t.diffEntry, diffMid: t.diffMid, diffExit: t.diffExit } : {}),
 });
@@ -112,7 +114,7 @@ const navRunsOf = (length: number, sheets: MfdContext["sheets"]) => Array.from({
     if (done.effect && (done.effect.kind !== "dial" || done.effect.row !== nav.carRow)) throw new Error("not the cursor's dial");
     return [ctx.carRows, press, nav.folded, nav.tab, nav.carRow, nav.sheet, done.effect ? (done.effect as { dir: number }).dir : 0];
   });
-  return { folded, sheets: sheets.length, steps };
+  return { folded, sheets, steps };
 });
 const navRuns = navRunsOf(40, ["rel", "stnd", "tyre"]);
 
@@ -188,10 +190,14 @@ function rawPreset(): unknown {
   if (chance(0.3)) out.id = "mine";
   return out;
 }
-const files = Array.from({ length: 400 }, (_, i) => {
+/** A single-seater, whose battery has modes */
+function formulaCar(): LiveTunerState {
+  return { ...tuner(), hasErs: true, ersMode: pick(["CHR", "LIC", "BAL", "RAC", "PSH"]) };
+}
+const filesOf = (length: number, formula: boolean) => Array.from({ length }, (_, i) => {
   const raw = i === 0 ? undefined : chance(0.06) ? odd() : Array.from({ length: pick([0, 1, 3, 4, 4, 4, 4, 6]) }, rawPreset);
   const presets = sanitizeLiveTunerPresets(raw);
-  const t = tuner();
+  const t = formula ? formulaCar() : tuner();
   // Often at one of them
   if (chance(0.7)) {
     const at = resolveLiveTunerPresetPatch(pick(presets), t);
@@ -208,6 +214,7 @@ const files = Array.from({ length: 400 }, (_, i) => {
     captured: captureLiveTunerPreset(t, presets[i % 4]),
   };
 });
+const files = filesOf(400, false);
 
 /** With a pit lane, which goes away now and then: [dials, there is one, press, folded, tab, row, the Pit tab's, sheet, turned, how far the standings scroll, and are] */
 const pitRuns = Array.from({ length: 40 }, () => {
@@ -271,4 +278,21 @@ const hybrids = Array.from({ length: 80 }, (_, i) => {
   };
 });
 
-console.log(JSON.stringify({ hybrids, tool: `mfd-reference.ts with Node ${process.versions.node}`, words: words.mfd.car.dials, cars, navRuns, buttonRuns, typed, labels, switchRuns, usual: DEFAULT_LIVE_TUNER_PRESETS, files, pitRuns, planRuns, keptPlans }));
+// And the battery's sheet, with a single-seater
+navRuns.push(...navRunsOf(12, ["rel", "stnd", "tyre", "energy"]), ...navRunsOf(6, ["rel", "stnd", "tyre", "energy", "radar"]));
+const formulas = Array.from({ length: 40 }, () => {
+  const t = formulaCar();
+  return {
+    tuner: dialsOf(t),
+    presets: true,
+    dials: carDials(t, 4).map((d) => ({
+      ...d,
+      steps: [dialStep(t, d.id, -1), dialStep(t, d.id, 1)],
+      fill: dialFill(t, d.id),
+      text: d.id === "mps" ? "" : dialText(d.id, t, text, null),
+    })),
+  };
+});
+const formulaFiles = filesOf(100, true);
+
+console.log(JSON.stringify({ hybrids, formulas, formulaFiles, tool: `mfd-reference.ts with Node ${process.versions.node}`, words: words.mfd.car.dials, cars, navRuns, buttonRuns, typed, labels, switchRuns, usual: DEFAULT_LIVE_TUNER_PRESETS, files, pitRuns, planRuns, keptPlans }));

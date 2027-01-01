@@ -19,4 +19,5 @@ constexpr Reference kReferences[] = {
     {"bladeCells", 0x5a76d202u, 0x4842f9a6u},
     {"bladeEnergy", 0x4cfc1a58u, 0x075e45aeu},
     {"heldEnergy", 0x963c77a3u, 0x54bb9542u},
+    {"bladeBoost", 0x60266256u, 0x437d19feu},
 };

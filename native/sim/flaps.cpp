@@ -89,6 +89,20 @@ std::optional<LapWindow> windowFor(double at, std::span<const LapWindow> windows
     return best;
 }
 
+std::vector<double> toldOfStraights(std::span<const LapWindow> windows, double lapLength) {
+    /// m
+    constexpr double kBefore = 150.0;
+    const double lead = lapLength > 0.0 ? kBefore / lapLength : 0.0;
+    std::vector<double> out;
+    for (const LapWindow& window : windows) {
+        const double at = wrapped(window.start - lead);
+        const auto before = std::ranges::find_if(
+            windows, [&](const LapWindow& other) { return other != window && isInside(other, at); });
+        out.push_back(before == windows.end() ? at : before->end);
+    }
+    return out;
+}
+
 bool passed(double from, double to, double place) {
     double driven = to - from;
     if (driven > 0.5)

@@ -28,6 +28,9 @@ std::vector<LapWindow> joined(std::span<const LapWindow> windows);
 std::optional<LapWindow> windowFor(double at, std::span<const LapWindow> windows, double lapLength,
                                    double reach);
 
+/// Where a 2026 car is told of each of those: a little before it, or as it leaves the one before
+std::vector<double> toldOfStraights(std::span<const LapWindow> windows, double lapLength);
+
 /// A place passed on the way from one to another, forwards. Further than a twentieth of the lap is no driving
 bool passed(double from, double to, double place);
 

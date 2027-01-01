@@ -17,8 +17,7 @@ struct TunerPreset {
     std::string shortLabel;
     /// Those it leaves alone are missing
     GarageTuner dials{};
-    // Of cars that this program doesn't drive yet: only kept
-    std::string ersMode;
+    /// Of electric cars, which this program doesn't drive yet: only kept
     std::optional<double> driveMode;
 
     bool operator==(const TunerPreset&) const = default;

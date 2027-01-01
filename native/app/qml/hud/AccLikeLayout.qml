@@ -6,6 +6,7 @@ import ".."
 import "../garage" as Garage
 import "../race" as Race
 import "../ui" as Ui
+import "power.js" as Power
 
 // The race as a GT3 simulator lays it out, on hard plates (the web's GtSimHud.tsx with its GtSim parts). Top left the lap's
 // timing over the cars near on the road, or in the order; top centre the session over one line for all that race control says;
@@ -14,6 +15,10 @@ import "../ui" as Ui
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
+    readonly property color powerInk: Ui.Theme[Power.tone(power.charge ?? 0)]
+    readonly property real batteryH: powered ? 26 : 0
     /// The car's class, in words and as a badge's colour
     property string className
     property string classColour: "amber"
@@ -596,7 +601,7 @@ HudLayout {
             x: hud.wheels ? 276 : 0
             y: parent.height - height
             width: 432
-            height: 25 + Math.max(160, 86 + aids.height)
+            height: 25 + Math.max(160, 86 + aids.height) + hud.batteryH
             color: hud.plate88
 
             Rectangle { width: 432; height: 25; color: hud.deep }
@@ -623,7 +628,7 @@ HudLayout {
                 property color ink
                 y: 41
                 width: 7
-                height: instruments.height - 57
+                height: instruments.height - 57 - hud.batteryH
                 color: hud.titanium
                 Rectangle { readonly property real part: Math.max(0, Math.min(1, pedal.value)); y: pedal.height * (1 - part); width: 7; height: pedal.height * part; color: pedal.ink }
             }
@@ -670,10 +675,26 @@ HudLayout {
                     Tight { objectName: "accSpeed"; text: hud.model.speed; size: 24 }
                     Word { y: 12; text: hud.model.speedUnit }
                 }
-                Tag { objectName: "accLimiter"; visible: hud.games.lamps.limiter !== undefined && hud.games.lamps.limiter !== "off"; anchors.horizontalCenter: parent.horizontalCenter; y: 139; text: "Pit limiter"; color: Ui.Theme.info }
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 139
+                    spacing: 6
+                    Tag { objectName: "accLimiter"; visible: hud.games.lamps.limiter !== undefined && hud.games.lamps.limiter !== "off"; text: "Pit limiter"; color: Ui.Theme.info }
+                    FlapTag { visible: flaps.open || flaps.armed || flaps.queued || false; flaps: hud.model.flaps; height: 15; size: 9; tracking: 0.1; pad: 6 }
+                    Tag {
+                        readonly property bool on: Power.pushes(hud.power)
+                        objectName: "accPush"
+                        visible: on || hud.power.overtake === "available"
+                        text: hud.power.overtake || !hud.power.of2026 ? "Overtake" : "Boost"
+                        color: on ? Ui.Theme.info : "transparent"
+                        ink: on ? hud.voidInk : Ui.Theme.info
+                        border.width: on ? 0 : 1
+                        border.color: Ui.Theme.info
+                    }
+                }
             }
 
-            Lean { x: 238; y: 37; height: instruments.height - 49 }
+            Lean { x: 238; y: 37; height: instruments.height - 49 - hud.batteryH }
             Item {
                 x: 250
                 y: 35
@@ -696,6 +717,25 @@ HudLayout {
                 }
             }
             Rectangle { x: 238; y: 102; width: 194; height: 1; color: "#12ffffff" }
+            Rectangle {
+                objectName: "accBattery"
+                visible: hud.powered
+                y: parent.height - 26
+                width: 432
+                height: 26
+                color: hud.deep
+                Rectangle { width: 432; height: 1; color: "#12ffffff" }
+                Word { id: batteryWord; x: 12; anchors.verticalCenter: parent.verticalCenter; text: "Battery" }
+                Rectangle {
+                    x: batteryWord.width + 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 366 - x
+                    height: 7
+                    color: hud.titanium
+                    Rectangle { width: parent.width * (hud.power.charge ?? 0) / 100; height: 7; color: hud.powerInk }
+                }
+                Tight { x: 420 - width; anchors.verticalCenter: parent.verticalCenter; text: Math.round(hud.power.charge ?? 0) + "%"; size: 13 }
+            }
             Grid {
                 id: aids
 
@@ -704,19 +744,21 @@ HudLayout {
                 columns: 3
 
                 Repeater {
-                    model: hud.forced ? 5 : 4
+                    // The battery's mode before the wheel's force
+                    model: [0, 1, 2, 3].concat(hud.power.mode ? [5] : [], hud.forced ? [4] : [])
 
                     Rectangle {
                         id: aid
 
-                        required property int index
-                        readonly property var now: index < 4 ? hud.model.electronics[index] ?? ({}) : ({ value: Math.round((hud.settings["wheel.ffbGain"] ?? 1) * 100) + "%" })
+                        required property int modelData
+                        readonly property int index: modelData
+                        readonly property var now: index === 5 ? ({ value: hud.power.code }) : index < 4 ? hud.model.electronics[index] ?? ({}) : ({ value: Math.round((hud.settings["wheel.ffbGain"] ?? 1) * 100) + "%" })
                         readonly property bool works: now.working === true
 
                         width: 62
                         height: 44
                         color: works ? Ui.Theme.caution : "transparent"
-                        Word { x: 8; y: 6; text: ["TC", "ABS", "BB", "Map", "FFB"][aid.index]; color: aid.works ? hud.voidInk : hud.slate }
+                        Word { x: 8; y: 6; text: ["TC", "ABS", "BB", "Map", "FFB", "Mode"][aid.index]; color: aid.works ? hud.voidInk : hud.slate }
                         Tight { x: 8; y: 21; height: 17; text: aid.now.off ? "Off" : aid.now.value ?? "--"; size: aid.now.off ? 13 : 17; font.capitalization: Font.AllUppercase; color: aid.works ? hud.voidInk : aid.now.off ? hud.slate : hud.chalk }
                     }
                 }

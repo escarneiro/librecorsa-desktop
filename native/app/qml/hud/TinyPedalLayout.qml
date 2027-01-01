@@ -6,14 +6,18 @@ import QtQuick.Shapes
 import QtQuick.Window
 import LibreCorsa.Native
 import "../ui" as Ui
+import "power.js" as Power
 
 // Flat monospaced blocks, each of which can be switched off (`hud.tinyPedal`). Top left the session over the cars in the race, or
 // in practice the lap times; top centre the delta and the flags; top right the map, the corner, the weather and the damage; a
 // round radar in the middle; bottom left the fuel, the tyres and what an engineer reads; bottom centre rev lights, gear, the
-// pedals' trail and bars, the wheel and the electronics. No battery, electric motor or moving wing: no car here has them.
+// pedals' trail and bars, the wheel and the electronics. Its strip of an electric
+// motor is left out.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject others: model.others
     readonly property QtObject tables: model.tables
     readonly property bool low: height <= 620
@@ -912,10 +916,19 @@ HudLayout {
                             Word { x: 134 - width; y: 39 - height / 2; text: hud.model.rpm.toLocaleString(Qt.locale("en_US"), "f", 0) + " · " + hud.model.speedUnit; size: 9; color: parent.ink; opacity: 0.75 }
                         }
                         Rectangle {
+                            readonly property real charge: hud.power.charge ?? 0
+                            objectName: "tinyBattery"
+                            visible: hud.powered
                             width: 144
-                            height: 16
+                            height: 4
+                            color: "#bf222222"
+                            Rectangle { width: 1.44 * parent.charge; height: 4; color: parent.charge <= 10 ? "#ff2200" : parent.charge >= 95 ? "#ff44ff" : hud.power.kw < -5 ? "#44ff00" : "#00ccff" }
+                        }
+                        Rectangle {
+                            width: 144
+                            height: hud.powered ? 12 : 16
                             color: hud.groundDeep
-                            Rectangle { width: 144 * (hud.others.revs.share ?? 0); height: 16; color: hud.zone === "normal" ? "white" : hud.zones[hud.zone] }
+                            Rectangle { width: 144 * (hud.others.revs.share ?? 0); height: parent.height; color: hud.zone === "normal" ? "white" : hud.zones[hud.zone] }
                         }
                     }
                     Rectangle {
@@ -1030,6 +1043,16 @@ HudLayout {
                 Dial { word: "BB"; value: hud.tables.car.bias + "%" }
                 Dial { visible: Number(hud.tables.car.migration) > 0.05; word: "BM"; value: hud.tables.car.migration + "F" }
                 Dial { word: "MAP"; value: hud.tables.car.map ?? "" }
+                Dial { visible: hud.powered; word: "ERS"; value: Math.round(hud.power.charge ?? 0) + "%"; fill: hud.power.charge <= 10 ? "#ff2200" : "#eb2266cc" }
+                Dial {
+                    readonly property var flaps: hud.model.flaps
+                    objectName: "tinyFlaps"
+                    visible: flaps.label !== undefined
+                    word: "AERO"
+                    value: flaps.label ?? ""
+                    fill: flaps.open ? "#44ff00" : flaps.armed ? "#00ccff" : hud.ground
+                    ink: flaps.open || flaps.armed ? "black" : "#aaaaaa"
+                }
             }
         }
     }

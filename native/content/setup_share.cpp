@@ -100,18 +100,18 @@ struct Bounds {
     double step;
 };
 /// `TUNER_BOUNDS`, by `kTunerDialNames`
-constexpr std::array<Bounds, kTunerDials> kTunerBounds{{{0, 12, 1},
-                                                       {1, 12, 1},
-                                                       {0, 12, 1},
-                                                       {0, 12, 1},
-                                                       {45, 80, 0.1},
-                                                       {0, 6, 0.1},
-                                                       {1, 12, 1},
-                                                       {1, 12, 1},
-                                                       {1, 12, 1},
-                                                       {1, 5, 1},
-                                                       {0, 500, 5},
-                                                       {0, 500, 5}}};
+constexpr std::array<Bounds, kNumberDials> kTunerBounds{{{0, 12, 1},
+                                                         {1, 12, 1},
+                                                         {0, 12, 1},
+                                                         {0, 12, 1},
+                                                         {45, 80, 0.1},
+                                                         {0, 6, 0.1},
+                                                         {1, 12, 1},
+                                                         {1, 12, 1},
+                                                         {1, 12, 1},
+                                                         {1, 5, 1},
+                                                         {0, 500, 5},
+                                                         {0, 500, 5}}};
 
 constexpr std::size_t kArbFront = 6;
 constexpr std::size_t kArbRear = 7;
@@ -291,7 +291,7 @@ std::optional<SharedSetup> parsed(const Value& raw) {
         if (!tuner->isRecord())
             return std::nullopt;
         GarageTuner given{};
-        for (std::size_t i = 0; i < kTunerDials; i++) {
+        for (std::size_t i = 0; i < kNumberDials; i++) {
             const Value* value = tuner->at(kTunerDialNames[i]);
             if (!value)
                 continue;

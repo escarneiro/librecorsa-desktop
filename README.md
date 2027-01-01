@@ -200,6 +200,8 @@ other options, the presets and the tests, and how to build the AppImage, the Win
 | In it: choose, change | Arrows | D-pad | D-pad |
 | Pit limiter, tow to the pits (held) | \\, Home | | |
 | Handbrake, on a car that has one | Tab, held | | |
+| LC25, LC26: wing (DRS, Straight Mode) | X | R1 (RB) | □ |
+| Boost (held; B keeps it on), overtake mode | Space or Shift, Z | R3 (RS) | ✕ |
 | Move the seat (cockpit and dash views) | C, held | △ (Y), held | |
 | For testing: CPU and GPU use, odometer | F9, F10 | | |
 | Windowed or fullscreen | F11 or Alt+Enter (kept for next time) | | |

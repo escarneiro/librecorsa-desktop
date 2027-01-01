@@ -7,6 +7,8 @@ add_library(lcd_hud STATIC
     damage_words.cpp
     damage_words.hpp
     field_rows.cpp
+    flap_words.cpp
+    flap_words.hpp
     field_rows.hpp
     frame_rate.hpp
     gt_like.cpp

@@ -128,6 +128,8 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
             vehicle_.energy.circuit = std::make_shared<const EnergyCircuit>(energyCircuit(track, straights));
             vehicle_.energy.braking = std::make_shared<const BrakingAhead>(track);
         }
+        if (onStraights)
+            straightsTold_ = toldOfStraights(vehicle_.flapRules.windows(), track.length());
     }
     if (track.data().pitLane)
         pitLane_ = PitLane::build(*track.data().pitLane, track, track.data().pitBoxes);
@@ -445,6 +447,8 @@ TyreSetup DrivenCar::tyres() const {
 
 void DrivenCar::setTuner(const GarageTuner& dials) {
     tune(base_, aids, vehicle_.setup, dials, onPro);
+    if (dials[static_cast<std::size_t>(TunerDial::EnergyMode)] && base_.hybrid && base_.hybrid->formula)
+        energyMode_ = vehicle_.setup.energyMode;
 }
 
 namespace {
@@ -473,6 +477,9 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
         aids.slide = level(*value, 0, 12);
     if (const auto value = at(D::AbsLevel))
         aids.abs = onPro && car.pro.abs <= 0 ? 0 : level(*value, 0, 12);
+    // Before the brakes' share, which the mode moves
+    if (const auto value = at(D::EnergyMode); value && car.hybrid && car.hybrid->formula)
+        setup.energyMode = energyAt(*value);
     const BrakeData& brakes = car.brakes;
     // A car braking on its rear axle alone has no bias to dial. The share wanted is kept as steps on top of the
     // car's own, as the web keeps the driver's EBB offset
@@ -503,7 +510,11 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
 }
 
 GarageTuner DrivenCar::tuner() const {
-    return tunerOf(vehicle_.car(), aids, vehicle_.setup);
+    GarageTuner out = tunerOf(vehicle_.car(), aids, vehicle_.setup);
+    // What the driver chose, not what a push or the autopilot makes of it
+    if (std::optional<double>& mode = out[static_cast<std::size_t>(TunerDial::EnergyMode)])
+        mode = energyOnDial(energyMode_);
+    return out;
 }
 
 GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetup& setup) {
@@ -530,6 +541,8 @@ GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetu
     if (const std::optional<HybridData>& hybrid = car.hybrid; hybrid && !hybrid->formula) {
         put(D::MotorDeployKw, setup.motorDrive.value_or(hybrid->driveDial.start()));
         put(D::RegenKw, setup.motorCharge.value_or(hybrid->chargeDial.start()));
+    } else if (hybrid) {
+        put(D::EnergyMode, energyOnDial(setup.energyMode));
     }
     return out;
 }
@@ -564,6 +577,7 @@ void DrivenCar::settle(bool inPits) {
     pushes_ = overtakes_ = overtakesByItself_ = false;
     overtake_.reset();
     overtakeLap_ = 0;
+    flapWord_.reset();
     electronics_.reset(vehicle_);
     autopilot_.reset();
     along_ = 0.0;
@@ -834,6 +848,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
             circuit != nullptr && circuit->detection)
             overtake_.pass(lapPlace, vehicle_.state().lapPlace, *circuit->detection / track_.length(),
                            *circuit->activation / track_.length(), raceAids);
+    tellOfFlaps(lapPlace, vehicle_.state().lapPlace);
 
     timer_.pass(driven * 1000.0);
     if (recoverIfLost())
@@ -864,6 +879,31 @@ bool DrivenCar::startBoost() {
         return false;
     boost_ = kLasts;
     return true;
+}
+
+void DrivenCar::tellOfFlaps(double from, double to) {
+    const std::optional<FlapData>& flaps = vehicle_.car().aero.flaps;
+    if (!flaps)
+        return;
+    const auto say = [this](FlapWord word) {
+        word.count = ++flapWords_;
+        flapWord_ = std::move(word);
+    };
+    if (!flaps->onStraights) {
+        const std::vector<DrsZone>& zones = vehicle_.flapRules.zones;
+        for (std::size_t i = 0; i < zones.size(); i++)
+            if (passed(from, to, zones[i].detection))
+                say({.kind = FlapWord::Kind::Zone,
+                     .zone = zones[i].id,
+                     .earned = (vehicle_.state().flaps.earned >> i & 1) != 0});
+        return;
+    }
+    if (std::ranges::any_of(straightsTold_, [&](double place) { return passed(from, to, place); }))
+        say({.kind = FlapWord::Kind::Straight});
+    if (const EnergyCircuit* circuit = vehicle_.energy.circuit.get();
+        circuit != nullptr && circuit->detection && raceAids.racing &&
+        passed(from, to, *circuit->detection / track_.length()))
+        say({.kind = FlapWord::Kind::Overtake, .earned = overtake_.isEarned()});
 }
 
 void DrivenCar::choosePower(const PlayerInput& input, double seconds) {

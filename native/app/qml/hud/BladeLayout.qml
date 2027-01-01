@@ -703,9 +703,21 @@ HudLayout {
                         size: 52
                         tracking: -0.03
                     }
-                    TightLabel {
+                    Row {
                         anchors.right: parent.right
-                        text: hud.model.speedUnit
+                        spacing: 8
+
+                        FlapTag {
+                            visible: flaps.open || flaps.armed || flaps.queued || false
+                            anchors.verticalCenter: parent.verticalCenter
+                            flaps: hud.model.flaps
+                            height: 14
+                            pad: 4
+                        }
+                        TightLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: hud.model.speedUnit
+                        }
                     }
                 }
             }
@@ -763,7 +775,9 @@ HudLayout {
                 TightLabel {
                     x: 16
                     y: 10
-                    text: "ERS"
+                    width: parent.width - 32
+                    elide: Text.ElideRight
+                    text: parent.energy.title ?? ""
                     color: hud.cyan
                 }
                 Tight {
@@ -781,14 +795,32 @@ HudLayout {
                     size: 11
                     color: hud.slate
                 }
-                Tight {
+                Rectangle {
+                    readonly property string look: parent.energy.look ?? "text"
+                    readonly property color ink: parent.energy.wordColour ?? hud.slate
+
+                    objectName: "hudEnergyWord"
                     anchors.right: parent.right
                     anchors.rightMargin: 16
                     anchors.verticalCenter: charge.verticalCenter
-                    text: parent.energy.word ?? ""
-                    size: 10
-                    font.capitalization: Font.AllUppercase
-                    color: parent.energy.wordColour ?? hud.slate
+                    width: energyWord.implicitWidth + (look === "plate" || look === "frame" ? 8 : 0)
+                    height: 14
+                    color: look === "plate" ? ink : "transparent"
+                    border.width: look === "frame" ? 1 : 0
+                    border.color: ink
+
+                    Tight {
+                        id: energyWord
+
+                        anchors.centerIn: parent
+                        text: parent.parent.energy.word ?? ""
+                        size: 10
+                        weight: 800
+                        tracking: 0.08
+                        font.capitalization: Font.AllUppercase
+                        font.strikeout: parent.look === "crossed"
+                        color: parent.look === "plate" ? hud.voidInk : parent.ink
+                    }
                 }
                 Rectangle {
                     x: 16

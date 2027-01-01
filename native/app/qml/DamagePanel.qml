@@ -7,6 +7,7 @@ Rectangle {
     id: panel
 
     required property var damage
+    property bool open: false
     readonly property var tones: ({ line: Theme.line, fog: Theme.fog, caution: Theme.caution, loss: Theme.loss })
 
     visible: damage.overall !== undefined
@@ -28,6 +29,7 @@ Rectangle {
             width: 34
             height: 60
             damage: panel.damage
+            open: panel.open
             wheels: true
         }
         Column {

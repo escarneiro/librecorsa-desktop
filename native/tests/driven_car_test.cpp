@@ -295,7 +295,7 @@ void happen(lcd::DrivenCar& car, const Json& event) {
                     std::ranges::find(lcd::kEnergyModeNames, setup["tuner"]["ersMode"].get<std::string>()) -
                     lcd::kEnergyModeNames.begin()));
             lcd::GarageTuner dials;
-            for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+            for (std::size_t i = 0; i < lcd::kNumberDials; i++)
                 if (const std::string name(lcd::kTunerDialNames[i]); setup["tuner"].contains(name))
                     dials[i] = setup["tuner"][name].get<double>();
             car.setTuner(dials);

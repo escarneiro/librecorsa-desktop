@@ -1,6 +1,7 @@
 #include "content/tuner_presets.hpp"
 
 #include "core/jsmath.hpp"
+#include "sim/car_data.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -27,15 +28,18 @@ constexpr std::array<Range, kTunerDials> kRanges{{{0.0, 12.0},
                                                   {1.0, 12.0},
                                                   {1.0, 5.0},
                                                   {0.0, 1000.0},
-                                                  {0.0, 1000.0}}};
+                                                  {0.0, 1000.0},
+                                                  {0.0, 4.0}}};
 
-GarageTuner dials(double map, double entry, double mid, double exit, std::optional<double> migration = {}) {
+GarageTuner dials(double map, double entry, double mid, double exit, EnergyMode mode,
+                  std::optional<double> migration = {}) {
     GarageTuner out;
     const auto put = [&out](TunerDial dial, double value) { out[static_cast<std::size_t>(dial)] = value; };
     put(TunerDial::EngineMap, map);
     put(TunerDial::DiffEntry, entry);
     put(TunerDial::DiffMid, mid);
     put(TunerDial::DiffExit, exit);
+    put(TunerDial::EnergyMode, energyOnDial(mode));
     if (migration)
         put(TunerDial::BrakeMigrationPct, *migration);
     return out;
@@ -45,10 +49,10 @@ GarageTuner dials(double map, double entry, double mid, double exit, std::option
 
 const TunerPresets& usualTunerPresets() {
     static const TunerPresets presets{
-        {{"quali", "Quali", "QUAL", dials(1.0, 3.0, 6.0, 7.0), "PSH", std::nullopt},
-         {"race", "Race", "RACE", dials(2.0, 4.0, 5.0, 5.0), "RAC", std::nullopt},
-         {"outlap", "Out Lap", "OUT", dials(3.0, 5.0, 5.0, 4.0), "CHR", std::nullopt},
-         {"wet", "Wet / Save", "WET", dials(5.0, 6.0, 4.0, 3.0, 1.0), "BAL", std::nullopt}}};
+        {{"quali", "Quali", "QUAL", dials(1.0, 3.0, 6.0, 7.0, EnergyMode::Push), std::nullopt},
+         {"race", "Race", "RACE", dials(2.0, 4.0, 5.0, 5.0, EnergyMode::Race), std::nullopt},
+         {"outlap", "Out Lap", "OUT", dials(3.0, 5.0, 5.0, 4.0, EnergyMode::Charge), std::nullopt},
+         {"wet", "Wet / Save", "WET", dials(5.0, 6.0, 4.0, 3.0, EnergyMode::Balanced, 1.0), std::nullopt}}};
     return presets;
 }
 
@@ -89,7 +93,6 @@ std::optional<std::size_t> matchingPreset(const TunerPresets& presets, const Gar
 TunerPreset capturedPreset(const TunerPreset& preset, const GarageTuner& car) {
     TunerPreset out = preset;
     out.dials = {};
-    out.ersMode.clear();
     out.driveMode.reset();
     for (std::size_t i = 0; i < kTunerDials; i++) {
         const auto dial = static_cast<TunerDial>(i);

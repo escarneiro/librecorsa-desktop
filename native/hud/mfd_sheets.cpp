@@ -34,16 +34,16 @@ std::string warmer(double celsius, TemperatureUnit unit) {
 
 } // namespace
 
-bool LapHistory::update(const LapTimes& times, double meanWearPct, std::uint64_t runId) {
+bool LapHistory::update(const LapTimes& times, const CarStores& now, std::uint64_t runId) {
     bool changed = false;
     if (!lap_) {
         if (times.now < kFromTheStart)
-            wearAtStart_ = meanWearPct;
+            atStart_ = now;
     } else if (runId != runId_) {
         changed = !laps_.empty();
         laps_.clear();
         completed_ = 0;
-        wearAtStart_ = meanWearPct;
+        atStart_ = now;
     } else if (times.lap == *lap_ + 1 && times.last) {
         LapRecord lap;
         lap.lap = ++completed_;
@@ -52,15 +52,17 @@ bool LapHistory::update(const LapTimes& times, double meanWearPct, std::uint64_t
         const double s2 = js::max(0.0, times.sectors[1]);
         lap.sectorsMs = {s1, s2, s1 > 0.0 && s2 > 0.0 ? js::max(0.0, lap.timeMs - s1 - s2) : 0.0};
         lap.valid = times.lastCounts;
-        lap.wearPct = wearAtStart_ ? js::max(0.0, meanWearPct - *wearAtStart_)
-                                   : std::numeric_limits<double>::quiet_NaN();
+        constexpr double kNotKnown = std::numeric_limits<double>::quiet_NaN();
+        lap.wearPct = atStart_ ? js::max(0.0, now.wearPct - atStart_->wearPct) : kNotKnown;
+        lap.fuel = atStart_ ? js::max(0.0, atStart_->fuel - now.fuel) : kNotKnown;
+        lap.charge = atStart_ ? atStart_->charge - now.charge : kNotKnown;
         laps_.push_back(lap);
         if (laps_.size() > kKept)
             laps_.erase(laps_.begin());
-        wearAtStart_ = meanWearPct;
+        atStart_ = now;
         changed = true;
     } else if (times.lap != *lap_) {
-        wearAtStart_ = meanWearPct;
+        atStart_ = now;
     }
     lap_ = times.lap;
     runId_ = runId;
@@ -154,6 +156,110 @@ TyresSheet tyresSheet(const std::array<TyreReading, kWheels>& tyres, const std::
     out.heat = out.tooHot ? std::string(kCorners[hottest]) + " " + warmer(over, unit) + " hot"
                           : std::string("All four in the window");
     out.treadLeft = js::text(js::round(least)) + "% tread left";
+    return out;
+}
+
+namespace {
+
+/// Of the last three laps that were seen from their start (`fuelStrategy`)
+std::optional<double> meanOf(const std::vector<LapRecord>& laps, double LapRecord::* what) {
+    std::array<double, kMeanOf> newest{};
+    std::size_t of = 0;
+    for (std::size_t i = laps.size(); i > 0 && of < kMeanOf; i--)
+        if (std::isfinite(laps[i - 1].*what))
+            newest[of++] = laps[i - 1].*what;
+    if (of == 0)
+        return std::nullopt;
+    double sum = 0.0;
+    for (std::size_t i = of; i > 0; i--)
+        sum += newest[i - 1];
+    return sum / static_cast<double>(of);
+}
+
+std::string inMegajoules(double joules) {
+    return js::toFixed(joules / 1e6, 1) + " MJ";
+}
+
+} // namespace
+
+EnergySheet energySheet(const EnergyNow& now, const std::vector<LapRecord>& laps) {
+    /// Under this the battery counts as flat (%)
+    constexpr double kFlat = 5.0;
+    /// And under this a lap has nothing left worth showing (J)
+    constexpr double kNone = 50'000.0;
+    /// A charge that goes down, not one that stays (% a lap)
+    constexpr double kDrains = 0.05;
+    constexpr const char* kNothing = "--";
+    using Tone = EnergySheet::Tone;
+    EnergySheet out;
+    const double charge = now.charge.value_or(0.0);
+    const std::optional<double> drain = meanOf(laps, &LapRecord::charge);
+    const std::optional<double> atFlag =
+        drain && now.lapsToGo ? std::optional(charge - *drain * *now.lapsToGo) : std::nullopt;
+    const bool lasts = !atFlag || *atFlag >= kFlat;
+    std::string flatLap = kNothing;
+    if (drain && *drain > kDrains && now.lap > 0)
+        flatLap = js::text(now.lap + std::floor(js::max(0.0, charge - kFlat) / *drain));
+    const bool drains = drain && *drain > kDrains;
+    const std::string lapsOfCharge =
+        drains ? js::toFixed(charge / *drain, 1) + " laps of charge" : std::string();
+
+    out.battery = now.charge.has_value();
+    if (out.battery) {
+        out.charge = charge;
+        if (now.toGive) {
+            out.toGive = inMegajoules(*now.toGive);
+            out.noneToGive = *now.toGive < kNone;
+        }
+        if (now.toCharge) {
+            out.toCharge = inMegajoules(*now.toCharge);
+            out.noneToCharge = *now.toCharge < kNone;
+            if (now.lapCharge)
+                out.chargeLimit = "of " + js::toFixed(*now.lapCharge / 1e6, 1);
+        }
+        out.mode = now.mode.empty() ? kNothing : now.mode;
+        out.drains = drain && *drain > 0.0;
+        out.perLap =
+            drain ? (*drain > 0.0 ? "\u2212" : "+") + js::toFixed(std::abs(*drain), 1) + "%" : kNothing;
+        out.runsFlat = !lasts;
+        out.outlook = !drain    ? "after a full lap"
+                      : !atFlag ? lapsOfCharge
+                      : lasts   ? "\u2248" + js::text(js::round(*atFlag)) + "% at the flag"
+                                : "flat \u2248 lap " + flatLap;
+    }
+
+    const bool fuelled = now.fuel > 0.01;
+    const std::optional<double> perLap = fuelled ? meanOf(laps, &LapRecord::fuel) : std::nullopt;
+    const std::optional<double> target = fuelled && now.lapsToGo && *now.lapsToGo > 0.05
+                                             ? std::optional(now.fuel / *now.lapsToGo)
+                                             : std::nullopt;
+    const bool isShort = now.burns && perLap && target && *perLap > *target;
+    out.burns = now.burns;
+    if (now.burns) {
+        out.fuel = js::toFixed(now.fuel, 1) + " kg";
+        if (perLap && *perLap > 0.001)
+            out.fuelLaps = js::toFixed(now.fuel / *perLap, 1) + " laps";
+        out.fuelPerLap = perLap ? js::toFixed(*perLap, 2) : kNothing;
+        if (target)
+            out.target = "target " + js::toFixed(*target, 2);
+    }
+
+    if (isShort) {
+        out.foot = "Lift \u00b7 save " + js::toFixed(*perLap - *target, 2) + " kg";
+        out.footTone = Tone::Caution;
+    } else if (out.battery && !lasts) {
+        out.foot = "Runs flat \u2248 lap " + flatLap;
+        out.footTone = Tone::Caution;
+        out.advice = "Use a lower mode";
+    } else if (out.battery && atFlag) {
+        out.foot = "Lasts to the flag";
+        out.footTone = Tone::Good;
+    } else if (now.burns && perLap && now.lapsToGo) {
+        out.foot = "Fuel OK";
+        out.footTone = Tone::Good;
+    } else {
+        out.foot = drains ? lapsOfCharge : "Per lap \u00b7 after a full lap";
+    }
     return out;
 }
 

@@ -5,14 +5,17 @@ import QtQuick.Shapes
 import QtQuick.Window
 import LibreCorsa.Native
 import "../ui" as Ui
+import "power.js" as Power
 
 // Dark glass plates. Top left the session and six of the order, or the laps in practice; top right the circuit by sectors; bottom
 // left the lap with its sectors and delta; bottom centre two rings joined by the gear, the fuel's and the speed's, with the
-// tyres' heat at the sides; bottom right how worn the tyres are. Its other face, round an open car's halo, is left out, and so
-// are the battery and the moving wing: no car here has them.
+// tyres' heat at the sides; bottom right how worn the tyres are. The left ring has a hybrid's
+// battery instead. Its other face, round an open car's halo, is left out.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject others: model.others
     readonly property color ink: Ui.Theme.chalk
     readonly property color dim: Ui.Theme.slate
@@ -290,6 +293,8 @@ HudLayout {
         readonly property var fuel: hud.others.fuel
         readonly property bool shift: revs.shift === true
         readonly property color amber: "#fbbf24"
+        readonly property color ink: !hud.powered ? amber : hud.power.charge > 35 ? "#d9f99d" : hud.power.charge > 15 ? "#fde047" : "#ef4444"
+        readonly property bool pushes: Power.pushes(hud.power) || hud.model.flaps.open === true
 
         objectName: "grandPrixCluster"
         sheet: hud
@@ -359,19 +364,19 @@ HudLayout {
                 // 0.72 of the way round, open at the bottom
                 readonly property real first: -130
                 readonly property real whole: 259.2
-                readonly property real fuel: Math.max(0, Math.min(1, parseFloat(cluster.fuel.left) / 100 || 0))
+                readonly property real fuel: hud.powered ? hud.power.charge / 100 : Math.max(0, Math.min(1, parseFloat(cluster.fuel.left) / 100 || 0))
                 readonly property real revs: cluster.revs.dial ?? 0
 
                 preferredRendererType: Shape.CurveRenderer
                 Hoop { cx: 54; cy: 54; r: 36; from: rings.first; to: rings.first + rings.whole; strokeWidth: 5; strokeColor: "#1fffffff" }
                 // It glows
-                Hoop { cx: 54; cy: 54; r: 36; from: rings.first; to: rings.first + rings.whole * rings.fuel; strokeWidth: 11; strokeColor: rings.fuel > 0 ? Ui.Theme.alpha(cluster.amber, 0.16) : "transparent" }
-                Hoop { cx: 54; cy: 54; r: 36; from: rings.first; to: rings.first + rings.whole * rings.fuel; strokeWidth: 5.5; strokeColor: rings.fuel > 0 ? cluster.amber : "transparent" }
+                Hoop { cx: 54; cy: 54; r: 36; from: rings.first; to: rings.first + rings.whole * rings.fuel; strokeWidth: 11; strokeColor: rings.fuel > 0 ? Ui.Theme.alpha(cluster.ink, 0.16) : "transparent" }
+                Hoop { cx: 54; cy: 54; r: 36; from: rings.first; to: rings.first + rings.whole * rings.fuel; strokeWidth: 5.5; strokeColor: rings.fuel > 0 ? cluster.ink : "transparent" }
                 Hoop { cx: 262; cy: 54; r: 36; from: rings.first; to: rings.first + rings.whole; strokeWidth: 2; strokeColor: "#29ffffff" }
                 Hoop { cx: 262; cy: 54; r: 36; from: rings.first; to: rings.first + rings.whole * rings.revs; strokeWidth: 2.5; strokeColor: rings.revs > 0 ? "white" : "transparent" }
             }
-            Drawn { cx: 54; base: 44; text: "FUEL"; size: 8; tracking: 0.125; color: "#cbd5e1" }
-            Drawn { objectName: "grandPrixFuel"; cx: 54; base: 64; text: Math.round(parseFloat(cluster.fuel.left) || 0); size: 20; weight: 900; color: cluster.amber }
+            Drawn { cx: 54; base: 44; text: hud.powered ? "BATT" : "FUEL"; size: 8; tracking: 0.125; color: "#cbd5e1" }
+            Drawn { objectName: "grandPrixFuel"; cx: 54; base: 64; text: hud.powered ? Math.round(hud.power.charge) + "%" : Math.round(parseFloat(cluster.fuel.left) || 0); size: 20; weight: 900; color: cluster.ink }
             Rectangle {
                 x: 49
                 y: 88
@@ -381,12 +386,12 @@ HudLayout {
                 antialiasing: true
                 color: "#e60a0c10"
                 border.width: 1
-                border.color: cluster.amber
-                Rectangle { anchors.centerIn: parent; width: 3.6; height: 3.6; radius: 1.8; antialiasing: true; color: cluster.amber }
+                border.color: cluster.ink
+                Rectangle { anchors.centerIn: parent; width: 3.6; height: 3.6; radius: 1.8; antialiasing: true; color: cluster.ink }
             }
             Drawn { objectName: "grandPrixGear"; cx: 158; base: 67; text: hud.model.gear; size: 38; weight: 900; color: cluster.shift ? Ui.Theme.cyan : "white" }
             Rectangle { x: 118; y: 85; width: 80; height: 2.5; radius: 1.2; color: hud.faint }
-            Rectangle { x: 158; y: 85; width: 32; height: 2.5; radius: 1.2; color: "#a3e635" }
+            Rectangle { x: 158; y: 85; width: cluster.pushes ? 40 : 32; height: 2.5; radius: 1.2; color: cluster.pushes ? "#22d3ee" : "#a3e635" }
             Drawn { cx: 262; base: 39; text: hud.model.speedUnit.toUpperCase(); size: 7.5; tracking: 0.133; color: "#94a3b8" }
             Drawn { objectName: "grandPrixSpeed"; cx: 262; base: 57; text: hud.model.speed; size: 21; weight: 900; color: "white" }
             Drawn { cx: 262; base: 67; text: "RPM"; size: 6.5; tracking: 0.154; color: "#94a3b8" }
@@ -402,10 +407,23 @@ HudLayout {
         sheet: hud
         part: "bottom-right"
         width: 210
-        height: 107
+        height: 107 + (hud.powered ? 23 : 0)
 
         Plate { anchors.fill: parent }
         Rectangle { width: 210; height: 2; radius: 1; color: Ui.Theme.crimson }
+        Item {
+            readonly property bool overtakes: Power.overtakes(hud.power)
+            objectName: "grandPrixBattery"
+            visible: hud.powered
+            x: 1
+            y: 106
+            width: 208
+            height: 23
+            Rectangle { width: 208; height: 23; bottomLeftRadius: 4; bottomRightRadius: 4; color: Ui.Theme.alpha(Ui.Theme.carbon, 0.95) }
+            Rectangle { width: 208; height: 1; color: "#1affffff" }
+            Mid { x: 10; text: parent.overtakes ? "OVERTAKE" : hud.power.boosts ? "BOOST" : "DEPLOY"; size: 10; weight: 800; tracking: 0.08; color: parent.overtakes || hud.power.boosts ? Ui.Theme.caution : Ui.Theme.slate }
+            MidFigure { x: 198 - width; text: "ERS " + Math.round(hud.power.charge ?? 0) + "%"; size: 10; weight: 800; tracking: 0.08 }
+        }
         Rectangle { x: 1; y: 2; width: 208; height: 104; bottomLeftRadius: 4; bottomRightRadius: 4; color: Ui.Theme.alpha(Ui.Theme.void_, 0.9) }
         Item {
             x: 1

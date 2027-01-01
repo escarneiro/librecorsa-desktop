@@ -7,10 +7,12 @@ import "../ui" as Ui
 
 // Flat black blocks with square corners and bold white figures. Top left the order; top centre the sectors, a row for the
 // flags and the delta; top right place, laps, clock and weather; bottom left the lap's times and those before; bottom centre
-// speed, gear and revs; bottom right the pedals, the fuel and the tyres. No battery and no moving wing: no car here has them.
+// speed, gear and revs; bottom right the pedals, the fuel and the tyres.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject others: model.others
     readonly property QtObject tables: model.tables
     readonly property bool low: height <= 600
@@ -368,8 +370,37 @@ HudLayout {
         sheet: hud
         part: "bottom-center"
         width: 325
-        height: 110
+        height: 110 + (strip.visible ? 20 : 0)
 
+        Rectangle {
+            id: strip
+
+            readonly property var flaps: hud.model.flaps
+
+            objectName: "blocksStrip"
+            visible: hud.powered || flaps.label !== undefined
+            y: 110
+            width: 325
+            height: 20
+            color: hud.deep
+
+            Row {
+                visible: hud.powered
+                x: 10
+                height: 20
+                spacing: 8
+                Tag { anchors.verticalCenter: parent.verticalCenter; text: "ERS"; size: 11 }
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: (flapPlate.visible ? flapPlate.x - 8 : 315) - 88
+                    height: 6
+                    color: hud.block
+                    Rectangle { width: parent.width * (hud.power.charge ?? 0) / 100; height: 6; color: Ui.Theme.info }
+                }
+                Tag { anchors.verticalCenter: parent.verticalCenter; text: Math.round(hud.power.charge ?? 0) + "%"; size: 11 }
+            }
+            FlapTag { id: flapPlate; visible: flaps.label !== undefined; x: 315 - width; y: 3; flaps: strip.flaps; height: 14; size: 11; tracking: 0; pad: 6 }
+        }
         Rectangle { width: 325; height: 110; color: hud.block }
         Rectangle { width: 325; height: 18; color: hud.block }
         Rectangle {
@@ -486,7 +517,7 @@ HudLayout {
                     Dial { word: "ABS"; value: dials.abs.off ? "OFF" : dials.abs.value; lit: dials.abs.working }
                     Dial { word: "BB"; value: (hud.tables.car.bias ?? "--") + "%" }
                     Dial { word: "TC"; value: dials.tc.off ? "OFF" : dials.tc.value; lit: dials.tc.working }
-                    Dial { word: "TRB"; value: hud.others.revs.boost ?? "0.00" }
+                    Dial { word: hud.powered ? "ERS" : "TRB"; value: hud.powered ? Math.round(hud.power.charge) + "%" : hud.others.revs.boost ?? "0.00" }
                 }
             }
             Item {

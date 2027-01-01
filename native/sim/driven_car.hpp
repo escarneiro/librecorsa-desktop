@@ -21,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 
 namespace lcd {
 
@@ -265,6 +266,29 @@ public:
     /// It is on by the driver's choice; or by itself (`automaticOvertake`)
     bool overtakes() const { return overtakes_; }
     bool overtakesByItself() const { return overtakesByItself_; }
+    /// Of a 2026 car: the driver, or the autopilot, asks for all that the battery gives
+    bool boosts() const { return vehicle_.energy.boosts; }
+    /// Race control calls the road slippery: 2026's flaps and overtake mode stay as they are then
+    bool lowGrip() const { return vehicle_.flapRules.lowGrip; }
+    /// What a car with flaps was told last
+    struct FlapWord {
+        enum class Kind {
+            /// It passed a zone's detection point: whether its flaps may open there
+            Zone,
+            /// 2026: a stretch where they may open is ahead
+            Straight,
+            /// 2026, in a race: whether it has earned the overtake mode
+            Overtake
+        };
+        Kind kind = Kind::Zone;
+        std::string zone{};
+        bool earned = false;
+        /// Another one each time
+        std::uint64_t count = 0;
+
+        bool operator==(const FlapWord&) const = default;
+    };
+    const std::optional<FlapWord>& flapWord() const { return flapWord_; }
     /// This lap doesn't count
     void spoilLap() { timer_.spoil(); }
 
@@ -346,6 +370,8 @@ private:
     bool turnsGently() const;
     void recoverIfStuck(double seconds);
     /// The mode that the motor works in
+    /// Tells the driver of the flaps and the overtake mode, if the car passed a place for it
+    void tellOfFlaps(double from, double to);
     void choosePower(const PlayerInput& input, double seconds);
     /// Under the rules of 2026
     void chooseEnergy(const PlayerInput& input, double charge);
@@ -405,6 +431,10 @@ private:
     int overtakeLap_ = 0;
     bool overtakes_ = false;
     bool overtakesByItself_ = false;
+    std::optional<FlapWord> flapWord_;
+    std::uint64_t flapWords_ = 0;
+    /// Shares of the lap where a 2026 car is told of each straight
+    std::vector<double> straightsTold_;
     /// The autopilot's boost
     bool spends_ = false;
     bool lowGrip_ = false;

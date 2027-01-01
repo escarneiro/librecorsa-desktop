@@ -25,6 +25,9 @@ import { getActiveTrackData, setActiveTrack, type RawTrackJson } from "../../src
 import type { CarTelemetry } from "../../src/types/f1";
 import { formatDeltaFit, formatLapClock, formatLapTime, formatSpeed, deltaDigits } from "../../src/components/hud/hud-format";
 import { formatDelta } from "../../src/components/ui/badges/DeltaBadge";
+import { ersStateOf } from "../../src/components/hud/styles/game-style-parts";
+import { aeroNotice, aeroReadout } from "../../src/components/hud/aero-label";
+import { ersButtons } from "../../src/components/hud/ers-buttons";
 import { gearLabel } from "../../src/components/hud/styles/hud-style-parts";
 import { idealLapMs, predictedLapMs } from "../../src/components/hud/third-party-data";
 import { revLedBand, revLeds } from "../../src/lib/sim/rev-range";
@@ -320,6 +323,44 @@ function energyCase(i: number): number[] {
   if (process.env.BLADE_LINES) console.error(`${i} ${line}`);
   return textOf(line);
 }
+/**
+ * A single-seater's flaps, boost and overtake mode: how each is named, the notices, what its battery does, and the
+ * energy cell's name and word with how it stands
+ */
+function boostCase(i: number): number[] {
+  const of2026 = chance(0.6);
+  const racing = chance(0.7);
+  const lowGrip = chance(0.15);
+  const earned = chance(0.6);
+  const inUse = racing && earned && !lowGrip && chance(0.5);
+  const t = {
+    ...BASE,
+    ersBatteryPercent: 50,
+    mgukPowerKw: [-90, 0, 90][Math.floor(within(0, 3))],
+    throttle: chance(0.5) ? 1 : 0.5,
+    brake: 0,
+    speedKmh: 200,
+    overtakingRules: of2026 ? "straight-mode-2026" : "drs-rear",
+    activeAeroMode: chance(0.3) ? "X_MODE" : "Z_MODE",
+    manualOverrideActive: chance(0.4),
+    ...(of2026 ? { ersBoostActive: chance(0.4), lowGrip, overtakeRace: racing, overtakeAvailable: earned, overtakeInUse: inUse, overtakeAuto: inUse && chance(0.5) } : {}),
+    f12026: { ...BASE.f12026, hasErs: true, hasDrs: true, drsAvailable: chance(0.5), drsQueued: chance(0.3) },
+    liveTuner: { ...BASE.liveTuner, hasErs: true, ersMode: ["CHR", "LIC", "BAL", "RAC", "PSH"][Math.floor(within(0, 5))] },
+  } as unknown as CarTelemetry;
+  const aero = aeroReadout(t);
+  const b = ersButtons(t);
+  const notices = ([{ kind: "detection", zone: "DRS 2", eligible: earned }, { kind: "straight" }, { kind: "overtake", earned }, { kind: "queued" }] as const)
+    .map((e) => aeroNotice(t.overtakingRules, e))
+    .map((n) => (n ? [n.badge, n.text, n.tone, n.variant, n.icon].join("/") : ""));
+  const props = { t, deltaS: null, map: MAP, revRange: [4000, 6000], lapInvalid: false };
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(BladeHud, props as never))).replace(/<!-- -->/g, "");
+  const cell = one(html, /text-lc-info">([^<]*)<\/span><div class="mt-\[7px\][^>]*><span class="[^"]*text-\[27px\]">([^<]*)<\/span><span class="[^"]*">%<\/span><span class="ml-auto[^>]*>(.*?)<\/span><\/div><div aria-hidden="true"/);
+  const word = /<span class="([^"]*)"[^>]*>([^<]*)/.exec(cell[3]);
+  const look = !word ? "" : word[1].includes("bg-lc-info") ? "plate" : word[1].includes("inset-ring") ? "frame" : word[1].includes("line-through") ? "crossed" : "text";
+  const line = [aero.label, aero.open, aero.armed, aero.queued, aero.straightMode, b.boostOn, b.overtake ?? "", b.lowGrip, ersStateOf(t), ...notices, cell[1], word?.[2] ?? "", look].join("|");
+  if (process.env.BLADE_LINES) console.error(`${i} ${line}`);
+  return textOf(line);
+}
 /** The word is held for a moment */
 function heldCase(): number[] {
   const live = new HudLiveDerived();
@@ -382,4 +423,5 @@ printFingerprints("hud-reference.ts", COUNT, {
   bladeCells: (i) => (i % 10 === 0 ? cellsCase(i) : []),
   bladeEnergy: (i) => (i % 10 === 0 ? energyCase(i) : []),
   heldEnergy: (i) => (i % 10 === 0 ? heldCase() : []),
+  bladeBoost: (i) => (i % 50 === 0 ? boostCase(i) : []),
 });

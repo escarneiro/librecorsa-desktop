@@ -8,7 +8,7 @@
 import "./css-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { StandingsSheet, TyresSheet } from "../../src/components/hud/mfd/InfoSheets";
+import { EnergySheet, StandingsSheet, TyresSheet } from "../../src/components/hud/mfd/InfoSheets";
 import { mfdLook } from "../../src/components/hud/mfd/look";
 import { useMfdText } from "../../src/components/hud/mfd/text";
 import { fuelStrategy, useLapHistory, type LapRecord } from "../../src/components/hud/mfd-data";
@@ -69,7 +69,7 @@ const look = mfdLook(false);
 const Words: React.FC<{ show: (text: ReturnType<typeof useMfdText>) => React.ReactNode }> = ({ show }) => show(useMfdText());
 const render = (show: (text: ReturnType<typeof useMfdText>) => React.ReactNode) =>
   renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(Words, { show })));
-const plain = (l: LapRecord) => ({ lap: l.lap, timeMs: l.timeMs, sectorsMs: l.sectorsMs, valid: l.valid, wearPct: Number.isFinite(l.wearPct) ? l.wearPct : null });
+const plain = (l: LapRecord) => ({ lap: l.lap, timeMs: l.timeMs, sectorsMs: l.sectorsMs, valid: l.valid, wearPct: Number.isFinite(l.wearPct) ? l.wearPct : null, fuelKg: Number.isFinite(l.fuelKg) ? l.fuelKg : null, ersPct: Number.isFinite(l.ersPct) ? l.ersPct : null });
 
 /** Laps of a drive with restarts, seen from its start or not */
 const drives = Array.from({ length: 40 }, () => {
@@ -86,7 +86,9 @@ const drives = Array.from({ length: 40 }, () => {
     ersBatteryPercent: 0,
   };
   let seen = "";
-  return Array.from({ length: 60 }, () => {
+  return Array.from({ length: 60 }, (_, k) => {
+    t.fuelKg = 40 - ((k * 7) % 31) * 0.37;
+    t.ersBatteryPercent = 50 + 41.5 * Math.sin(k * 0.9);
     t.currentLapTimeMs += 1000;
     t.tireWearPct = t.tireWearPct.map((w) => w + (chance(0.3) ? within(0, 1) : 0));
     const what = random();
@@ -109,7 +111,7 @@ const drives = Array.from({ length: 40 }, () => {
     const changed = JSON.stringify(laps) !== seen;
     seen = JSON.stringify(laps);
     // Only where they changed
-    return { times: { lap: t.lapCount, now: t.currentLapTimeMs, last: t.lastLapTimeMs, counts: t.lastLapValid, sectors: [...t.sectorTimesMs] }, runId: t.runId, wear: [...t.tireWearPct], laps: changed ? laps : null };
+    return { times: { lap: t.lapCount, now: t.currentLapTimeMs, last: t.lastLapTimeMs, counts: t.lastLapValid, sectors: [...t.sectorTimesMs] }, runId: t.runId, wear: [...t.tireWearPct], fuel: t.fuelKg, charge: t.ersBatteryPercent, laps: changed ? laps : null };
   });
 });
 
@@ -189,4 +191,32 @@ const closed = Array.from({ length: 80 }, () => {
   return { temps, wear, tuner: { tcLevel: tuner.tcLevel, tc2Level: tuner.tc2Level, absLevel: tuner.absLevel, brakeBiasPct: tuner.brakeBiasPct, engineMap: 2 }, car: line("car", "rel"), rel: line("info", "rel"), stnd: line("info", "stnd"), tyre: line("info", "tyre") };
 });
 
-process.stdout.write(`${JSON.stringify({ drives, lists, tyres, closed })}\n`);
+/** The battery and the fuel: their texts from top to bottom, and the colours of the ones that change */
+const energy = Array.from({ length: 300 }, () => {
+  const battery = chance(0.85);
+  const fuelInUse = !battery || chance(0.5);
+  const kind = pick(["ers", "deploy", "none"]);
+  const capped = chance(0.7);
+  const racing = chance(0.6);
+  const lap = pick([1, 3, 7]);
+  const progress = within(0, 1);
+  const t = {
+    ersBatteryPercent: chance(0.2) ? pick([0, 4.9, 5, 100]) : within(0, 100),
+    fuelKg: chance(0.1) ? 0 : Math.round(within(0.5, 60) * 100) / 100,
+    trackProgress: progress,
+    ...(kind === "ers" && capped ? { ersDeployLeftJ: pick([0, 49_999, 50_000, within(0, 4e6)]) } : {}),
+    ...(kind === "ers" && capped && chance(0.7) ? { ersRechargeLeftJ: pick([0, 49_999, within(0, 8.5e6)]), ersRechargeLimitJ: pick([8_500_000, 9_000_000, 7_000_000]) } : {}),
+    ...(racing ? { race: { totalLaps: chance(0.85) ? pick([5, 12, 40]) : 0, lap, standings: chance(0.5) ? [{ isPlayer: true, raceDistM: (lap - 1 + progress) * 5000 - 80 }] : [] } } : {}),
+  } as never as { ersBatteryPercent: number; fuelKg: number; trackProgress: number };
+  const laps = Array.from({ length: pick([0, 0, 1, 2, 3, 6]) }, (_, i) => {
+    const unseen = chance(0.15);
+    return { lap: i + 1, timeMs: 90000, sectorsMs: [30000, 30000, 30000] as [number, number, number], valid: true, fuelKg: unseen ? NaN : chance(0.1) ? 0 : within(0, 4), ersPct: unseen ? NaN : !battery ? 0 : chance(0.2) ? pick([0, 0.04, 0.05]) : within(-5, 20), wearPct: unseen ? NaN : 1 };
+  });
+  const tuner = { hasErs: kind === "ers", ersMode: pick(["CHR", "LIC", "BAL", "RAC", "PSH"]), motorDeployKw: kind === "deploy" ? 120 : null } as never;
+  const fuel = fuelStrategy(t as never, laps, 5000);
+  const html = render((text) => React.createElement(EnergySheet, { t: t as never, tuner, fuel, battery, fuelInUse, look, text }));
+  const foot = html.slice(html.lastIndexOf("mt-auto"));
+  return { t, mode: kind === "ers" ? (tuner as { ersMode: string }).ersMode : kind, battery, fuelInUse, lapsToGo: fuel.raceLapsLeft, laps: laps.map(plain), texts: texts(html), tones: [foot.includes("text-lc-gain") ? "good" : foot.includes("text-lc-caution") ? "caution" : "", html.slice(0, html.lastIndexOf("mt-auto")).split("text-lc-caution").length - 1] };
+});
+
+process.stdout.write(`${JSON.stringify({ drives, lists, tyres, closed, energy })}\n`);

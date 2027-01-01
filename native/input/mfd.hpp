@@ -5,7 +5,9 @@
 #include "sim/pit_plans.hpp"
 #include "sim/setup_data.hpp"
 
+#include <array>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,16 +18,19 @@ namespace lcd {
 
 enum class MfdTab { Car, Pit, Info };
 /// The last is there with some HUD layouts only
-enum class MfdSheet { Relative, Standings, Tyres, Radar };
+enum class MfdSheet { Relative, Standings, Tyres, Energy, Radar };
+inline constexpr std::array kUsualSheets{MfdSheet::Relative, MfdSheet::Standings, MfdSheet::Tyres};
 /// NextTab walks the tabs, Toggle opens or closes. The four ways mean the same on every tab: up and down pick
 /// a row, left and right change it
 enum class MfdPress { Up, Down, Left, Right, NextTab, Toggle };
 
-/// A dial of the Car tab. The web's others are for cars with modes for their battery, which none here has yet
+/// A dial of the Car tab. The web has another for electric cars, which none here is
 enum class CarDial {
     BrakeBias,
     Traction,
     Abs,
+    /// A single-seater's way with its battery
+    Energy,
     /// How much an electric motor helps, and how much it brakes
     MotorDrive,
     EngineMap,
@@ -104,9 +109,9 @@ struct MfdMove {
 /// @param rows how many dials the car has
 /// @param pit whether there is a Pit tab
 /// @param scrolls how far the standings go up and down
-/// @param sheets how many the Info tab has
+/// @param sheets those of the Info tab, in its order
 MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit = false, std::array<int, 2> scrolls = {},
-                 int sheets = 3);
+                 std::span<const MfdSheet> sheets = kUsualSheets);
 
 /// The four ways' buttons, which repeat while they are held
 class MfdRepeat {

@@ -3,6 +3,7 @@
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
 #include "hud/blade.hpp"
+#include "hud/flap_words.hpp"
 #include "hud/hud_format.hpp"
 #include "sim/lap_delta.hpp"
 #include "sim/rev_range.hpp"
@@ -195,6 +196,78 @@ struct Cases {
                       (out.word.empty() ? "" : nameOf(out.wordTone)) + "|" + nameOf(out.tone) + "|" +
                       js::toFixed(out.bar, 3));
     }
+    /// As the tool's: a single-seater's flaps, boost and overtake mode
+    std::vector<double> boostCase() {
+        using Overtake = BoostReading::Overtake;
+        const bool of2026 = chance(0.6);
+        const bool racing = chance(0.7);
+        const bool lowGrip = chance(0.15);
+        const bool earned = chance(0.6);
+        const bool inUse = racing && earned && !lowGrip && chance(0.5);
+        constexpr std::array kPowers{-90.0, 0.0, 90.0};
+        const double power = kPowers[static_cast<std::size_t>(in.within(0.0, 3.0))];
+        const double throttle = chance(0.5) ? 1.0 : 0.5;
+        DriveState::FlapReading flaps;
+        flaps.onStraights = of2026;
+        flaps.open = chance(0.3);
+        BoostReading boost;
+        boost.of2026 = of2026;
+        boost.pushes = chance(0.4);
+        if (of2026) {
+            boost.boosts = chance(0.4);
+            boost.lowGrip = lowGrip;
+            const bool byItself = inUse && chance(0.5);
+            boost.overtake = lowGrip    ? Overtake::LowGrip
+                             : !racing  ? Overtake::None
+                             : byItself ? Overtake::ByItself
+                             : inUse    ? Overtake::On
+                             : earned   ? Overtake::Available
+                                        : Overtake::Locked;
+        }
+        flaps.available = chance(0.5);
+        flaps.queued = chance(0.3);
+        constexpr std::array kModes{EnergyMode::Charge, EnergyMode::LiftAndCoast, EnergyMode::Balanced,
+                                    EnergyMode::Race, EnergyMode::Push};
+        const EnergyMode mode = kModes[static_cast<std::size_t>(in.within(0.0, 5.0))];
+
+        hud::BladeInputs t;
+        t.revRange = {4000.0, 6000.0};
+        const hud::EnergyState state = hud::energyStateOf(power, throttle, 0.0, 200.0, &boost);
+        t.energy = {50.0, state, boost, mode};
+        const hud::BladeReadings::Energy cell = *hud::bladeReadings(t).energy;
+        const hud::FlapReadout now = hud::flapReadout(flaps);
+        constexpr std::array kStates{"neutral", "deploy",  "braking", "liftCoast", "superclip",
+                                     "trickle", "clipped", "boost",   "overtake"};
+        constexpr std::array kOvertakes{"", "on", "auto", "available", "locked", "lowGrip"};
+        constexpr std::array kLooks{"text", "plate", "frame", "crossed"};
+        std::string line = now.label;
+        const auto add = [&line](const std::string& text) { line += "|" + text; };
+        const auto yes = [&add](bool is) { add(is ? "true" : "false"); };
+        yes(now.open);
+        yes(now.armed);
+        yes(now.queued);
+        yes(now.onStraights);
+        yes(boost.on());
+        add(kOvertakes[static_cast<std::size_t>(boost.overtake)]);
+        yes(boost.lowGrip);
+        add(kStates[static_cast<std::size_t>(state)]);
+        const auto notice = [](const hud::FlapNotice& n) {
+            constexpr std::array kVariants{"solid", "outline", "soft"};
+            constexpr std::array kIcons{"drsOpen", "drsClosed", "overtake"};
+            return n.badge + "/" + n.text + (n.look == hud::FlapNotice::Look::Soft ? "/neutral/" : "/info/") +
+                   kVariants[static_cast<std::size_t>(n.look)] + "/" +
+                   kIcons[static_cast<std::size_t>(n.icon)];
+        };
+        using Kind = DrivenCar::FlapWord::Kind;
+        add(of2026 ? "" : notice(hud::flapNotice({.kind = Kind::Zone, .zone = "DRS 2", .earned = earned})));
+        add(of2026 ? notice(hud::flapNotice({.kind = Kind::Straight})) : "");
+        add(of2026 ? notice(hud::flapNotice({.kind = Kind::Overtake, .earned = earned})) : "");
+        add(notice(hud::queuedNotice(of2026)));
+        add(cell.title);
+        add(cell.word);
+        add(cell.word.empty() ? "" : kLooks[static_cast<std::size_t>(cell.look)]);
+        return textOf(line);
+    }
     std::vector<double> heldCase() {
         constexpr std::array kPowers{-90.0, 0.0, 90.0};
         hud::HeldEnergy held;
@@ -347,6 +420,8 @@ std::string nameOf(hud::Tone tone) {
         return "amber";
     case hud::Tone::Info:
         return "info";
+    case hud::Tone::Dim:
+        return "dim";
     case hud::Tone::Shift:
         break;
     }
@@ -530,6 +605,8 @@ std::vector<std::pair<std::string, Made>> made() {
          [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.energyCase() : std::vector<double>{}; }},
         {"heldEnergy",
          [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.heldCase() : std::vector<double>{}; }},
+        {"bladeBoost",
+         [](Cases& c, std::uint32_t i) { return i % 50 == 0 ? c.boostCase() : std::vector<double>{}; }},
         {"bladeCells",
          [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.cellsCase(i) : std::vector<double>{}; }},
     };
@@ -552,6 +629,27 @@ TEST_CASE("the HUD writes and works out what the web version's does") {
                 print.add(v);
         CHECK(print.matches(reference));
     }
+}
+
+TEST_CASE("a word about the moving wing stands for a moment, a kept press while it is kept") {
+    hud::FlapNotices notices;
+    std::optional<DriveState::FlapReading> flaps;
+    CHECK_FALSE(notices.update(flaps, 0.0));
+    flaps = DriveState::FlapReading{};
+    CHECK_FALSE(notices.update(flaps, 0.0));
+    flaps->word = DrivenCar::FlapWord{};
+    flaps->word->zone = "DRS 1";
+    flaps->word->earned = true;
+    flaps->word->count = 1;
+    REQUIRE(notices.update(flaps, 1000.0));
+    CHECK(notices.update(flaps, 3499.0)->badge == "DRS 1");
+    CHECK_FALSE(notices.update(flaps, 3500.0));
+    flaps->queued = true;
+    CHECK(notices.update(flaps, 9000.0)->text == "Queued");
+    flaps->open = true;
+    CHECK_FALSE(notices.update(flaps, 9100.0));
+    flaps->word->count = 2;
+    CHECK(notices.update(flaps, 9200.0)->text == "DRS enabled");
 }
 
 TEST_CASE("numbers are written as JavaScript writes them") {

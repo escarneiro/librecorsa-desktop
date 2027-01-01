@@ -19,6 +19,7 @@ import {
   assistLevel,
   assistSliders,
   autoClutch,
+  autoOvertake,
   autoGearbox,
   brakeHelp,
   cameraFeelRows,
@@ -305,7 +306,7 @@ add(assistLevel, "assistLevel");
 const levelWrites = Object.fromEntries(
   optionsOf(assistLevel).map((o) => [o.id, writes(assistLevel, o.id)]),
 );
-for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, ghost, pitGuide, autoGearbox, autoClutch, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength, realism, practiceDamage]) add(row);
+for (const row of [racingLine, ...RACING_LINE_OPTION_ROWS, ghost, pitGuide, autoGearbox, autoClutch, autoOvertake, controllerSteerAssist, throttleHelp, brakeHelp, pedalHelpStrength, realism, practiceDamage]) add(row);
 for (const row of [...assistSliders("keyboard"), ...assistSliders("controller")]) add(row);
 // Controls
 for (const row of keyboardFeel) add(row);

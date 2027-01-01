@@ -186,7 +186,7 @@ TEST_CASE("a single-seater's wheel shows its flaps and what was just changed as 
                                  : sign["queued"].get<bool>()    ? FlapSign::State::Queued
                                                                  : FlapSign::State::Idle,
                                  wheel["onStraights"].get<bool>()};
-            for (std::size_t i = 0; i < kTunerDials; i++)
+            for (std::size_t i = 0; i < kNumberDials; i++)
                 now.dials[i] = frame["tuner"][std::string(kTunerDialNames[i])].get<double>();
             now.energyMode = frame["tuner"]["ersMode"].get<std::string>();
             const double ms = frame["nowMs"];

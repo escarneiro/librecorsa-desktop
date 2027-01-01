@@ -20,6 +20,8 @@ constexpr double kRepeatDelayMs = 320.0;
 constexpr double kRepeatMs = 95.0;
 constexpr double kHoldMs = 450.0;
 
+/// From charging to attacking
+constexpr std::array kEnergyWords{"CHARGE", "LOW SPEED", "BALANCED", "RACE", "ATTACK"};
 constexpr std::array kMaps{"QUALI", "RACE", "SMOOTH", "LEAN", "WET"};
 
 struct Dial {
@@ -39,6 +41,7 @@ constexpr std::array kDials{
          kLeastBias, 14},
     Dial{CarDial::Traction, "tc", TunerDial::TractionLevel, false, 0.0, 12.0, 1.0, 0.0, 12},
     Dial{CarDial::Abs, "abs", TunerDial::AbsLevel, false, 0.0, 12.0, 1.0, 0.0, 12},
+    Dial{CarDial::Energy, "ers", TunerDial::EnergyMode, false, 0.0, 4.0, 1.0, -1.0, 5},
     Dial{CarDial::MotorDrive, "deploy", TunerDial::MotorDeployKw, false, -1.0, 0.0, 0.0, 0.0, 0},
     Dial{CarDial::EngineMap, "map", TunerDial::EngineMap, false, 1.0, 5.0, 1.0, 0.0, 5},
     Dial{CarDial::TractionCut, "tcCut", TunerDial::TractionCutLevel, true, 1.0, 12.0, 1.0, 0.0, 12},
@@ -154,7 +157,8 @@ DialFill dialFill(const GarageTuner& tuner, CarDial dial, const MotorSteps& moto
 
 bool isOff(const GarageTuner& tuner, CarDial dial) {
     const Dial* found = find(dial);
-    return found != nullptr && found->least == 0.0 && valueOf(tuner, *found).value_or(0.0) <= 0.0;
+    return found != nullptr && dial != CarDial::Energy && found->least == 0.0 &&
+           valueOf(tuner, *found).value_or(0.0) <= 0.0;
 }
 
 std::string dialText(const GarageTuner& tuner, CarDial dial) {
@@ -166,6 +170,8 @@ std::string dialText(const GarageTuner& tuner, CarDial dial) {
         return js::toFixed(value, 1);
     if (isOff(tuner, dial))
         return "OFF";
+    if (dial == CarDial::Energy)
+        return kEnergyWords[static_cast<std::size_t>(clamp(value, 0.0, kEnergyWords.size() - 1.0))];
     if (dial == CarDial::EngineMap) {
         const double at = value - 1.0;
         const bool named = at >= 0.0 && at < static_cast<double>(kMaps.size());
@@ -178,10 +184,11 @@ std::string dialText(const GarageTuner& tuner, CarDial dial) {
 
 const DialWords& wordsOf(CarDial dial) {
     // In the dials' order
-    static constexpr std::array<DialWords, 12> kWords{
+    static constexpr std::array<DialWords, 13> kWords{
         {{"Brake bias", "BB", "Rearward", "Forward"},
          {"Traction control", "TC", "More slip", "Safer"},
          {"ABS", "ABS", "Later", "Earlier"},
+         {"ERS deploy", "ERS", "Harvest", "Attack"},
          {"Motor deploy", "DEPLOY", "Save", "Push"},
          {"Engine map", "MAP", "Sharper", "Smoother"},
          {"TC cut", "TC CUT", "Smoother cut", "Harder cut"},
@@ -213,12 +220,16 @@ std::vector<std::string> dialsSummary(const GarageTuner& tuner) {
     return out;
 }
 
-MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int, 2> scrolls, int sheets) {
+MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int, 2> scrolls,
+                 std::span<const MfdSheet> sheets) {
     const auto within = [&scrolls](int scroll) { return std::clamp(scroll, scrolls[0], scrolls[1]); };
     nav.scroll = within(nav.scroll);
     if (nav.tab == MfdTab::Pit && !pit)
         nav.tab = MfdTab::Info;
     nav.row = std::clamp(nav.row, 0, std::max(0, rows - 1));
+    const auto sheet = std::ranges::find(sheets, nav.sheet);
+    if (sheet == sheets.end() && !sheets.empty())
+        nav.sheet = sheets.front();
     if (press == MfdPress::Toggle) {
         nav.folded = !nav.folded;
         return {nav};
@@ -237,7 +248,11 @@ MfdMove mfdPress(MfdNav nav, MfdPress press, int rows, bool pit, std::array<int,
     const int way = press == MfdPress::Down || press == MfdPress::Right ? 1 : -1;
     if (nav.tab == MfdTab::Info) {
         if (!upright) {
-            nav.sheet = static_cast<MfdSheet>((static_cast<int>(nav.sheet) + way + sheets) % sheets);
+            const std::size_t many = std::max<std::size_t>(1, sheets.size());
+            const std::size_t at =
+                sheet == sheets.end() ? 0 : static_cast<std::size_t>(sheet - sheets.begin());
+            if (!sheets.empty())
+                nav.sheet = sheets[(at + (way > 0 ? 1 : many - 1)) % many];
             nav.scroll = 0;
         } else if (nav.sheet == MfdSheet::Standings) {
             nav.scroll = within(nav.scroll + way);

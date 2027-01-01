@@ -353,6 +353,8 @@ struct PlayerSettings {
     bool gamepadAssist = true;
     bool autoGearbox = true;
     bool autoClutch = true;
+    /// A 2026 car uses its overtake mode by itself where that helps most
+    bool autoOvertake = true;
     /// "smooth", "default" or "sharp": where the file has no `padTuning`, its stick rate and dead zone
     std::string padSensitivity = "default";
     /// The racing line on the road (`racingLine`)

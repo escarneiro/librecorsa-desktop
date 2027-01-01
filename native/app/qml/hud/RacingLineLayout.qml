@@ -4,15 +4,19 @@ import ".."
 import "../garage" as Garage
 import "../race" as Race
 import "../ui" as Ui
+import "power.js" as Power
 
 // The drivers round the player, the delta on a strip and one compact cluster (the web's RacingLineHud.tsx and
 // racing-line-pages.tsx). Top left the place, the lap and the flag over five cars; top centre the delta and the lap that it
 // predicts; top right the lap's clock over the bare circuit; bottom centre rev lights, speed, gear and revs over the
 // electronics and the fuel, a radar beside them; bottom right a box with four pages. One shape: a hard plate with one corner
-// cut, and the logo's slant. No battery and no moving wing: no car here has them.
+// cut, and the logo's slant.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
+    readonly property color powerInk: Ui.Theme[Power.tone(power.charge ?? 0)]
     readonly property QtObject tables: model.tables
     readonly property bool lights: racing && race.phase === "lights"
     readonly property bool strips: (settings["hud.deltaBar"] ?? true) && !lights
@@ -628,24 +632,52 @@ HudLayout {
                 color: hud.voidInk
             }
         }
-        Word { x: 416; y: 52; text: "RPM" }
-        Tight { x: 610 - width; y: 38; text: hud.model.rpm; size: 34; tracking: -0.02 }
+        // A battery, or the revs
+        Row {
+            x: 416
+            y: 44
+            height: 20
+            spacing: 8
+            Word { anchors.verticalCenter: parent.verticalCenter; text: hud.powered ? "ERS" : "RPM"; color: hud.powered ? Ui.Theme.info : hud.slate }
+            FlapTag { visible: hud.model.flaps.label !== undefined; anchors.verticalCenter: parent.verticalCenter; flaps: hud.model.flaps; idle: "#14ffffff"; pad: 6; tracking: 0.14 }
+        }
+        Row {
+            objectName: "racingLineBattery"
+            visible: hud.powered
+            x: 610 - width
+            y: 33
+            spacing: 2
+            Tight { id: percent; text: Math.round(hud.power.charge ?? 0); size: 40; tracking: -0.02 }
+            Tight { anchors.baseline: percent.baseline; text: "%"; size: 15; color: hud.slate }
+        }
+        Tight { visible: !hud.powered; x: 610 - width; y: 38; text: hud.model.rpm; size: 34; tracking: -0.02 }
         Rectangle {
             x: 416
             y: 83
             width: 194
             height: 6
             color: hud.titanium
-            Rectangle { width: parent.width * hud.model.rpmBar; height: 6; color: hud.model.shift ? hud.shiftInk : hud.chalk }
+            Rectangle { width: parent.width * (hud.powered ? hud.power.charge / 100 : hud.model.rpmBar); height: 6; color: hud.powered ? hud.powerInk : hud.model.shift ? hud.shiftInk : hud.chalk }
+        }
+        Word { visible: hud.powered; x: 416; y: 97; text: hud.power.mode ?? "" }
+        Word {
+            readonly property var said: Power.racingLine(hud.power)
+            objectName: "racingLineEnergy"
+            visible: hud.powered
+            x: 610 - width
+            y: 97
+            text: said[0]
+            color: Ui.Theme[said[1]]
         }
         Row {
+            visible: !hud.powered
             x: 416
             y: 97
             spacing: 5
             Word { text: "Top" }
             Word { objectName: "racingLineTop"; text: (hud.tables.car.top ?? "") + " " + (hud.tables.car.topUnit ?? ""); color: hud.chalk }
         }
-        Word { visible: hud.model.shift; x: 610 - width; y: 97; text: "Shift"; color: hud.shiftInk }
+        Word { visible: hud.model.shift && !hud.powered; x: 610 - width; y: 97; text: "Shift"; color: hud.shiftInk }
 
         Repeater {
             model: [[0, 195], [198, 195], [396, 244]]
@@ -911,7 +943,7 @@ HudLayout {
                 return level >= 0.4 ? Ui.Theme.loss : level >= 0.1 ? Ui.Theme.caution : hud.fog;
             }
 
-            CarFromAbove { width: 100; height: 166; damage: carSheet.broken; wheels: true }
+            CarFromAbove { width: 100; height: 166; damage: carSheet.broken; wheels: true; open: hud.model.openCar }
             Ui.Icon { visible: carSheet.percent > 0; x: 116; y: 2; name: "damage"; size: 14; colour: damageWord.color }
             Tagged {
                 id: damageWord

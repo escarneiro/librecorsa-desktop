@@ -1,5 +1,7 @@
 // The in-car menu's Info tab against the web's (tests/mfd_sheets_reference.json, from
 // tools/mfd-sheets-reference.ts)
+#include "core/js_text.hpp"
+#include "core/jsmath.hpp"
 #include "hud/mfd_sheets.hpp"
 
 #include <doctest/doctest.h>
@@ -9,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 
 namespace {
 
@@ -25,20 +28,28 @@ const Json& mfdReference() {
     return all;
 }
 
+/// Null: nobody knows
+double number(const Json& from, const char* name) {
+    return from[name].is_null() ? std::numeric_limits<double>::quiet_NaN() : from[name].get<double>();
+}
+
 std::vector<LapRecord> lapsIn(const Json& list) {
     std::vector<LapRecord> out;
     for (const Json& l : list)
-        out.push_back(
-            {l["lap"].get<int>(), l["timeMs"].get<double>(), l["sectorsMs"].get<std::array<double, 3>>(),
-             l["valid"].get<bool>(),
-             l["wearPct"].is_null() ? std::numeric_limits<double>::quiet_NaN() : l["wearPct"].get<double>()});
+        out.push_back({l["lap"].get<int>(), l["timeMs"].get<double>(),
+                       l["sectorsMs"].get<std::array<double, 3>>(), l["valid"].get<bool>(),
+                       number(l, "wearPct"), number(l, "fuelKg"), number(l, "ersPct")});
     return out;
+}
+
+bool alike(double a, double b) {
+    return a == b || (std::isnan(a) && std::isnan(b));
 }
 
 bool same(const std::vector<LapRecord>& a, const std::vector<LapRecord>& b) {
     return std::ranges::equal(a, b, [](const LapRecord& x, const LapRecord& y) {
         return x.lap == y.lap && x.timeMs == y.timeMs && x.sectorsMs == y.sectorsMs && x.valid == y.valid &&
-               (x.wearPct == y.wearPct || (std::isnan(x.wearPct) && std::isnan(y.wearPct)));
+               alike(x.wearPct, y.wearPct) && alike(x.fuel, y.fuel) && alike(x.charge, y.charge);
     });
 }
 
@@ -70,7 +81,9 @@ TEST_CASE("the menu keeps a run's laps as the web's does") {
             const Json& w = frame["wear"];
             const double wear =
                 (w[0].get<double>() + w[1].get<double>() + w[2].get<double>() + w[3].get<double>()) / 4.0;
-            const bool changed = history.update(times, wear, frame["runId"].get<std::uint64_t>());
+            const bool changed =
+                history.update(times, {wear, frame["fuel"].get<double>(), frame["charge"].get<double>()},
+                               frame["runId"].get<std::uint64_t>());
             if (!frame["laps"].is_null())
                 expected = lapsIn(frame["laps"]);
             CHECK(changed == (!first && !frame["laps"].is_null()));
@@ -153,4 +166,72 @@ TEST_CASE("the closed menu's line on the tyres and laps is the web's") {
         CHECK(tyresSummary(tyres, TemperatureUnit::Celsius) == c["tyre"].back().get<std::string>());
         CHECK(lapsText(0) == c["stnd"].back().get<std::string>());
     }
+}
+
+TEST_CASE("the menu tells of the battery and the fuel as the web's does") {
+    std::size_t cautions = 0;
+    for (const Json& c : mfdReference()["energy"]) {
+        CAPTURE(c.dump());
+        const Json& t = c["t"];
+        const std::map<std::string, std::string> modes{
+            {"CHR", "CHARGE"}, {"LIC", "LOW SPEED"}, {"BAL", "BALANCED"}, {"RAC", "RACE"},
+            {"PSH", "ATTACK"}, {"deploy", "120 kW"}, {"none", ""}};
+        const auto maybe = [&t](const char* name) {
+            return t.contains(name) ? std::optional(t[name].get<double>()) : std::nullopt;
+        };
+        EnergyNow now;
+        if (c["battery"].get<bool>())
+            now.charge = t["ersBatteryPercent"].get<double>();
+        now.toGive = maybe("ersDeployLeftJ");
+        now.toCharge = maybe("ersRechargeLeftJ");
+        now.lapCharge = maybe("ersRechargeLimitJ");
+        now.mode = modes.at(c["mode"].get<std::string>());
+        now.fuel = t["fuelKg"].get<double>();
+        now.burns = c["fuelInUse"].get<bool>();
+        if (t.contains("race"))
+            now.lap = t["race"]["lap"].get<int>();
+        if (!c["lapsToGo"].is_null())
+            now.lapsToGo = c["lapsToGo"].get<double>();
+        const EnergySheet sheet = energySheet(now, lapsIn(c["laps"]));
+        std::vector<std::string> said;
+        const auto say = [&said](const std::string& text) {
+            if (!text.empty())
+                said.push_back(text);
+        };
+        std::size_t warns = 0;
+        if (sheet.battery) {
+            say("Battery");
+            say(js::text(js::round(sheet.charge)) + "%");
+            if (!sheet.toGive.empty())
+                say("Deploy left");
+            say(sheet.toGive);
+            if (!sheet.toCharge.empty())
+                say("Recharge left");
+            say(sheet.toCharge);
+            say(sheet.chargeLimit);
+            say("Mode");
+            say(sheet.mode);
+            say("set on Car tab");
+            say("Per lap");
+            say(sheet.perLap);
+            say(sheet.outlook);
+            warns += (sheet.noneToGive ? 1 : 0) + (sheet.runsFlat ? 1 : 0);
+        }
+        if (sheet.burns) {
+            say("Fuel");
+            say(sheet.fuel);
+            say(sheet.fuelLaps);
+            say("Fuel / lap");
+            say(sheet.fuelPerLap);
+            say(sheet.target);
+        }
+        say(sheet.foot);
+        say(sheet.advice);
+        CHECK(said == c["texts"].get<std::vector<std::string>>());
+        CHECK(std::array{"", "good", "caution"}[static_cast<std::size_t>(sheet.footTone)] ==
+              c["tones"][0].get<std::string>());
+        CHECK(warns == c["tones"][1].get<std::size_t>());
+        cautions += sheet.footTone == EnergySheet::Tone::Caution ? 1 : 0;
+    }
+    CHECK(cautions > 20);
 }

@@ -153,6 +153,7 @@ template <class Visit> void eachField(PlayerSettings& s, Visit&& visit) {
     visit.boolean({"gamepadAssist"}, s.gamepadAssist);
     visit.boolean({"autoGearbox"}, s.autoGearbox);
     visit.boolean({"autoClutch"}, s.autoClutch);
+    visit.boolean({"autoOvertake"}, s.autoOvertake);
     visit.choice({"padSensitivity"}, s.padSensitivity, {"smooth", "default", "sharp"});
 
     visit.boolean({"pitGuide"}, s.pitGuide);
@@ -514,13 +515,14 @@ TunerPreset presetIn(const Json& raw, const TunerPreset& usual) {
     out.shortLabel = text("shortLabel", usual.shortLabel, 4, true);
     const Json* patch = field(raw, "patch");
     if (patch != nullptr && patch->is_object()) {
-        for (std::size_t i = 0; i < kTunerDials; i++)
+        for (std::size_t i = 0; i < kNumberDials; i++)
             out.dials[i] = keptDial(static_cast<TunerDial>(i),
                                     number(field(*patch, std::string(kTunerDialNames[i]).c_str())));
         if (const Json* mode = field(*patch, "ersMode"); mode && mode->is_string())
-            for (const char* known : {"CHR", "LIC", "BAL", "RAC", "PSH"})
-                if (shortened(mode->get<std::string>(), 8, true) == known)
-                    out.ersMode = known;
+            for (std::size_t i = 0; i < kEnergyModes; i++)
+                if (shortened(mode->get<std::string>(), 8, true) == kEnergyModeNames[i])
+                    out.dials[static_cast<std::size_t>(TunerDial::EnergyMode)] =
+                        energyOnDial(static_cast<EnergyMode>(i));
         if (const double mode = number(field(*patch, "driveMode")); std::isfinite(mode))
             out.driveMode = js::round(clamp(mode, 0.0, 7.0));
     }
@@ -529,9 +531,8 @@ TunerPreset presetIn(const Json& raw, const TunerPreset& usual) {
         out.dials[static_cast<std::size_t>(TunerDial::TractionLevel)].reset();
     if (number(field(raw, "absScale")) != kAbsScale)
         out.dials[static_cast<std::size_t>(TunerDial::AbsLevel)].reset();
-    if (out.dials == GarageTuner{} && out.ersMode.empty() && !out.driveMode) {
+    if (out.dials == GarageTuner{} && !out.driveMode) {
         out.dials = usual.dials;
-        out.ersMode = usual.ersMode;
         out.driveMode = usual.driveMode;
     }
     return out;
@@ -539,11 +540,11 @@ TunerPreset presetIn(const Json& raw, const TunerPreset& usual) {
 
 Json jsonOf(const TunerPreset& preset) {
     Json patch = Json::object();
-    for (std::size_t i = 0; i < kTunerDials; i++)
+    for (std::size_t i = 0; i < kNumberDials; i++)
         if (preset.dials[i])
             patch[std::string(kTunerDialNames[i])] = *preset.dials[i];
-    if (!preset.ersMode.empty())
-        patch["ersMode"] = preset.ersMode;
+    if (const auto& mode = preset.dials[static_cast<std::size_t>(TunerDial::EnergyMode)])
+        patch["ersMode"] = kEnergyModeNames[static_cast<std::size_t>(energyAt(*mode))];
     if (preset.driveMode)
         patch["driveMode"] = *preset.driveMode;
     return {{"id", preset.id}, {"name", preset.name},       {"shortLabel", preset.shortLabel},

@@ -30,7 +30,8 @@ constexpr std::array kKeys{
     KeyAction::MfdNext,    KeyAction::ExtraA,     KeyAction::ExtraB,         KeyAction::MpsPresetCycle,
     KeyAction::MpsPreset1, KeyAction::MpsPreset2, KeyAction::MpsPreset3,     KeyAction::MpsPreset4,
     KeyAction::PitLimiter, KeyAction::TowToPit,   KeyAction::GtSimList,      KeyAction::Usage,
-    KeyAction::Odometer};
+    KeyAction::Odometer,   KeyAction::Aero,       KeyAction::BoostHold,      KeyAction::BoostLatch,
+    KeyAction::Overtake};
 constexpr std::array kButtons{PadAction::ShiftUp,        PadAction::ShiftDown,  PadAction::Neutral,
                               PadAction::Handbrake,      PadAction::Camera,     PadAction::FreeCamera,
                               PadAction::TvCamera,       PadAction::RacingLine, PadAction::Restart,
@@ -40,7 +41,8 @@ constexpr std::array kButtons{PadAction::ShiftUp,        PadAction::ShiftDown,  
                               PadAction::MfdNext,        PadAction::ExtraA,     PadAction::ExtraB,
                               PadAction::MpsPresetCycle, PadAction::MpsPreset1, PadAction::MpsPreset2,
                               PadAction::MpsPreset3,     PadAction::MpsPreset4, PadAction::PitLimiter,
-                              PadAction::TowToPit};
+                              PadAction::TowToPit,       PadAction::Aero,       PadAction::Boost,
+                              PadAction::Overtake};
 constexpr std::array kPedalIds{"throttle", "brake", "clutch"};
 
 bool shown(KeyAction action) {

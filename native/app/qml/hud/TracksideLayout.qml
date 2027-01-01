@@ -4,15 +4,18 @@ import LibreCorsa.Native
 import "../garage" as Garage
 import "../race" as Race
 import "../ui" as Ui
+import "power.js" as Power
 
 // Almost no panels (the web's TracksideHud.tsx): the readouts stand on the scene in the four corners, on a slanted tag only
 // where they need a surface. Top left the place, the lap's clock, the delta, the times, the sectors and the bare circuit;
 // top centre the session; top right the track limits and the weather; bottom left the cars near on the road; bottom centre
-// the radar; bottom right the tyres, the fuel and an open rev dial over the electronics. No battery and no moving wing: no
-// car here has them.
+// the radar; bottom right the tyres, the fuel and an open rev dial over the electronics.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
+    readonly property color powerInk: Ui.Theme[Power.tone(power.charge ?? 0)]
     readonly property real shrink: Math.round(Math.max(0.8, Math.min(1, frameW / 1600, height / 900)) * 100) / 100
     readonly property real canvas: frameW / (size * shrink)
     /// Room at the bottom for the fuel beside the tyres; none at the top for the delta beside the clock
@@ -931,6 +934,7 @@ HudLayout {
                 component Arc: ShapePath {
                     id: arc
 
+                    property real r: 140
                     property real from: 0
                     property real share: 1
 
@@ -941,8 +945,8 @@ HudLayout {
                     PathAngleArc {
                         centerX: 160
                         centerY: 160
-                        radiusX: 140
-                        radiusY: 140
+                        radiusX: arc.r
+                        radiusY: arc.r
                         startAngle: 135 + 270 * arc.from
                         sweepAngle: 270 * arc.share
                     }
@@ -956,6 +960,46 @@ HudLayout {
                 Arc { strokeColor: Ui.Theme.alpha(hud.chalk, 0.28) }
                 Arc { from: 0.9; share: 0.1; strokeColor: hud.loss }
                 Arc { share: hud.model.revDial; strokeColor: hud.model.shift ? hud.cyan : hud.chalk }
+                // A battery's charge inside it
+                Arc { r: 124; strokeWidth: 5; strokeColor: hud.powered ? Ui.Theme.alpha(hud.voidInk, 0.6) : "transparent" }
+                Arc { r: 124; strokeWidth: 5; share: (hud.power.charge ?? 0) / 100; strokeColor: hud.powered && share > 0 ? hud.powerInk : "transparent" }
+            }
+            Column {
+                id: battery
+
+                readonly property var said: Power.trackside(hud.power)
+
+                objectName: "tracksideBattery"
+                visible: hud.powered
+                x: 160 - width / 2
+                y: 67
+                spacing: 6
+
+                Bare {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: "ERS " + Math.round(hud.power.charge ?? 0) + "%"
+                    size: 14
+                    color: hud.powerInk
+                }
+                Bare {
+                    visible: text !== ""
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: battery.said[0]
+                    size: 11
+                    tracking: 0.16
+                    font.capitalization: Font.AllUppercase
+                    color: Ui.Theme[battery.said[1]]
+                }
+            }
+            Tag {
+                readonly property var flaps: hud.model.flaps
+                objectName: "tracksideFlaps"
+                visible: flaps.label !== undefined
+                x: 160 - width / 2
+                y: 242
+                text: flaps.label ?? ""
+                fill: flaps.open ? Ui.Theme.info : Ui.Theme.alpha(hud.voidInk, 0.86)
+                ink: flaps.open ? hud.voidInk : flaps.armed || flaps.queued ? Ui.Theme.info : hud.slate
             }
             Slanted {
                 x: 70

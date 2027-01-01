@@ -35,6 +35,39 @@ TyreStand standOf(const Vehicle& vehicle, const VehicleWheel& wheel, const CarPo
 
 } // namespace
 
+namespace {
+
+std::optional<BoostReading> boostOf(const DrivenCar& car) {
+    const Vehicle& vehicle = car.vehicle();
+    const std::optional<HybridData>& hybrid = vehicle.car().hybrid;
+    if (!hybrid || !hybrid->formula)
+        return std::nullopt;
+    const Drivetrain& drive = vehicle.state().drive;
+    BoostReading out{.pushes = car.pushes(), .of2026 = hybrid->formula->of2026};
+    if (!out.of2026) {
+        if (const double most = hybrid->formula->lapDrive; most > 0.0 && std::isfinite(most))
+            out.toGive = js::max(0.0, js::min(most - drive.lapDriven, drive.battery));
+        return out;
+    }
+    out.boosts = car.boosts();
+    out.lowGrip = car.lowGrip();
+    out.toGive = drive.battery;
+    out.lapCharge = vehicle.lapCharge();
+    out.toCharge = js::max(0.0, *out.lapCharge - drive.lapCharged);
+    using Overtake = BoostReading::Overtake;
+    const std::optional<FlapData>& flaps = vehicle.car().aero.flaps;
+    if (out.lowGrip)
+        out.overtake = Overtake::LowGrip;
+    else if (flaps && flaps->onStraights && car.raceAids.racing)
+        out.overtake = car.overtakes()                              ? Overtake::On
+                       : car.overtakesByItself()                    ? Overtake::ByItself
+                       : car.overtakeMode().mayBeUsed(car.raceAids) ? Overtake::Available
+                                                                    : Overtake::Locked;
+    return out;
+}
+
+} // namespace
+
 DriveState stateOf(const DrivenCar& car) {
     const Vehicle& vehicle = car.vehicle();
     const VehicleState& from = vehicle.state();
@@ -112,9 +145,12 @@ DriveState stateOf(const DrivenCar& car) {
         out.flaps = {.open = from.flaps.opening,
                      .available = from.flaps.available,
                      .queued = from.flaps.kept.has_value(),
-                     .onStraights = vehicle.car().aero.flaps->onStraights};
+                     .onStraights = vehicle.car().aero.flaps->onStraights,
+                     .word = car.flapWord()};
     if (vehicle.car().hybrid && vehicle.car().hybrid->formula)
         out.energyMode = car.energyMode();
+    out.boost = boostOf(car);
+    out.pose.boosts = out.boost && out.boost->pushes;
     if (const std::optional<FlapData>& flaps = vehicle.car().aero.flaps)
         out.pose.flaps = {flaps->onStraights ? from.flaps.open : 0.0,
                           flaps->onStraights && vehicle.flapRules.lowGrip ? 0.0 : from.flaps.open};

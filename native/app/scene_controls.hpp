@@ -759,6 +759,7 @@ public:
 
     /// The player's hands on the car, and its sound: each frame, one that isn't drawn too (the frame rate's
     /// cap)
+    bool latchedBoost();
     void steer();
     /// `sounds_`, from the player's car and the others about it
     void gatherSounds();
@@ -1237,6 +1238,9 @@ private:
     /// The pad's Restart went down while a tow was offered: held it tows, let go it restarts
     bool restartHeld_ = false;
     AeroPackage aeroPackage_ = AeroPackage::Balanced;
+    bool boostLatched_ = false;
+    /// All of the throttle was given since
+    bool latchSawFull_ = false;
     GarageTuner dials_{};
     PlayerSettings settings_;
     bool settingsOpen_ = false;

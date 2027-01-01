@@ -155,7 +155,7 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
     LCD_SOURCE_SHIPPED="${PROJECT_SOURCE_DIR}/../def-content/shipped"
     LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
-qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/CareerPausePanel.qml qml/CalibrationChip.qml qml/Title.qml
+qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/OpenCarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/CareerPausePanel.qml qml/CalibrationChip.qml qml/Title.qml
     qml/title/ModsPanel.qml
     qml/title/ConverterCard.qml
     qml/title/PackageShelf.qml
@@ -187,6 +187,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/hud/PartMove.qml
     qml/hud/PitPanel.qml
     qml/hud/PitWallLayout.qml
+    qml/hud/FlapTag.qml
     qml/hud/Plaque.qml
     qml/hud/RacingLineLayout.qml
     qml/hud/Rule.qml
@@ -200,6 +201,7 @@ qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml 
     qml/hud/TracksideLayout.qml
     qml/hud/WeatherPlate.qml
     qml/hud/layouts.js
+    qml/hud/power.js
     qml/race/QualifyingClock.qml
     qml/show/CardEdge.qml
     qml/show/DriverName.qml

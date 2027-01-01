@@ -227,6 +227,15 @@ TEST_CASE("a mod's car and circuit stay in the favourites and recents, unlike th
     CHECK(file.load().library == s.library);
 }
 
+TEST_CASE("whether the overtake mode works by itself is kept") {
+    CHECK(lcd::parsePlayerSettings("{}").autoOvertake);
+    CHECK(lcd::parsePlayerSettings(R"({"autoOvertake":"no"})").autoOvertake);
+    lcd::PlayerSettings settings = lcd::parsePlayerSettings(R"({"autoOvertake":false})");
+    CHECK_FALSE(settings.autoOvertake);
+    const Folder folder;
+    CHECK(written(settings, folder.path)["autoOvertake"] == false);
+}
+
 TEST_CASE("who the player is online, and by which server, is kept") {
     const PlayerSettings usual = parsePlayerSettings("{}");
     CHECK(usual.driverName == "Driver");

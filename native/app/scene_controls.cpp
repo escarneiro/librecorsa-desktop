@@ -710,6 +710,7 @@ void SceneControls::setLive(bool live) {
         Traffic::Wish others = online_ ? Traffic::Wish() : others_.wish();
         if (careerDrive_)
             others.drivers = careerDrive_->drivers();
+        boostLatched_ = false;
         live_ = std::make_unique<DriveThread>(*data_, *track_, 1.0, ground_, walls_, others);
         // Cold tyres are as warm as the air
         startDay();
@@ -2562,6 +2563,16 @@ GarageTuner SceneControls::shownTuner() const {
 void SceneControls::setDials(const GarageTuner& dials) {
     if (!data_)
         return;
+    constexpr auto kBias = static_cast<std::size_t>(TunerDial::BrakeBiasPct);
+    if (dials[static_cast<std::size_t>(TunerDial::EnergyMode)] && dials_[kBias]) {
+        // The mode moves the brakes' share that the driver chose, as in the car
+        const bool pro = settings_.assistPreset == "pro";
+        AidLevels aids;
+        VehicleSetup setup;
+        tune(*data_, aids, setup, dials_, pro);
+        tune(*data_, aids, setup, dials, pro);
+        dials_[kBias] = tunerOf(*data_, aids, setup)[kBias];
+    }
     for (std::size_t i = 0; i < kTunerDials; i++)
         if (dials[i] && std::isfinite(*dials[i]))
             dials_[i] = dials[i];
@@ -2615,8 +2626,8 @@ void SceneControls::applySettings() {
         return;
     live_->ask([assist = assistSettings(controls_.pad, controls_.keys),
                 aids = aidLevels(*data_, settings_.assistPreset), gearbox = settings_.autoGearbox,
-                clutch = settings_.autoClutch, stick = settings_.gamepadAssist, dials = dials_,
-                pro = settings_.assistPreset == "pro",
+                clutch = settings_.autoClutch, overtake = settings_.autoOvertake,
+                stick = settings_.gamepadAssist, dials = dials_, pro = settings_.assistPreset == "pro",
                 neutral = !settings_.autoGearbox &&
                           (!settings_.autoClutch || settings_.race.launch == "manual")](DrivenCar& car) {
         car.restsInNeutral = neutral;
@@ -2626,6 +2637,7 @@ void SceneControls::applySettings() {
         car.setTuner(dials);
         car.automaticGearbox = gearbox;
         car.automaticClutch = clutch;
+        car.automaticOvertake = overtake;
         car.stickAssist = stick;
     });
     const RealismLevel level = realismOf(settings_.realism);
@@ -3262,6 +3274,20 @@ void SceneControls::placeCamera(double seconds, const CarPose& car, const CarSha
                             single(from.place.up), static_cast<float>(from.fieldOfViewDeg * kPerDegree));
 }
 
+/// The boost's key with a latch: on until it is pressed again, the battery is empty, the brake is pressed, or
+/// the throttle let go after all of it
+bool SceneControls::latchedBoost() {
+    if (!boostLatched_)
+        return false;
+    const DriveState& car = live_->state();
+    latchSawFull_ = latchSawFull_ || car.throttle >= 0.9;
+    const bool empty = !car.boost || !car.motor || car.motor->charge <= 0.0;
+    const bool lifted = car.brake > 0.05 || (latchSawFull_ && car.throttle < 0.5);
+    if (empty || (lifted && !car.autopilot))
+        boostLatched_ = false;
+    return boostLatched_;
+}
+
 void SceneControls::steer() {
     const auto now = Clock::now();
     const double seconds = std::chrono::duration<double>(now - steered_).count();
@@ -3281,7 +3307,8 @@ void SceneControls::steer() {
         HeldKeys held = keys_.held(keyActions_);
         // W flies the camera and doesn't take the car over from the autopilot
         if (flown)
-            held = {.clutch = held.clutch, .gearUp = held.gearUp};
+            held = {.clutch = held.clutch, .gearUp = held.gearUp, .boost = held.boost};
+        held.boost = held.boost || latchedBoost();
         DrivingControls::Frame frame = controls_.frame(held, pressed_, {actions, deviceButtons_.lever},
                                                        padDrives() ? pad_ : std::nullopt, wheel_,
                                                        live_->state(), std::min(seconds, kLongestFrame));
@@ -4680,6 +4707,16 @@ void SceneControls::act(KeyAction action) {
         break;
     case KeyAction::Neutral:
         pressed_.neutral = live();
+        break;
+    case KeyAction::Aero:
+        pressed_.flaps = live();
+        break;
+    case KeyAction::Overtake:
+        pressed_.overtake = live();
+        break;
+    case KeyAction::BoostLatch:
+        boostLatched_ = live() && !boostLatched_;
+        latchSawFull_ = false;
         break;
     case KeyAction::Camera:
         // While driving on its release, if that comes soon enough: held, it is for the seat

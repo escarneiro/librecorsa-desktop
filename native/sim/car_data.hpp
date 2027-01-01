@@ -234,6 +234,15 @@ struct EngineData {
 /// How a Formula 1 car shares out its battery over a lap: the driver's choice
 enum class EnergyMode : std::uint8_t { Push, Race, Balanced, LiftAndCoast, Charge };
 inline constexpr std::size_t kEnergyModes = 5;
+/// Its place on the driver's dial, which goes the other way round, and back
+constexpr double energyOnDial(EnergyMode mode) {
+    return static_cast<double>(kEnergyModes - 1 - static_cast<std::size_t>(mode));
+}
+constexpr EnergyMode energyAt(double dial) {
+    const double most = static_cast<double>(kEnergyModes - 1);
+    const double at = dial > 0.0 ? (dial < most ? dial + 0.5 : most) : 0.0;
+    return static_cast<EnergyMode>(kEnergyModes - 1 - static_cast<std::size_t>(at));
+}
 /// As the web version's data and its steering wheels name them
 inline constexpr std::array<std::string_view, kEnergyModes> kEnergyModeNames{"PSH", "RAC", "BAL", "LIC",
                                                                              "CHR"};

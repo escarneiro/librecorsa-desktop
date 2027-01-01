@@ -9,10 +9,11 @@ import "../ui" as Ui
 
 // Warm graphite instruments with cream figures and bronze rules. Top left who is near on the road, or in practice the laps;
 // top centre the delta; top right the circuit and the weather; bottom left the tyres round the car; bottom centre a round dial.
-// No battery and no moving wing: no car here has them.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
     readonly property QtObject others: model.others
     readonly property QtObject tables: model.tables
     readonly property bool low: height <= 600
@@ -643,6 +644,7 @@ HudLayout {
                     property string word
                     property string value
                     property bool works: false
+                    property color tone: works ? Ui.Theme.caution : "transparent"
                     width: 30
                     height: 33
                     topLeft: 5
@@ -650,14 +652,23 @@ HudLayout {
                     bottomLeft: 5
                     bottomRight: 5
                     fill: hud.hollow
-                    edge: works ? Ui.Theme.caution : hud.bronzeSoft
-                    Word { anchors.horizontalCenter: parent.horizontalCenter; y: 1.5; text: cell.word; size: 12; color: cell.works ? Ui.Theme.caution : hud.second }
-                    Word { anchors.horizontalCenter: parent.horizontalCenter; y: 23 - height / 2; text: cell.value; size: cell.value.length > 3 ? 12 : 14; color: cell.works ? Ui.Theme.caution : hud.cream }
+                    edge: tone.a > 0 ? tone : hud.bronzeSoft
+                    Word { anchors.horizontalCenter: parent.horizontalCenter; y: 1.5; text: cell.word; size: 12; color: cell.tone.a > 0 ? cell.tone : hud.second }
+                    Word { anchors.horizontalCenter: parent.horizontalCenter; y: 23 - height / 2; text: cell.value; size: cell.value.length > 3 ? 12 : 14; color: cell.tone.a > 0 ? cell.tone : hud.cream }
                 }
                 Cell { word: "TC"; value: cells.tc.off ? "OFF" : cells.tc.value; works: cells.tc.working }
                 Cell { word: "ABS"; value: cells.abs.off ? "OFF" : cells.abs.value; works: cells.abs.working }
-                Cell { visible: cells.fuel > 0; word: "FUEL"; value: cells.fuel.toFixed(cells.fuel >= 10 ? 0 : 1) }
-                Cell { word: "BB"; value: hud.tables.car.bias ?? "" }
+                Cell { visible: hud.powered; word: "ERS"; value: Math.round(hud.power.charge ?? 0); tone: hud.power.kw > 0 ? Ui.Theme.info : "transparent" }
+                Cell {
+                    readonly property var flaps: hud.model.flaps
+                    objectName: "retroFlaps"
+                    visible: flaps.label !== undefined
+                    word: flaps.onStraights ? "AERO" : "DRS"
+                    value: flaps.onStraights ? (flaps.open ? "X" : "Z") : flaps.open ? "OPEN" : flaps.armed ? "ARM" : "SHUT"
+                    tone: flaps.open || flaps.armed ? Ui.Theme.info : "transparent"
+                }
+                Cell { visible: cells.fuel > 0 && !hud.powered; word: "FUEL"; value: cells.fuel.toFixed(cells.fuel >= 10 ? 0 : 1) }
+                Cell { visible: hud.model.flaps.label === undefined; word: "BB"; value: hud.tables.car.bias ?? "" }
             }
         }
     }

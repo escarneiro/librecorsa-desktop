@@ -208,7 +208,7 @@ FocusScope {
                   more: { label: texts.driving.lineOptions, less: texts.driving.lineOptionsHide,
                           rows: ["racingLineShows", "racingLineFollowsGrip", "racingLineLength", "racingLineOpacity", "racingLineColour",
                               "racingLineShape", "racingLineWarning", "trackEdges", "trackEdgeColour"] },
-                  after: ["ghost", "ghostLap", "pitGuide", "autoGearbox", "autoClutch", "gamepadAssist"] },
+                  after: ["ghost", "ghostLap", "pitGuide", "autoGearbox", "autoClutch", "autoOvertake", "gamepadAssist"] },
                 { title: texts.driving.pedalHelp, rows: ["exitAssist", "brakeAssist"] },
                 { title: texts.driving.onTrack, rows: ["realism", "practiceDamage"] }
             ] },

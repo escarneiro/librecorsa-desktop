@@ -108,8 +108,12 @@ TEST_CASE("the chase camera goes where the web version's does") {
     lcd::ChaseCamera camera;
     const lcd::CarShape shape{3.0988, 0.562109, 0.0};
     double worst = 0.0;
+    int i = 0;
     for (const ChaseFrame& f : kChaseFrames) {
         lcd::CarPose car;
+        // As in the tool: a boost for a while
+        car.boosts = i >= 100 && i < 260;
+        i++;
         car.position = f.car;
         car.orientation = f.orientation;
         car.velocity = f.velocity;

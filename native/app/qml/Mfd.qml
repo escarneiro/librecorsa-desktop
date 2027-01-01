@@ -25,7 +25,7 @@ Item {
     readonly property bool onCar: model.tab === "car"
     readonly property bool inPit: model.tab === "pit"
     readonly property bool byPad: Navigation.prompts !== "keyboard"
-    readonly property var sheetNames: ({ rel: "Relative", stnd: "Standings", tyre: "Tyres", radar: "Radar" })
+    readonly property var sheetNames: ({ rel: "Relative", stnd: "Standings", tyre: "Tyres", energy: "Energy", radar: "Radar" })
     readonly property color plate: Theme.alpha(Theme.void_, 0.9)
     readonly property color foot: Theme.alpha(Theme.void_, 0.96)
 
@@ -966,7 +966,7 @@ Item {
                 y: 32
                 width: parent.width
                 height: parent.height - y
-                sourceComponent: mfd.model.sheet === "stnd" ? (mfd.model.racing ? standingsSheet : lapsSheet) : mfd.model.sheet === "tyre" ? tyresSheet : mfd.model.sheet === "radar" ? radarSheet : relativeSheet
+                sourceComponent: mfd.model.sheet === "stnd" ? (mfd.model.racing ? standingsSheet : lapsSheet) : mfd.model.sheet === "tyre" ? tyresSheet : mfd.model.sheet === "radar" ? radarSheet : mfd.model.sheet === "energy" ? energySheet : relativeSheet
             }
         }
     }
@@ -1489,6 +1489,7 @@ Item {
                 // (its wheels are the cards round it)
                 width: 44
                 height: 132
+                open: mfd.hud.openCar
                 x: (parent.width - width) / 2
                 y: 20 + (140 - height) / 2
             }
@@ -1511,6 +1512,199 @@ Item {
                     color: Theme.fog
                     text: tyres.now.treadLeft ?? ""
                 }
+            }
+        }
+    }
+    // The battery in one line, what the lap's rules leave, its mode and use, and the fuel
+    Component {
+        id: energySheet
+
+        Item {
+            id: power
+
+            readonly property var now: mfd.model.energy
+
+            Column {
+                width: parent.width
+                spacing: 6
+
+                Rectangle {
+                    visible: power.now.battery === true
+                    width: parent.width
+                    height: 36
+                    color: Theme.white(0.03)
+
+                    Lbl {
+                        id: batteryWord
+
+                        x: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Battery"
+                    }
+                    Rectangle {
+                        anchors.left: batteryWord.right
+                        anchors.leftMargin: 10
+                        anchors.right: percent.left
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 6
+                        color: Theme.white(0.1)
+
+                        Rectangle {
+                            width: parent.width * (power.now.share ?? 0)
+                            height: parent.height
+                            color: Theme.info
+                        }
+                    }
+                    Data {
+                        id: percent
+
+                        objectName: "mfdCharge"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 52
+                        horizontalAlignment: Text.AlignRight
+                        size: 20
+                        lineHeightFactor: 1
+                        color: Theme.info
+                        text: (power.now.charge ?? 0) + "%"
+                    }
+                }
+                Row {
+                    visible: power.now.battery === true && ((power.now.toGive ?? "") !== "" || (power.now.toCharge ?? "") !== "")
+                    width: parent.width
+                    spacing: 4
+
+                    Box {
+                        visible: (power.now.toGive ?? "") !== ""
+                        width: (power.now.toCharge ?? "") !== "" ? (parent.width - 4) / 2 : parent.width
+                        title: "Deploy left"
+                        value: power.now.toGive ?? ""
+                        big: true
+                        ink: power.now.noneToGive ? Theme.caution : Theme.info
+                    }
+                    Box {
+                        visible: (power.now.toCharge ?? "") !== ""
+                        width: (parent.width - 4) / 2
+                        title: "Recharge left"
+                        value: power.now.toCharge ?? ""
+                        unit: power.now.chargeLimit ?? ""
+                        big: true
+                        ink: power.now.noneToCharge ? Theme.slate : Theme.gain
+                    }
+                }
+                Row {
+                    visible: power.now.battery === true
+                    width: parent.width
+                    spacing: 4
+
+                    Box {
+                        width: (parent.width - 4) / 2
+                        title: "Mode"
+                        value: power.now.mode ?? ""
+                        more: "set on Car tab"
+                    }
+                    Box {
+                        width: (parent.width - 4) / 2
+                        title: "Per lap"
+                        value: power.now.perLap ?? ""
+                        ink: power.now.drains ? Theme.chalk : Theme.gain
+                        more: power.now.outlook ?? ""
+                        moreInk: power.now.runsFlat ? Theme.caution : Theme.dim
+                    }
+                }
+                Row {
+                    visible: power.now.burns === true
+                    width: parent.width
+                    spacing: 4
+
+                    Box {
+                        width: (parent.width - 4) / 2
+                        title: "Fuel"
+                        value: power.now.fuel ?? ""
+                        more: power.now.fuelLaps ?? ""
+                    }
+                    Box {
+                        width: (parent.width - 4) / 2
+                        title: "Fuel / lap"
+                        value: power.now.fuelPerLap ?? ""
+                        more: power.now.target ?? ""
+                    }
+                }
+            }
+            Foot {
+                anchors.bottom: parent.bottom
+
+                Data {
+                    objectName: "mfdEnergyFoot"
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    color: power.now.tone === "caution" ? Theme.caution : power.now.tone === "good" ? Theme.gain : Theme.fog
+                    text: power.now.foot ?? ""
+                }
+                Data {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 12
+                    color: Theme.fog
+                    text: power.now.advice ?? ""
+                }
+            }
+        }
+    }
+    component Box: Rectangle {
+        id: box
+
+        property string title: ""
+        property string value: ""
+        property string unit: ""
+        property string more: ""
+        property bool big: false
+        property color ink: Theme.chalk
+        property color moreInk: Theme.dim
+
+        height: words.height + 12
+        color: Theme.white(0.03)
+
+        Column {
+            id: words
+
+            x: 10
+            y: 6
+            width: parent.width - 20
+            spacing: 4
+
+            Lbl { text: box.title }
+            Row {
+                spacing: 4
+
+                Data {
+                    id: number
+
+                    size: box.big ? 15 : 14
+                    lineHeightFactor: 1
+                    color: box.ink
+                    text: box.value
+                }
+                Data {
+                    visible: box.unit !== ""
+                    anchors.baseline: number.baseline
+                    size: 10
+                    lineHeightFactor: 1
+                    color: Theme.slate
+                    text: box.unit
+                }
+            }
+            Data {
+                visible: !box.big
+                width: parent.width
+                elide: Text.ElideRight
+                size: 10
+                color: box.moreInk
+                text: box.more
             }
         }
     }

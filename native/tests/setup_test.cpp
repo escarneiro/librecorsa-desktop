@@ -65,7 +65,7 @@ lcd::TyreSetup tyresOf(const Json& values) {
 
 lcd::GarageTuner tunerOf(const Json& values) {
     lcd::GarageTuner out;
-    for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+    for (std::size_t i = 0; i < lcd::kNumberDials; i++)
         if (!values.at(i).is_null())
             out[i] = values.at(i).get<double>();
     return out;
@@ -236,7 +236,7 @@ TEST_CASE("saved setups are read, written and loaded as in the web version") {
                 for (std::size_t i = 0; i < values.size(); i++)
                     CHECK(same(values[i], orNaN(their.at("tyres")[i])));
             }
-            for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+            for (std::size_t i = 0; i < lcd::kNumberDials; i++) {
                 const Json& dial = their.at("tuner")[i];
                 CHECK(preset.tuner[i].has_value() == !dial.is_null());
                 if (preset.tuner[i] && !dial.is_null())
@@ -250,7 +250,7 @@ TEST_CASE("saved setups are read, written and loaded as in the web version") {
             for (std::size_t i = 0; i < lcd::kChassisFields; i++)
                 CHECK(same(loaded.chassis.values[i], applied.at("chassis")[i]));
             CHECK(valuesOf(loaded.tyres) == applied.at("tyres").get<std::vector<double>>());
-            for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+            for (std::size_t i = 0; i < lcd::kNumberDials; i++)
                 CHECK(same(loaded.tuner[i].value_or(NAN), applied.at("tuner")[i]));
             loads++;
         }
@@ -294,7 +294,7 @@ void checkAids(const std::string& model, const lcd::GarageData& garage, const Js
         for (std::size_t p = 0; p < 3; p++) {
             const std::string preset = std::array{"pro", "semi_pro", "assisted"}[p];
             const lcd::GarageTuner levels = file.aidLevels(model, preset, garage);
-            for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+            for (std::size_t i = 0; i < lcd::kNumberDials; i++) {
                 const Json& web = one.at("read")[p][i];
                 CHECK(levels[i].has_value() == !web.is_null());
                 if (levels[i] && !web.is_null())
@@ -307,7 +307,7 @@ void checkAids(const std::string& model, const lcd::GarageData& garage, const Js
                 file.forgetAidLevels(model, preset, garage);
             } else {
                 lcd::GarageTuner levels{};
-                for (std::size_t i = 0; i < lcd::kTunerDials; i++)
+                for (std::size_t i = 0; i < lcd::kNumberDials; i++)
                     if (const Json& v = step.at("levels")[i]; !v.is_null())
                         levels[i] = v.is_number() ? v.get<double>() : NAN;
                 file.keepAidLevels(model, preset, levels, garage);
@@ -410,7 +410,7 @@ void checkSheet(const lcd::CarData& car, const Json& all) {
             CHECK(same(lcd::clampedToSheet(sheet, state.chassis).values[i], one.at("chassisClamped")[i]));
         }
         CHECK(valuesOf(clamped.tyres) == web.at("tyres").get<std::vector<double>>());
-        for (std::size_t i = 0; i < lcd::kTunerDials; i++) {
+        for (std::size_t i = 0; i < lcd::kNumberDials; i++) {
             CAPTURE(lcd::kTunerDialNames[i]);
             CHECK(clamped.tuner[i].has_value() == !web.at("tuner")[i].is_null());
             if (clamped.tuner[i])

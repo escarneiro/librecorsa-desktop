@@ -81,6 +81,34 @@ struct MotorReading {
     bool alone = false;
 };
 
+/// A single-seater's battery in the driver's hands
+struct BoostReading {
+    /// The battery gives all it may: by the boost, or the overtake mode
+    bool pushes = false;
+    /// 2026: the boost itself
+    bool boosts = false;
+    /// Race control calls the road slippery
+    bool lowGrip = false;
+    enum class Overtake {
+        /// There is none, or it is on all the time: outside of a race
+        None,
+        On,
+        ByItself,
+        Available,
+        Locked,
+        LowGrip
+    };
+    Overtake overtake = Overtake::None;
+    bool of2026 = false;
+    /// The driver's button, as the car has it: the boost of 2026, before that the battery's all
+    bool on() const { return of2026 ? boosts : pushes; }
+    bool overtakes() const { return overtake == Overtake::On || overtake == Overtake::ByItself; }
+    /// What the lap's rules leave (J), where they set a limit
+    std::optional<double> toGive{};
+    std::optional<double> toCharge{};
+    std::optional<double> lapCharge{};
+};
+
 struct DriveState {
     CarPose pose;
     /// Where and how it moves along the circuit
@@ -155,11 +183,13 @@ struct DriveState {
         bool queued = false;
         /// As in 2026 (FlapData)
         bool onStraights = false;
+        std::optional<DrivenCar::FlapWord> word{};
     };
     std::optional<FlapReading> flaps;
     /// What the player has set, and a single-seater's way with its battery
     GarageTuner dials{};
     std::optional<EnergyMode> energyMode;
+    std::optional<BoostReading> boost;
     /// How far each wheel is pressed up from rest, to a hundredth of a mm (mm)
     std::array<double, kWheels> travels{};
     /// How fast each wheel's suspension is compressed (m/s)

@@ -269,6 +269,15 @@ var rows = {
   "key": "autoClutch",
   "def": true
  },
+ "autoOvertake": {
+  "id": "autoOvertake",
+  "kind": "toggle",
+  "label": "Automatic Overtake",
+  "hint": "2026 F1: automatically deploys an earned Overtake on straights at lower power than pressing Z.",
+  "advanced": false,
+  "key": "autoOvertake",
+  "def": true
+ },
  "gamepadAssist": {
   "id": "gamepadAssist",
   "kind": "toggle",

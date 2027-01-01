@@ -22,6 +22,17 @@ struct LapRecord {
     bool valid = true;
     /// The tread that it took (%), the mean of the four. NaN for one that wasn't seen from its start
     double wearPct = 0.0;
+    /// The fuel (kg) and the battery's charge (points of %, less than 0 when it gained) that it took, as the
+    /// wear
+    double fuel = 0.0;
+    double charge = 0.0;
+};
+
+/// What a lap uses up: the mean of the tyres' wear (%), the fuel (kg) and the battery's charge (%)
+struct CarStores {
+    double wearPct = 0.0;
+    double fuel = 0.0;
+    double charge = 0.0;
 };
 
 /// The last laps of a run (the web's `useLapHistory`)
@@ -30,7 +41,7 @@ public:
     /// Each frame
     /// @param runId another one empties it
     /// @returns whether they changed
-    bool update(const LapTimes& times, double meanWearPct, std::uint64_t runId);
+    bool update(const LapTimes& times, const CarStores& now, std::uint64_t runId);
     const std::vector<LapRecord>& laps() const { return laps_; }
 
 private:
@@ -38,8 +49,8 @@ private:
     std::optional<int> lap_;
     std::uint64_t runId_ = 0;
     int completed_ = 0;
-    /// The wear as the lap began, if it was seen
-    std::optional<double> wearAtStart_;
+    /// As the lap began, if it was seen
+    std::optional<CarStores> atStart_;
 };
 
 /// Seconds to 3 places, "--.---" for none (`formatSectorTime`)
@@ -82,6 +93,56 @@ struct TyresSheet {
 /// Beside `tyreCardReadings`, which has the rest of each corner
 TyresSheet tyresSheet(const std::array<TyreReading, kWheels>& tyres, const std::array<double, 2>& window,
                       const std::vector<LapRecord>& laps, TemperatureUnit unit);
+/// The battery, and the fuel where a run burns it
+struct EnergySheet {
+    bool battery = false;
+    /// 0 to 100
+    double charge = 0.0;
+    /// "2.1 MJ" that the lap's rules leave, empty without a limit; and that they leave next to nothing
+    std::string toGive;
+    bool noneToGive = false;
+    std::string toCharge;
+    bool noneToCharge = false;
+    /// "of 8.5"
+    std::string chargeLimit;
+    /// How the battery is used now, as the car's dial has it
+    std::string mode;
+    /// Of it in a lap, "−2.1%"; and that the charge goes down
+    std::string perLap;
+    bool drains = false;
+    std::string outlook;
+    /// It won't last to the flag
+    bool runsFlat = false;
+
+    bool burns = false;
+    std::string fuel;
+    std::string fuelLaps;
+    std::string fuelPerLap;
+    std::string target;
+
+    enum class Tone { Plain, Good, Caution };
+    std::string foot;
+    Tone footTone = Tone::Plain;
+    std::string advice;
+};
+struct EnergyNow {
+    /// None: no battery
+    std::optional<double> charge{};
+    // J
+    std::optional<double> toGive{};
+    std::optional<double> toCharge{};
+    std::optional<double> lapCharge{};
+    std::string mode{};
+    /// kg
+    double fuel = 0.0;
+    /// The run burns it
+    bool burns = false;
+    /// The race's lap, and how many are still to go; none outside of a race over laps
+    int lap = 0;
+    std::optional<double> lapsToGo{};
+};
+EnergySheet energySheet(const EnergyNow& now, const std::vector<LapRecord>& laps);
+
 /// The closed menu's line: "84°–91°C · 97%"
 std::string tyresSummary(const std::array<TyreReading, kWheels>& tyres, TemperatureUnit unit);
 

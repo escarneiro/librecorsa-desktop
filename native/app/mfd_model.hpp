@@ -30,9 +30,10 @@ class MfdModel : public QObject {
     Q_PROPERTY(bool folded READ folded NOTIFY navChanged)
     /// "car", "pit" or "info"
     Q_PROPERTY(QString tab READ tab NOTIFY navChanged)
-    /// "rel", "stnd" or "tyre"
+    /// One of `sheets`
     Q_PROPERTY(QString sheet READ sheet NOTIFY navChanged)
-    /// Those that there are: "rel", "stnd", "tyre", and "radar" with some HUD layouts
+    /// Those that there are: "rel", "stnd", "tyre", "energy" on a car with a battery or while fuel burns, and
+    /// "radar" with some HUD layouts
     Q_PROPERTY(QStringList sheets READ sheets NOTIFY sheetsChanged)
     /// The cars about are on the screen in it
     Q_PROPERTY(bool radarOpen READ radarOpen NOTIFY navChanged)
@@ -56,6 +57,8 @@ class MfdModel : public QObject {
     Q_PROPERTY(QVariantMap laps READ laps NOTIFY lapsChanged)
     /// {window, heat, tooHot, treadLeft, corners: [...]}, while its sheet is open
     Q_PROPERTY(QVariantMap tyres READ tyres NOTIFY tyresChanged)
+    /// The battery and the fuel, while their sheet is open (hud::EnergySheet)
+    Q_PROPERTY(QVariantMap energy READ energy NOTIFY energyChanged)
     /// The car is in a race: Info's Standings are the race's, in practice the laps
     Q_PROPERTY(bool racing READ racing NOTIFY raceChanged)
     /// Who is near on the road, while its sheet is open: {rows: [{code, colour, player, position, compound,
@@ -129,6 +132,7 @@ public:
     QStringList summary() const { return summary_; }
     QVariantMap laps() const { return laps_; }
     QVariantMap tyres() const { return tyres_; }
+    QVariantMap energy() const { return energy_; }
     QVariantMap notice() const { return notice_; }
     bool racing() const { return race_ != nullptr; }
     QVariantMap relative() const { return relative_; }
@@ -142,6 +146,7 @@ signals:
     void summaryChanged();
     void lapsChanged();
     void tyresChanged();
+    void energyChanged();
     void pitChanged();
     void noticeChanged();
     void raceChanged();
@@ -160,6 +165,11 @@ private:
     void showSummary();
     void showLaps();
     void showTyres(const DriveState& car);
+    void showEnergy(const DriveState& car);
+    std::vector<MfdSheet> sheetsNow() const;
+    /// There is a sheet of the battery and the fuel, or none any more
+    void setEnergySheet(bool shown);
+    void leaveSheet(MfdSheet gone);
     void showRace();
     /// How far the standings scroll up and down
     std::array<int, 2> scrolls() const;
@@ -167,6 +177,12 @@ private:
     Hooks hooks_;
     MfdNav nav_{.folded = true};
     bool radarSheet_ = false;
+    bool energySheet_ = false;
+    /// The fuel as the run began, and whether it has gone down since
+    std::optional<std::uint64_t> fuelRun_;
+    double startFuel_ = 0.0;
+    bool burns_ = false;
+    std::string energyLine_;
     GarageTuner tuner_{};
     MotorSteps motor_;
     std::vector<CarDial> dials_;
@@ -181,6 +197,7 @@ private:
     /// Of the last frame, for the closed menu
     std::string tyresLine_;
     double nowMs_ = 0.0;
+    double lapLength_ = 1.0;
     /// A press opened it, so it may close by itself, and when
     bool pressOpened_ = false;
     std::optional<double> foldsAt_;
@@ -192,6 +209,7 @@ private:
     QStringList summary_;
     QVariantMap laps_;
     QVariantMap tyres_;
+    QVariantMap energy_;
     QVariantMap pitShown_;
     QVariantList plansShown_;
     QVariantMap notice_;

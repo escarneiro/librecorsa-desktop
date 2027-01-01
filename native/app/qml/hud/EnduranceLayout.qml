@@ -5,15 +5,18 @@ import ".."
 import "../garage" as Garage
 import "../race" as Race
 import "../ui" as Ui
+import "power.js" as Power
 
 // Everybody in the race and everything on the car (the web's EnduranceHud.tsx with its pages, dial and map). Top left the
 // order, under it the circuit; top right the times, the sectors, the delta and the conditions; bottom left a plate of three
 // pages (tyres, the cars near on the road, the laps); bottom right a round rev counter standing out of its plate, the car
-// from above, the fuel and the electronics. Hard plates with a thick chalk line on top. No battery and no moving wing: no
-// car here has them.
+// from above, the fuel and the electronics. Hard plates with a thick chalk line on top.
 HudLayout {
     id: hud
 
+    readonly property var power: model.power
+    readonly property bool powered: power.charge !== undefined
+    readonly property real batteryH: powered ? 36 : 0
     readonly property QtObject tables: model.tables
     readonly property bool lights: racing && race.phase === "lights"
     /// A small window has the leader and the four round the player only
@@ -28,7 +31,7 @@ HudLayout {
     cornerEdge: edge
     bottomTaken: 0
     leftTaken: pages.height
-    rightTaken: 323
+    rightTaken: 323 + batteryH
     menuOver: "left"
     forceAtRight: true
     extraY: edge + order.height * fit
@@ -629,11 +632,11 @@ HudLayout {
         sheet: hud
         part: "bottom-right"
         width: 356
-        height: 288
+        height: 288 + hud.batteryH
 
-        Rectangle { y: 48; width: 356; height: 240; color: hud.plate }
+        Rectangle { y: 48; width: 356; height: 240 + hud.batteryH; color: hud.plate }
 
-        CarFromAbove { x: 22; y: 56; width: 96; height: 138; damage: hud.tables.damage; wheels: true }
+        CarFromAbove { x: 22; y: 56; width: 96; height: 138; damage: hud.tables.damage; wheels: true; open: hud.model.openCar }
         Tight {
             objectName: "enduranceCondition"
             x: (140 - width) / 2
@@ -709,6 +712,7 @@ HudLayout {
                 Tight { text: hud.model.revs; size: 12; weight: 700; color: hud.fog }
                 Word { y: 2; text: "rpm" }
             }
+            FlapTag { visible: hud.model.flaps.label !== undefined; x: (212 - width) / 2; y: 173; flaps: hud.model.flaps; size: 9; tracking: 0.12; pad: 6; idleEdge: "#24ffffff" }
         }
 
         Rectangle { y: 216; width: 356; height: 1; color: hud.hair }
@@ -752,6 +756,29 @@ HudLayout {
             }
             Hair { y: 36 }
         }
+        Item {
+            readonly property bool low: (hud.power.charge ?? 0) < 10
+
+            id: batteryTank
+
+            visible: hud.powered
+            y: 253
+            width: 356
+            height: 36
+            Word { x: 14; anchors.verticalCenter: parent.verticalCenter; text: "ERS"; color: batteryTank.low ? Ui.Theme.loss : Ui.Theme.info }
+            Rectangle {
+                x: 62
+                anchors.verticalCenter: parent.verticalCenter
+                width: 280
+                height: 22
+                color: hud.titanium
+                Rectangle { width: parent.width * (hud.power.charge ?? 0) / 100; height: 22; color: batteryTank.low ? Ui.Theme.alpha(Ui.Theme.loss, 0.7) : Ui.Theme.alpha(Ui.Theme.info, 0.55) }
+                component Told: Tight { anchors.verticalCenter: parent.verticalCenter; size: 12; weight: 700; style: Text.Raised; styleColor: hud.voidInk }
+                Told { objectName: "enduranceBattery"; x: 8; width: 220; elide: Text.ElideRight; text: Power.endurance(hud.power) }
+                Told { x: 272 - width; text: Math.round(hud.power.charge ?? 0) + "%" }
+            }
+            Hair { y: 36 }
+        }
         Repeater {
             id: dials
             model: ["TC", "ABS", "Bias", "Map"]
@@ -762,7 +789,7 @@ HudLayout {
                 readonly property var now: hud.model.electronics[index] ?? ({ value: "" })
                 readonly property real reach: dials.count > 0 ? 328 / 4 : 0
                 x: 14 + index * reach + (reach - aidRow.width) * index / 3
-                y: 254
+                y: 254 + hud.batteryH
                 width: aidRow.width
                 height: 34
                 Row {
