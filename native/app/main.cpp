@@ -1,3 +1,4 @@
+#include "app/content_downloads.hpp"
 #include "app/content_paths.hpp"
 #include "app/frame_timings.hpp"
 #include "app/loaded_scene.hpp"
@@ -16,6 +17,7 @@
 #include "sim/weather.hpp"
 
 #include <QCommandLineParser>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -50,6 +52,59 @@ int fail(const QString& why) {
     lcd::showProblem(why);
 #endif
     return 1;
+}
+
+/// `--download`: the content server's catalogue, then these packages, one after the other, into `fetch`'s
+/// folder
+/// @returns what went wrong, or ""
+QString downloadNow(lcd::ContentDownloads& fetch, const QStringList& ids) {
+    QEventLoop loop;
+    QObject::connect(&fetch, &lcd::ContentDownloads::catalogueFailed, &loop, [](const QString& why) {
+        std::fprintf(stderr, "The catalogue: %s\n", qPrintable(why));
+    });
+    QObject::connect(&fetch, &lcd::ContentDownloads::answered, &loop, &QEventLoop::quit);
+    fetch.refresh();
+    loop.exec();
+    if (fetch.catalogue() == nullptr)
+        return "no catalogue from the content server";
+    QStringList wrong;
+    qsizetype left = ids.size();
+    std::map<QString, int> tenths;
+    QObject::connect(&fetch, &lcd::ContentDownloads::progressed, &loop, [&](const QString& id) {
+        const std::optional<lcd::ContentDownloads::Progress> p = fetch.progress(id);
+        if (!p || p->total == 0 || p->state != lcd::ContentDownloads::Progress::State::Downloading)
+            return;
+        const int tenth = static_cast<int>(p->got * 10 / p->total);
+        if (tenths[id] != tenth) {
+            tenths[id] = tenth;
+            std::fprintf(stderr, "%s: %d%% of %.1f MB\n", qPrintable(id), tenth * 10,
+                         static_cast<double>(p->total) / 1e6);
+        }
+    });
+    const auto done = [&] {
+        if (--left == 0)
+            loop.quit();
+    };
+    QObject::connect(&fetch, &lcd::ContentDownloads::installed, &loop, [&](const QString& id) {
+        std::fprintf(stderr, "%s: installed\n", qPrintable(id));
+        done();
+    });
+    QObject::connect(&fetch, &lcd::ContentDownloads::failed, &loop,
+                     [&](const QString& id, const QString& why) {
+                         wrong << id + ": " + why;
+                         done();
+                     });
+    for (const QString& id : ids)
+        if (fetch.current(id)) {
+            std::fprintf(stderr, "%s: downloaded already\n", qPrintable(id));
+            --left;
+        } else if (const QString why = fetch.download(id); !why.isEmpty()) {
+            wrong << id + ": " + why;
+            --left;
+        }
+    if (left > 0)
+        loop.exec();
+    return wrong.join("; ");
 }
 
 } // namespace
@@ -236,7 +291,11 @@ int main(int argc, char** argv) {
         "2,3,standing,0,4 with four of the computer's drivers.",
         "players,laps");
     const QCommandLineOption roomWatch("room-watch", "With --room-host or --room-join: to watch its races.");
-    options.addOptions({roomServer, roomHost, roomJoin, roomRace, roomWatch});
+    const QCommandLineOption download("download",
+                                      "Downloads this package from the content server (Settings, Driver) and "
+                                      "installs it before starting (more than one may be given).",
+                                      "package");
+    options.addOptions({roomServer, roomHost, roomJoin, roomRace, roomWatch, download});
     options.addOptions({effects, weather,    time,      graphics,       validate,     shadows,    selfTest,
                         timings, tone,       carFile,   trackFile,      modFolder,    view,       at,
                         braking, dirt,       recording, drive,          autopilot,    player,     feedback,
@@ -381,6 +440,18 @@ int main(int argc, char** argv) {
     if (!options.isSet(selfTest))
         places.own = keptChoice.modFolder ? pathOfText(*keptChoice.modFolder) : usualOwn;
     places.off.insert(keptChoice.modsOff.begin(), keptChoice.modsOff.end());
+    // What came from the content server, after the player's own
+    places.downloaded = options.isSet(selfTest)
+                            ? std::filesystem::path(selfTestOwn.path().toStdString()) / "downloaded"
+                            : pathOfText(lcd::downloadsFolder().toStdString());
+    if (options.isSet(download)) {
+        lcd::ContentDownloads fetch;
+        fetch.setFolder(*places.downloaded);
+        // Asked for by name: whatever Settings say of downloads
+        fetch.setServer(QString::fromStdString(keptChoice.contentServer), true);
+        if (const QString wrong = downloadNow(fetch, options.values(download)); !wrong.isEmpty())
+            return fail("--download: " + wrong);
+    }
     places.builtIn = lcd::builtInFolder().toStdString();
     // Not in the self-test, which is to find the same everywhere
     if (const QString folder = lcd::shippedFolder(); !folder.isEmpty() && !options.isSet(selfTest))
@@ -591,6 +662,15 @@ int main(int argc, char** argv) {
                 options.isSet(selfTest) ? std::filesystem::path(selfTestOwn.path().toStdString()) / "music"
                                         : pathOfText(lcd::ownMusicFolder().toStdString()));
         window.scene().mods().setPlaces(places, *game, usualOwn);
+        window.scene().downloads().setFolder(*places.downloaded);
+        // A package downloaded while the program runs: listed at once
+        QObject::connect(&window.scene().downloads(), &lcd::ContentDownloads::installed, &window,
+                         [&window, places, usualOwn] {
+                             auto fresh =
+                                 std::make_shared<const lcd::GameContent>(lcd::readGameContent(places));
+                             window.setGameContent(fresh);
+                             window.scene().mods().setPlaces(places, *fresh, usualOwn);
+                         });
         if (!options.isSet(selfTest))
             window.scene().mods().converter().setPlaces(
                 lcd::converterBundle().isEmpty()

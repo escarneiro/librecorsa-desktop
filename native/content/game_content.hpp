@@ -114,6 +114,8 @@ struct ContentPackage {
         Own,
         /// Another folder of packages
         Folder,
+        /// What the game downloaded from its content server
+        Downloaded,
         BuiltIn,
         /// Other people's, sent with the game
         Shipped
@@ -146,6 +148,9 @@ struct ContentPlaces {
     /// The player's own folder, after those: every package in it is one, whatever a list there says, as
     /// imports go there. It needn't exist.
     std::optional<std::filesystem::path> own{};
+    /// What the game downloaded (content_downloads), after the player's own: an import of theirs counts
+    /// first. It needn't exist.
+    std::optional<std::filesystem::path> downloaded{};
     /// The built-in content (`test-content` in the repository): mod packages up to three folders down, after the
     /// mod folders', and the Test Pad
     std::optional<std::filesystem::path> builtIn{};

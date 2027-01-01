@@ -14,6 +14,12 @@ header() { grep -i "^$1:" "$T/head" | tail -1 | cut -d' ' -f2- | tr -d '\r'; }
 
 [ "$(code "$URL/catalogue.json")" = 200 ] && ok "catalogue.json" || { bad "catalogue.json: $(head -c 200 "$T/body")"; exit 1; }
 cp "$T/body" "$T/catalogue.json"
+KEY=$(cat "$(dirname "$0")/../content/catalogue-key.txt")
+[ "$(code "$URL/catalogue.json.sig")" = 200 ] && python3 -I - "$KEY" "$T/catalogue.json" "$T/body" <<'PY' && ok "signed by the game's key" || bad "signature missing or wrong"
+import sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+Ed25519PublicKey.from_public_bytes(bytes.fromhex(sys.argv[1])).verify(open(sys.argv[3], 'rb').read(), open(sys.argv[2], 'rb').read())
+PY
 read -r FILE SHA BYTES PREVIEW < <(python3 -I - "$T/catalogue.json" "$WANT" <<'PY'
 import json, sys
 c = json.load(open(sys.argv[1]))

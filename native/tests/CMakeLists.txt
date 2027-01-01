@@ -128,6 +128,7 @@ add_test(NAME hud COMMAND lcd_hud_tests)
 
 add_executable(lcd_content_tests
     bindings_test.cpp
+    content_catalogue_test.cpp
     car_driver_test.cpp
     car_dash_test.cpp
     car_dents_test.cpp
@@ -219,8 +220,13 @@ target_include_directories(lcd_content_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR
 find_package(nlohmann_json REQUIRED CONFIG)
 find_package(ZLIB REQUIRED)
 find_package(LibArchive 3.8 REQUIRED)
-target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB LibArchive::LibArchive)
-target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+target_link_libraries(lcd_content_tests PRIVATE lcd_content lcd_hud nlohmann_json::nlohmann_json ZLIB::ZLIB LibArchive::LibArchive
+    OpenSSL::Crypto)
+file(READ ${PROJECT_SOURCE_DIR}/packaging/content/catalogue-key.txt LCD_CATALOGUE_KEY)
+string(STRIP "${LCD_CATALOGUE_KEY}" LCD_CATALOGUE_KEY)
+target_compile_definitions(lcd_content_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/.."
+    LCD_CATALOGUE_KEY="${LCD_CATALOGUE_KEY}")
 add_test(NAME content COMMAND lcd_content_tests)
 
 add_executable(lcd_career_tests
@@ -262,6 +268,19 @@ if(TARGET Qt6::Core)
 endif()
 target_compile_definitions(lcd_net_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 add_test(NAME net COMMAND lcd_net_tests)
+
+# The content server's downloads (app/content_downloads), against a server made up in the test
+find_package(Qt6 QUIET COMPONENTS Network)
+if(TARGET Qt6::Network)
+    add_executable(lcd_download_tests main.cpp content_downloads_test.cpp made_up_signer.hpp made_up_zip.hpp
+        ../app/content_downloads.cpp ../app/content_downloads.hpp)
+    set_target_properties(lcd_download_tests PROPERTIES AUTOMOC ON)
+    target_include_directories(lcd_download_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
+    target_link_libraries(lcd_download_tests PRIVATE lcd_content Qt6::Network nlohmann_json::nlohmann_json ZLIB::ZLIB
+        OpenSSL::Crypto)
+    target_compile_definitions(lcd_download_tests PRIVATE LCD_VERSION="test" LCD_CATALOGUE_KEY="${LCD_CATALOGUE_KEY}")
+    add_test(NAME downloads COMMAND lcd_download_tests)
+endif()
 
 if(TARGET lcd_online)
     add_executable(lcd_online_tests

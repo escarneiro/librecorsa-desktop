@@ -6,6 +6,7 @@
 Writes FOLDER (by default .work/content-server/bucket) as the bucket is to hold it, for rclone to copy up:
 
     catalogue.json                    everything there is to download (format 1, below)
+    catalogue.json.sig                its Ed25519 signature, 64 bytes, by the key only the maintainer has
     packages/<id>/<hash>.zip          one package, mod.json at its top, files stored as they are
     previews/<hash>.webp              a car's picture, for the browser before it is downloaded
 
@@ -15,7 +16,14 @@ byte, so a second run writes nothing new. Packages that ship with the game (def-
 a package without a credit (author and licence) is refused, as the Credits screen and the authors need it.
 Without IDs every package is packed.
 
-catalogue.json: {"format": 1, "packages": [{"id", "kind" ("cars"|"tracks"), "name", "version", "description",
+The signature: the game refuses a catalogue that its built-in public key (catalogue-key.txt beside this script)
+doesn't verify, and one whose `published` is lower than the last it took, so whoever takes over the server or its
+address can't hand players anything else. The private key is made once with `--keygen`, kept outside git (by
+default .work/content-key/catalogue.pem; LCD_CONTENT_KEY or --key choose another) and backed up: without it no new
+catalogue can be published for the releases that know its public half. `published` goes up by one whenever the
+packages listed change.
+
+catalogue.json: {"format": 1, "published": N, "packages": [{"id", "kind" ("cars"|"tracks"), "name", "version", "description",
 "credit", "file", "bytes", "sha256", "cars": [{"id", "title", "sub", "badge", "classId", "year", "preview"}],
 "tracks": [{"id", "name", "layout", "country", "city", "lengthM", "turns", "direction", "outline"}]}]},
 paths relative to the catalogue, an outline being [[x, z], ...] round the lap in metres.
@@ -32,6 +40,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
 FROM = os.path.join(ROOT, 'def-content', 'converted')
 SHIPPED = os.path.join(ROOT, 'def-content', 'shipped')
 OUT = os.path.join(ROOT, '.work', 'content-server', 'bucket')
+KEY = os.environ.get('LCD_CONTENT_KEY') or os.path.join(ROOT, '.work', 'content-key', 'catalogue.pem')
+PUBLIC_KEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'catalogue-key.txt')
 # The importer's own note of where it read from: not the package's
 LEFT_OUT = {'imported-from.txt'}
 # As the game takes no more (content/zip_file.hpp)
@@ -119,12 +129,14 @@ def put(data_path, out, folder, ext):
 
 
 def make_zip(folder, files, to):
-    with zipfile.ZipFile(to, 'w', zipfile.ZIP_STORED, allowZip64=True) as z:
+    # No zip64: the game's reader (content/zip_file.cpp, as the web's) takes none, and a package is under 2 GB
+    with zipfile.ZipFile(to, 'w', zipfile.ZIP_STORED, allowZip64=False) as z:
         for f in files:
             info = zipfile.ZipInfo(f, STAMP)
             info.external_attr = 0o644 << 16
             info.create_system = 3
-            with open(os.path.join(folder, f), 'rb') as src, z.open(info, 'w', force_zip64=True) as dst:
+            info.file_size = os.path.getsize(os.path.join(folder, f))
+            with open(os.path.join(folder, f), 'rb') as src, z.open(info, 'w') as dst:
                 for piece in iter(lambda: src.read(1 << 20), b''):
                     dst.write(piece)
 
@@ -186,11 +198,51 @@ def pack(package_id, out, work):
     return entry
 
 
+def public_hex(private):
+    from cryptography.hazmat.primitives import serialization
+    return private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+
+
+def keygen(key_path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    if os.path.exists(key_path):
+        raise SystemExit(f'{key_path} is there already: a new key would lock out every release that knows the old one')
+    private = Ed25519PrivateKey.generate()
+    os.makedirs(os.path.dirname(key_path), exist_ok=True)
+    fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'wb') as f:
+        f.write(private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                      serialization.NoEncryption()))
+    with open(PUBLIC_KEY, 'w', encoding='ascii') as f:
+        f.write(public_hex(private) + '\n')
+    print(f'private key: {key_path} (back it up; never in git)\npublic key: {PUBLIC_KEY}')
+
+
+def signer(key_path):
+    """The private key, once it is known to be the one whose public half the game carries"""
+    from cryptography.hazmat.primitives import serialization
+    if not os.path.exists(key_path):
+        raise SystemExit(f'{key_path}: no signing key (made once by --keygen; LCD_CONTENT_KEY or --key for another place)')
+    with open(key_path, 'rb') as f:
+        private = serialization.load_pem_private_key(f.read(), password=None)
+    with open(PUBLIC_KEY, encoding='ascii') as f:
+        wanted = f.read().strip()
+    if public_hex(private) != wanted:
+        raise SystemExit(f'{key_path} is not the key of {PUBLIC_KEY}: the game would refuse what it signs')
+    return private
+
+
 def main():
     ask = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ask.add_argument('--out', default=OUT, help='the bucket\'s copy on this disk')
+    ask.add_argument('--key', default=KEY, help='the private signing key')
+    ask.add_argument('--keygen', action='store_true', help='make the signing key, once, and stop')
     ask.add_argument('ids', nargs='*', help='only these packages (the catalogue keeps the others it had)')
     args = ask.parse_args()
+    if args.keygen:
+        return keygen(args.key)
+    private = signer(args.key)
 
     shipped = set(os.listdir(SHIPPED)) if os.path.isdir(SHIPPED) else set()
     there = sorted(d for d in os.listdir(FROM) if os.path.isfile(os.path.join(FROM, d, 'mod.json')))
@@ -204,9 +256,12 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     catalogue_path = os.path.join(args.out, 'catalogue.json')
     entries = {}
-    if args.ids and os.path.exists(catalogue_path):
+    before = None
+    if os.path.exists(catalogue_path):
         with open(catalogue_path, encoding='utf-8') as f:
-            entries = {e['id']: e for e in json.load(f)['packages'] if e['id'] in there and e['id'] not in shipped}
+            before = json.load(f)
+        if args.ids:
+            entries = {e['id']: e for e in before['packages'] if e['id'] in there and e['id'] not in shipped}
 
     with tempfile.TemporaryDirectory(dir=args.out, prefix='.packing-') as work:
         for n, package_id in enumerate(wanted, 1):
@@ -214,11 +269,18 @@ def main():
             e = entries[package_id]
             print(f'[{n}/{len(wanted)}] {package_id}: {e["bytes"] / 1e6:.1f} MB, {e["file"]}', flush=True)
 
-    catalogue = {'format': 1, 'packages': [entries[k] for k in sorted(entries)]}
-    made = catalogue_path + '.new'
-    with open(made, 'w', encoding='utf-8') as f:
-        json.dump(catalogue, f, ensure_ascii=False, separators=(',', ':'))
-    os.replace(made, catalogue_path)
+    packages = [entries[k] for k in sorted(entries)]
+    published = int(before.get('published', 0)) if before else 0
+    if not before or 'published' not in before or before['packages'] != packages:
+        published += 1
+    catalogue = {'format': 1, 'published': published, 'packages': packages}
+    text = json.dumps(catalogue, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    # The signature first, so a catalogue is never there without its own
+    for name, data in (('catalogue.json.sig', private.sign(text)), ('catalogue.json', text)):
+        made = os.path.join(args.out, name + '.new')
+        with open(made, 'wb') as f:
+            f.write(data)
+        os.replace(made, os.path.join(args.out, name))
 
     # What the catalogue no longer names: older versions, left for players who are halfway through one
     named = {e['file'] for e in catalogue['packages']}
@@ -230,7 +292,7 @@ def main():
             if rel.startswith(('packages/', 'previews/')) and rel not in named:
                 old.append(rel)
     total = sum(e['bytes'] for e in catalogue['packages'])
-    print(f'catalogue.json: {len(catalogue["packages"])} packages, {total / 1e9:.2f} GB'
+    print(f'catalogue.json {published}: {len(catalogue["packages"])} packages, {total / 1e9:.2f} GB'
           + (f'; {len(old)} older files no longer named' if old else ''))
 
 

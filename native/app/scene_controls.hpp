@@ -4,6 +4,7 @@
 #include "app/career_drive.hpp"
 #include "app/career_model.hpp"
 #include "app/clip_model.hpp"
+#include "app/content_downloads.hpp"
 #include "app/control_bindings.hpp"
 #include "app/garage_model.hpp"
 #include "app/ghost_car.hpp"
@@ -614,6 +615,8 @@ public:
     /// The Mods panel's
     ModsModel& mods() { return mods_; }
     QObject* modsPanel() { return &mods_; }
+    /// What the content server offers, and what is downloaded from it (C.6)
+    ContentDownloads& downloads() { return downloads_; }
     /// The Multiplayer page's
     RoomModel& room() { return *room_; }
     QObject* roomObject() { return room_.get(); }
@@ -1203,6 +1206,7 @@ private:
     CareerModel careers_;
     std::string careerStandIns_;
     ModsModel mods_;
+    ContentDownloads downloads_;
     /// Takes in what has been written, if it has
     void followLaps();
     std::optional<DriverRecord> record_;

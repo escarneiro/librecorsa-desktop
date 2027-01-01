@@ -2,6 +2,7 @@
 // (tests/mod_store_reference.json, from tools/mod-store-reference.ts), and what an import leaves on the disk
 #include "content/game_content.hpp"
 #include "content/mod_store.hpp"
+#include "tests/made_up_zip.hpp"
 
 #include <doctest/doctest.h>
 #include <nlohmann/json.hpp>
@@ -118,31 +119,9 @@ std::vector<std::string> filesIn(const fs::path& folder) {
 
 using Files = std::vector<std::string>;
 
-/// A zip of these, stored as they are
-std::string zipOf(const std::vector<std::pair<std::string, std::string>>& files) {
-    const auto number = [](std::uint32_t v, int bytes) {
-        std::string out;
-        for (int i = 0; i < bytes; i++)
-            out.push_back(static_cast<char>(i < 4 ? v >> (8 * i) & 0xff : 0));
-        return out;
-    };
-    const auto size = [](const std::string& s) { return static_cast<std::uint32_t>(s.size()); };
-    std::string out;
-    std::string list;
-    for (const auto& [name, data] : files) {
-        const auto crc =
-            static_cast<std::uint32_t>(crc32(0, reinterpret_cast<const Bytef*>(data.data()), size(data)));
-        const std::string sizes =
-            number(crc, 4) + number(size(data), 4) + number(size(data), 4) + number(size(name), 2);
-        list += number(0x02014b50, 4) + number(0, 12) + sizes + number(0, 12) + number(size(out), 4) + name;
-        out += number(0x04034b50, 4) + number(0, 10) + sizes + number(0, 2) + name + data;
-    }
-    const auto count = static_cast<std::uint32_t>(files.size());
-    return out + list + number(0x06054b50, 4) + number(0, 4) + number(count, 2) + number(count, 2) +
-           number(size(list), 4) + number(size(out), 4) + number(0, 2);
-}
-
 } // namespace
+
+using lcd::test::zipOf;
 
 TEST_CASE("archives are read or refused as the web's readZip does") {
     const Folder folder;

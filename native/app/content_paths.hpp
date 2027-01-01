@@ -17,6 +17,10 @@ QString builtInFolder();
 /// exist.
 QString ownModFolder();
 
+/// Where the game keeps what it downloaded from its content server, beside the usual mods folder. It needn't
+/// exist.
+QString downloadsFolder();
+
 /// The player's own folder of music, beside it. It needn't exist.
 QString ownMusicFolder();
 

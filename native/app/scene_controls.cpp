@@ -2613,6 +2613,7 @@ void SceneControls::putSetupOn() {
 }
 
 void SceneControls::applySettings() {
+    downloads_.setServer(QString::fromStdString(settings_.contentServer), settings_.downloads);
     const std::vector<std::string>& limiter = keysOf(settings_.keys, KeyAction::PitLimiter);
     const std::vector<std::string>& autopilotKeys = keysOf(settings_.keys, KeyAction::Autopilot);
     autopilotKey_ = autopilotKeys.empty() ? QString() : bindings_->nameOf(autopilotKeys.front());

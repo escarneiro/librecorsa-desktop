@@ -32,6 +32,10 @@ QString ownModFolder() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/mods";
 }
 
+QString downloadsFolder() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/downloaded";
+}
+
 QString ownMusicFolder() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/music";
 }

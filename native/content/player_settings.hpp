@@ -326,6 +326,10 @@ struct TinyPedalSettings {
 
 /// LibreCorsa's own room server
 inline constexpr const char* kRoomServer = "wss://librecorsa.org/api";
+/// Where the cars and circuits that don't come with the game are downloaded from
+/// (native/packaging/content-server). If it ever moves, this address redirects to the new one (the user,
+/// 2027-01-01)
+inline constexpr const char* kContentServer = "https://librecorsa-content.edercarneiru1.workers.dev";
 
 struct PlayerSettings {
     /// The driving view (`camera`): one of the web's `CameraMode`s but "free", the port's own "hood" (which the web
@@ -478,6 +482,11 @@ struct PlayerSettings {
     std::string relayPassword;
     /// A room's code isn't shown (`desktop.hideRoomCode`)
     bool hideRoomCode = false;
+    /// Where cars and circuits are downloaded from (`desktop.contentServer`): an http(s) address, no `/` at
+    /// its end; the usual one for anything else
+    std::string contentServer = kContentServer;
+    /// Whether the game may ask it at all (`desktop.downloads`)
+    bool downloads = true;
     /// The driver in the race's tables (`profile`): three capitals, and "#RRGGBB"
     std::string driverCode = "DRV";
     std::string driverColour = "#E10600";

@@ -1,11 +1,13 @@
 # app: the Qt program
-find_package(Qt6 6.9 REQUIRED COMPONENTS Gui Quick QuickControls2 ShaderTools)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Gui Network Quick QuickControls2 ShaderTools)
 
 include(GNUInstallDirs)
 
 add_executable(librecorsa-desktop
     browser_model.cpp
     browser_model.hpp
+    content_downloads.cpp
+    content_downloads.hpp
     content_paths.cpp
     control_bindings.cpp
     control_bindings.hpp
@@ -121,7 +123,7 @@ add_executable(librecorsa-desktop
     usage_monitor.cpp
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_net lcd_render Qt6::Gui Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_net lcd_render Qt6::Gui Qt6::Network Qt6::Quick Qt6::QuickControls2)
 if(TARGET lcd_online)
     target_link_libraries(librecorsa-desktop PRIVATE lcd_online)
     target_compile_definitions(librecorsa-desktop PRIVATE LCD_ONLINE)
@@ -143,6 +145,9 @@ if(WIN32)
     # No terminal beside its window
     set_target_properties(librecorsa-desktop PROPERTIES WIN32_EXECUTABLE ON)
 endif()
+# The content server's key, whose signatures the program takes (packaging/content/downloads.py)
+file(READ ${PROJECT_SOURCE_DIR}/packaging/content/catalogue-key.txt LCD_CATALOGUE_KEY)
+string(STRIP "${LCD_CATALOGUE_KEY}" LCD_CATALOGUE_KEY)
 # The content that comes with the program, installed below (see app/content_paths.hpp)
 set(LCD_DATA_DIR ${CMAKE_INSTALL_DATADIR}/librecorsa-desktop)
 cmake_path(RELATIVE_PATH LCD_DATA_DIR BASE_DIRECTORY ${CMAKE_INSTALL_BINDIR} OUTPUT_VARIABLE LCD_DATA_FROM_BIN)
@@ -154,7 +159,8 @@ target_compile_definitions(librecorsa-desktop PRIVATE LCD_VERSION="${PROJECT_VER
     # Where the repository is on the computer that built it, for a program run from its build folder
     LCD_SOURCE_CONTENT="${PROJECT_SOURCE_DIR}/../test-content"
     LCD_SOURCE_SHIPPED="${PROJECT_SOURCE_DIR}/../def-content/shipped"
-    LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace")
+    LCD_SOURCE_RECORDING="${PROJECT_SOURCE_DIR}/traces/test-pad-lap.lctrace"
+    LCD_CATALOGUE_KEY="${LCD_CATALOGUE_KEY}")
 qt_add_resources(librecorsa-desktop qml PREFIX / FILES qml/Main.qml qml/Hud.qml qml/Mfd.qml qml/PitPill.qml qml/CarFromAbove.qml qml/OpenCarFromAbove.qml qml/DamagePanel.qml qml/DamageAlert.qml qml/RecoveryPrompt.qml qml/LapSummary.qml qml/SuspensionPlate.qml qml/PauseMenu.qml qml/CareerPausePanel.qml qml/CalibrationChip.qml qml/Title.qml
     qml/title/ModsPanel.qml
     qml/title/ConverterCard.qml
