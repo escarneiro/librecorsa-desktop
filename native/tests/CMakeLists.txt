@@ -66,6 +66,7 @@ if(LCD_BUILD_APP)
         after_effects_test.cpp
         atmosphere_test.cpp
         camera_test.cpp
+        circuit_tiles_test.cpp
         car_particles_test.cpp
         car_reflections_test.cpp
         cloud_march_test.cpp

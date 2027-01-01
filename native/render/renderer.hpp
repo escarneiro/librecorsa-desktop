@@ -6,6 +6,7 @@
 #include "render/bloom.hpp"
 #include "render/car_field.hpp"
 #include "render/car_reflections.hpp"
+#include "render/circuit_tiles.hpp"
 #include "render/cloud_view.hpp"
 #include "render/contact_shadow.hpp"
 #include "render/crowd_view.hpp"
@@ -272,6 +273,8 @@ private:
     /// @returns null without any
     std::vector<std::unique_ptr<SceneryView>>
     sceneriesOf(std::span<const Scenery> sceneries, const ModelView& circuit, const RoadSurface& road) const;
+    /// Its own meshes with levels
+    void setCircuitTiles(const ShownCircuit& circuit);
     std::unique_ptr<CarField> fieldOf(std::span<const ShownFieldCar> field, const ModelView& car,
                                       const ModelView& circuit, const RoadSurface& road) const;
     void createFrame(Frame& frame) const;
@@ -351,6 +354,13 @@ private:
     std::unique_ptr<CrowdView> crowd_;
     /// Of the circuit's nodes, what stands for people
     std::vector<std::size_t> crowdStandIns_;
+    /// The circuit's own meshes with levels, which of them the last frame drew, and what it left out of the
+    /// circuit
+    CircuitTiles circuitTiles_;
+    SceneryPicker circuitLevels_;
+    std::vector<std::size_t> circuitHidden_;
+    /// Its scenery's levels change copy by copy: the tiles' distances then reach as far as the trees'
+    bool sceneryBlends_ = false;
     /// Of a car whose own can show the road behind
     std::unique_ptr<MirrorGlass> mirrorGlass_;
     MirrorStrip mirrorStrip_;

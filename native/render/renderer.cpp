@@ -119,6 +119,7 @@ Renderer::Renderer(VkInstance instance, VkSurfaceKHR surface, const ShownCar& ca
         airHaze_.emplace(device_, atmosphere_);
     field_ = fieldOf(field, *car_, *track_, *road_);
     sceneries_ = sceneriesOf(circuit.sceneries, *track_, *road_);
+    setCircuitTiles(circuit);
     setGraphics(plan_);
     try {
         for (Frame& f : frames_)
@@ -149,6 +150,12 @@ std::unique_ptr<CarField> Renderer::fieldOf(std::span<const ShownFieldCar> field
     }
     return std::make_unique<CarField>(device_, around(road), std::move(kinds), circuit, kFramesInFlight,
                                       plan_.multisampled);
+}
+
+void Renderer::setCircuitTiles(const ShownCircuit& circuit) {
+    circuitTiles_ = circuitTiles(circuit.model);
+    circuitLevels_ = {};
+    sceneryBlends_ = std::ranges::any_of(circuit.sceneries, &Scenery::blends);
 }
 
 std::vector<std::unique_ptr<SceneryView>> Renderer::sceneriesOf(std::span<const Scenery> sceneries,
@@ -182,6 +189,7 @@ void Renderer::setModels(const ShownCar& car, const ShownCircuit& circuit, std::
     glassWater_.setGlass(car.glass, car.wipers);
     field_ = std::move(nextField);
     sceneries_ = std::move(nextSceneries);
+    setCircuitTiles(circuit);
     car_ = std::move(nextCar);
     crowd_ = std::move(nextCrowd);
     crowdStandIns_ = circuit.crowd.standIns;
@@ -502,8 +510,17 @@ void Renderer::drawScene(VkCommandBuffer commands, const SceneState& scene) {
                        static_cast<float>(scene.carPlace[2])};
         circuit.mirrored = {*reflects, CarReflections::camera(0, car).position};
     }
+    circuitHidden_.clear();
     if (plan_.crowd != CrowdDetail::None)
-        circuit.hidden = crowdStandIns_;
+        circuitHidden_ = crowdStandIns_;
+    if (!circuitTiles_.empty()) {
+        // As the web's THREE.LOD, from the camera: the shadows and the pictures aside keep the view's pick
+        circuitLevels_.pick(circuitTiles_.tiles,
+                            {static_cast<float>(at[0]), static_cast<float>(at[1]), static_cast<float>(at[2])},
+                            sceneryBlends_ ? plan_.treesReach : 1.0);
+        hiddenByTiles(circuitTiles_, circuitLevels_, circuitHidden_);
+    }
+    circuit.hidden = circuitHidden_;
     track_->prepare(frame_, circuit, drawn);
     if (field_)
         field_->prepare(frame_, scene.others, drawn, plan_.farCarPixels, reflects);
