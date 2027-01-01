@@ -11,6 +11,7 @@
 #include "v4/world/driver_aids.hpp"
 #include "v4/world/energy_rules.hpp"
 #include "v4/world/fuel.hpp"
+#include "v4/world/ggv_tables.hpp"
 #include "v4/world/obb.hpp"
 #include "v4/world/session.hpp"
 
@@ -243,6 +244,13 @@ public:
     /// The steering devices of the place's next steps, for its driver layer
     void setDriverDevices(std::size_t carIdx, const DriverDevices& devices);
     void setDamageLevel(std::size_t carIdx, const std::string& level);
+    /// `car_limits_json`: the g-g-v table a car without a model's own plans on, given (`{speedsMs, latG,
+    /// brakeG, accelG}`) or, from `{}`, measured on its own V4 physics on flat ground; the table as JSON.
+    /// Throws `std::runtime_error` for a car not registered, one with a model's table, or a bad table
+    std::string carLimitsJson(std::uint32_t vehicleCode, const std::string& json);
+    /// The table the world keeps for `vehicleCode`, and how many it had made when it was (none without one)
+    std::optional<std::pair<std::shared_ptr<const OwnGgvTable>, std::uint64_t>>
+    ownLimits(std::uint32_t vehicleCode) const;
     void setEngineWear(std::size_t carIdx, bool on);
 
     const LagrangianWakeTrail* wakeTrail(std::size_t i) const;
@@ -266,6 +274,17 @@ private:
         RegisteredCar car;
         FuelFlow fuel;
     };
+
+    struct OwnLimits {
+        std::uint32_t code;
+        std::uint64_t measured;
+        std::shared_ptr<const OwnGgvTable> table;
+    };
+    /// What a car of `code` does at `v`, on flat ground: settled there, its pedals holding the speed
+    std::pair<std::unique_ptr<World>, std::array<double, 2>> settled(std::uint32_t code, double v) const;
+    double lateralG(std::uint32_t code, double v) const;
+    double straightG(std::uint32_t code, double v, bool brake) const;
+    std::array<std::vector<double>, 4> measureLimits(std::uint32_t code) const;
 
     CarSlot* slotAt(std::size_t idx);
     bool roadIsEven() const;
@@ -306,8 +325,15 @@ private:
     std::array<bool, kMaxGridCars> engineWear_{};
     std::array<LiveControls, kMaxGridCars> live_{};
     std::array<std::optional<DriverAidsConfig>, kMaxGridCars> driverAids_{};
+    std::vector<OwnLimits> ownLimits_;
+    std::uint64_t ownLimitsMeasured_ = 0;
     std::vector<PairTouch> pairTouch_ = std::vector<PairTouch>(kMaxGridCars * kMaxGridCars);
 };
+
+/// lc-ai's `ai_abs` on V4: each wheel's brake share from a PI on its slip against a share of the tyre's peak,
+/// `state` carried from step to step (1 at the start)
+std::array<double, 4> aiAbsV4(std::array<double, 4>& state, const std::array<WheelState, 4>& wheels,
+                              double speed, double dt);
 
 /// The wake V4's trails leave for a car's aero
 AeroWakeState v4AeroWake(const WakeSampleV4& w);

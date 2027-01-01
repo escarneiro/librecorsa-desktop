@@ -20,18 +20,18 @@ const CELL_M: f64 = 4.0;
 
 /// Two barriers 1.2 m high at x = ±7.5 from z = -50 to 950 in pieces of 25 m, in a 4 m grid: the segments, and each
 /// cell's list of the segments whose box it overlaps (in the segments' order), as LCTW carries them
-struct Walls {
-    segments: Vec<f32>,
-    min_x: f64,
-    min_z: f64,
-    nx: u32,
-    nz: u32,
-    cell_start: Vec<u32>,
-    cell_segs: Vec<u32>,
+pub(crate) struct Walls {
+    pub(crate) segments: Vec<f32>,
+    pub(crate) min_x: f64,
+    pub(crate) min_z: f64,
+    pub(crate) nx: u32,
+    pub(crate) nz: u32,
+    pub(crate) cell_start: Vec<u32>,
+    pub(crate) cell_segs: Vec<u32>,
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
-fn walls() -> Walls {
+pub(crate) fn walls() -> Walls {
     let mut segments = Vec::new();
     for side in [7.5f32, -7.5] {
         for k in 0..40 {
@@ -60,7 +60,7 @@ fn walls() -> Walls {
     Walls { segments, min_x, min_z, nx, nz, cell_start, cell_segs }
 }
 
-fn lctw(w: &Walls) -> Vec<u8> {
+pub(crate) fn lctw(w: &Walls) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend(0x5754_434c_u32.to_le_bytes());
     b.extend(1u32.to_le_bytes());

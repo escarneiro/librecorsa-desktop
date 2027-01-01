@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 mod track;
 mod tyre;
+mod plans;
 mod world;
 
 const CODE: u32 = 60;
@@ -372,6 +373,7 @@ fn main() {
         Some("ground") => track::ground(args.get(2).expect("the circuit models' file")),
         Some("track") => track::track(),
         Some("tyre") => tyre::tyre(),
+        Some("plans") => plans::plans(args.get(2).expect("the cars' file")),
         Some("world") => world::world(args.get(2).expect("the cars' file")),
         Some("world-trace") => world::trace(args.get(2).expect("the cars' file"), args.get(3).expect("the scene")),
         _ => panic!("drives CARS [plain] | trace CARS CAR DRIVE [plain] | math | ground MODELS | track | tyre"),

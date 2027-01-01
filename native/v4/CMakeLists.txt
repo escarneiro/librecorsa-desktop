@@ -24,6 +24,11 @@ add_library(lcd_v4 STATIC
     setup_wire.cpp
     own_controls.cpp
     vehicle_link.cpp
+    world/ai_track.cpp
+    world/ggv_tables.cpp
+    world/lock_line.cpp
+    world/planner.cpp
+    world/wet_plan.cpp
     world/circuit.cpp
     world/control.cpp
     world/driver_aids.cpp
@@ -31,6 +36,7 @@ add_library(lcd_v4 STATIC
     world/obb.cpp
     world/session.cpp
     world/world.cpp
+    world/world_limits.cpp
     world/energy_rules.cpp
     world/fuel.cpp
     spawn.cpp
