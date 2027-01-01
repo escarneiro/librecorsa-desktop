@@ -6,10 +6,12 @@
 #include "sim/driven_car.hpp"
 #include "sim/driver_hands.hpp"
 #include "sim/driver_tuning.hpp"
+#include "sim/flap_race.hpp"
 #include "sim/lap_clock.hpp"
 #include "sim/pit_run.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_stops.hpp"
+#include "sim/race_timing.hpp"
 #include "sim/racecraft.hpp"
 #include "sim/section_learning.hpp"
 #include "sim/traffic_plan.hpp"
@@ -415,6 +417,8 @@ public:
     const LapClock& playerClock() const { return playerClock_; }
     /// Seconds since the start
     double now() const { return now_; }
+    /// When everybody was where, by their numbers
+    const SplitTimer& splits() const { return splits_; }
 
 private:
     struct Placed {
@@ -427,6 +431,16 @@ private:
         double lateral = 0.0;
         double forwards = 0.0;
     };
+    // The flaps of those cars that have some
+    /// Race control's word at a detection point
+    bool mayOpenFlaps(std::size_t car) const;
+    bool racesOn(std::size_t car) const;
+    bool isInRace(std::size_t car) const;
+    const LapClock& clockOf(std::size_t car) const;
+    /// Whether they are kept shut, and what there is to say of it
+    void barFlaps(const Weather* weather);
+    void barFlaps(DrivenCar& car, std::size_t number) const;
+    int leaderLaps() const;
     /// Everybody's, by their numbers: the player's after the drivers', then the guests'; none for one that
     /// isn't on the road
     std::vector<std::optional<Seen>> everybody() const;
@@ -455,6 +469,9 @@ private:
     /// Of a car that this version doesn't have
     const OwnPace& paceOfUnknown();
 
+    SplitTimer splits_;
+    WetLockout wetFlaps_;
+    bool raceOn_ = false;
     ComputerDriver::Circuit circuit_;
     std::vector<std::unique_ptr<ComputerDriver>> drivers_;
     CarsTogether together_;

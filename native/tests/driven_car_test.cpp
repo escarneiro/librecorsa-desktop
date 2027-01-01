@@ -77,6 +77,7 @@ const lcd::CarData& carOf(const std::string& name) {
         {"amg-gt3", lcd::ownCar("amg-gt3")},
         {"lc-gt3", lcd::ownCar("lc-gt3")},
         {"lc-lmdh", lcd::ownCar("lc-lmdh")},
+        {"lc25", lcd::ownCar("lc25")},
         {"odd", lcd::wholeCar(reference().at("cars").at("odd").dump())},
         {"bonneville",
          withLightsOf("vw-scirocco-gtx",
@@ -211,6 +212,7 @@ const std::map<std::string, std::function<double(const lcd::DrivenCar&)>>& carFi
         {"sim.absCut", [](Car c) { return c.electronics().brakes(); }},
         {"guide.grip", [](Car c) { return c.guideReading().grip; }},
         {"guide.massKg", [](Car c) { return c.guideReading().mass; }},
+        {"sim.pushes", [](Car c) { return double(c.pushes()); }},
         {"guide.twentieths", [](Car c) { return c.guideReading().share; }},
         {"sim.driveshaftRadS", [](Car c) { return lcd::stateOf(c).shaftSpeed; }},
         {"sim.driveshaftTorqueNm", [](Car c) { return lcd::stateOf(c).shaftTorque; }},
@@ -283,6 +285,10 @@ void happen(lcd::DrivenCar& car, const Json& event) {
         if (setup.contains("chassis"))
             car.setChassis(chassisOf(setup["chassis"]));
         if (setup.contains("tuner")) {
+            if (setup["tuner"].contains("ersMode"))
+                car.setEnergyMode(static_cast<lcd::EnergyMode>(
+                    std::ranges::find(lcd::kEnergyModeNames, setup["tuner"]["ersMode"].get<std::string>()) -
+                    lcd::kEnergyModeNames.begin()));
             lcd::GarageTuner dials;
             for (std::size_t i = 0; i < lcd::kTunerDials; i++)
                 if (const std::string name(lcd::kTunerDialNames[i]); setup["tuner"].contains(name))
@@ -293,6 +299,8 @@ void happen(lcd::DrivenCar& car, const Json& event) {
         car.toGrid(event["grid"], event["race"]);
     } else if (event.contains("s")) {
         car.toPlace(event["s"], event["speed"], event["lateral"], event["keepTyres"]);
+    } else if (event.contains("boost")) {
+        car.startBoost();
     } else if (event.contains("box")) {
         car.toPitBox(event["box"]);
     } else if (event.contains("back")) {
@@ -514,6 +522,7 @@ void follow(const Json& drive) {
     Hash pitted;
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");
+    std::size_t press = 0;
     for (double now = 0.0; now < seconds;) {
         car.autopilotDrives = switchAt(drive, "autopilot", now);
         for (; event != events.end() && timeOfEvent(*event) <= now; ++event)
@@ -554,6 +563,16 @@ void follow(const Json& drive) {
             input.neutral = input.neutral || what == "neutral";
             if (what == "first" || what == "reverse")
                 input.select = what == "first" ? 1 : -1;
+        }
+        if (drive.contains("flaps") && press < drive["flaps"].size() &&
+            drive["flaps"][press].get<double>() <= now) {
+            input.flaps = true;
+            press++;
+        }
+        if (has("push")) {
+            double push = 0.0;
+            read("push", push);
+            input.push = push > 0.5;
         }
         if (drive.contains("limiter")) {
             car.limiter.reset();

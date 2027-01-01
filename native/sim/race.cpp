@@ -147,7 +147,6 @@ void Race::start(const RaceSetup& setup, std::uint32_t seed, Weather* weather, D
     lastLap_.reset();
     now_ = 0.0;
     gaps_.clear();
-    splits_.start(grid_.size());
     playerSplits_.clear();
     phase_ = rolling ? RaceState::Phase::Racing : RaceState::Phase::Lights;
     lightsFor_ = 0.0;
@@ -292,7 +291,6 @@ void Race::goBack(double seconds, std::span<const std::optional<DriverField::Bef
     if (const std::optional<double> limit = setup_.timeLimit(); limit && now_ < *limit)
         lastLap_.reset();
     gaps_.clear();
-    splits_.start(grid_.size());
     field_.goBack(seconds, cars);
     if (!rolled_)
         return;
@@ -469,9 +467,7 @@ void Race::drive(double seconds, Weather* weather) {
         phase_ = RaceState::Phase::Finished;
     }
     for (std::size_t i = 0; i < grid_.size(); i++) {
-        const double distance = racer(i).distance;
-        splits_.pass(i, now_, distance);
-        gaps_.pass(now_, distance);
+        gaps_.pass(now_, racer(i).distance);
     }
 }
 
@@ -673,7 +669,7 @@ RaceState Race::state() {
     const Racer& shown = out.position > 0 ? order[out.position - 1] : leader;
     out.lap = lapOf(shown);
     if (phase_ == RaceState::Phase::Racing)
-        out.splits = playerSplits_.look(splits_, now_, order);
+        out.splits = playerSplits_.look(field_.splits(), now_, order);
     if (shown.finishedAt || shown.out) {
         out.closed =
             resultClosed(order, now_, setup_.timeLimit() ? timedResultCloses(leader.best) : kResultCloses);

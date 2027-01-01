@@ -284,6 +284,7 @@ void RoomRace::see(std::span<const RemoteCar* const> cars, const Project& projec
             it->racer.grid = static_cast<std::size_t>(slot - start_.grid.begin());
         }
         it->heard = true;
+        it->heardAt = now;
         // The lap after the flag is none
         const int laps = static_cast<int>(std::floor(said.distance / lap_));
         it->log.note(said.finish && said.laps ? std::min(laps, *said.laps) : laps, said.last, now);
@@ -368,6 +369,28 @@ std::vector<Racer> RoomRace::field() const {
     return out;
 }
 
+bool RoomRace::earnsFlaps() const {
+    // Slower than this a gap is counted as if at this speed (m/s)
+    constexpr double kSlowest = 5.0;
+    // Who has said nothing for so long isn't there (s)
+    constexpr double kSilent = 30.0;
+    std::vector<CarOnRoad> others;
+    double lead = laps_.distance();
+    for (const Rival& rival : rivals_) {
+        if (rival.racer.out)
+            continue;
+        lead = js::max(lead, rival.racer.distance);
+        if (!rival.racer.finishedAt && clock_.now - rival.heardAt <= kSilent)
+            others.push_back({.car = rival.racer.car, .distance = rival.racer.distance});
+    }
+    const std::optional<CarAhead> ahead = carAheadOnRoad(laps_.distance(), others, lap_);
+    std::optional<double> gap;
+    if (ahead)
+        gap = splits_.gap(clock_.now, ahead->car, ahead->passedHere)
+                  .value_or(ahead->apart / js::max(kSlowest, me_.speed));
+    return lcd::earnsFlaps(gap, std::max(0, static_cast<int>(std::floor(lead / lap_))));
+}
+
 const RaceState& RoomRace::drive(const Own& own) {
     me_ = own;
     const bool racing = clock_.phase == Clock::Phase::Racing;
@@ -395,6 +418,7 @@ const RaceState& RoomRace::drive(const Own& own) {
     if (clock_.phase == Clock::Phase::Grid)
         state_.gridFor = clock_.toLights;
     state_.now = clock_.now;
+    state_.earnsFlaps = racing && !watches_ && !laps_.finishedAt() && earnsFlaps();
     if (start_.qualifying)
         for (const QualifyingTime& time : *start_.qualifying)
             if (const Rival* const it = rival(time.peer); it != nullptr || time.peer == own_.peer)

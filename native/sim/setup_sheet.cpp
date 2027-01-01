@@ -141,10 +141,14 @@ std::string rowText(const SetupRow& row, double value) {
     const double last = static_cast<double>(row.texts.size() - 1);
     if (nearest >= 0.0 && nearest <= last && std::abs(place - nearest) < 1e-6)
         return row.texts[static_cast<std::size_t>(nearest)];
-    // Between two steps: a dial kept to 3 places, or a tyre setup the car came with. A row of plain numbers writes it
-    // as it writes them; a dial's words (OFF, an engine map's names) stand for whole values only, and between them
-    // the web writes the whole number (not so the differential's percentages, a dial no car here has). A chassis row
+    // Between two steps: a dial kept to 3 places, or a tyre setup the car came with. A row of plain numbers
+    // writes it as it writes them; a dial's words (OFF, an engine map's names) stand for whole values only,
+    // and between them the web writes the whole number, but for the differential's percentages. A chassis row
     // of a setup in the sheet is always on a step
+    const auto dial = static_cast<TunerDial>(row.field);
+    if (row.kind == SetupRow::Kind::Tuner &&
+        (dial == TunerDial::DiffEntry || dial == TunerDial::DiffMid || dial == TunerDial::DiffExit))
+        return js::text(js::round(10.0 + (value - 1.0) * 90.0 / 11.0)) + "%";
     if (row.kind == SetupRow::Kind::Chassis)
         return row.texts[static_cast<std::size_t>(clamp(js::round(place), 0.0, last))];
     if (const auto way = plainNumbers(row.texts))

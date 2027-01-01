@@ -8,6 +8,7 @@
 #include "sim/brake_pressure.hpp"
 #include "sim/car_control.hpp"
 #include "sim/car_data.hpp"
+#include "sim/flaps.hpp"
 #include "sim/ground.hpp"
 #include "sim/kerb_hits.hpp"
 #include "sim/road_texture.hpp"
@@ -52,6 +53,8 @@ struct DriverInput {
     bool neutral = false;
     /// First gear (1) or reverse (-1) from any other; 0 for none
     int select = 0;
+    /// Opens the wings' flaps, or shuts them
+    bool flaps = false;
 };
 
 /// Heat in one tyre (°C). The strips go from the inner one to the outer.
@@ -247,6 +250,14 @@ struct Drivetrain {
     double motorUncut = 0.0;
     /// Of what is asked of the motor, what traction control leaves, without its chatter
     double motorShare = 1.0;
+    // With `FormulaEnergy`. The first motor's in this lap, out of the battery and into it (J), which a
+    // placement keeps
+    double lapDriven = 0.0;
+    double lapCharged = 0.0;
+    /// What the motor on the turbo makes of the exhaust, or below 0 takes from the battery to spin it (W)
+    double turboMotor = 0.0;
+    /// It started from a standstill, and isn't fast enough yet for the motor to help
+    bool startsOff = false;
     /// °C, on a car whose radiator the garage opens. It stays when the car is put elsewhere on its tyres
     double coolant = 90.0;
 
@@ -327,6 +338,9 @@ struct VehicleState {
     std::array<double, 4> skidWear{};
     Drivetrain drive;
     AirForces air;
+    Flaps flaps;
+    /// Along the lap, as a share of it, if somebody looks (`Vehicle::findsLap`)
+    double lapPlace = std::numeric_limits<double>::quiet_NaN();
     SteeringPull steering;
     WallContact walls;
     // Felt by the driver, in g: forwards and to the left
@@ -365,9 +379,12 @@ struct VehicleSetup {
     /// A hybrid's dials (kW). Missing: where the car has them
     std::optional<double> motorDrive = std::nullopt;
     std::optional<double> motorCharge = std::nullopt;
-    /// The differential's dials, from 1 to 12: without throttle, and with
-    double coastLock = 4.0;
-    double powerLock = 6.0;
+    EnergyMode energyMode = EnergyMode::Race;
+    /// The differential's dials, from 1 to 12: without throttle, or into a corner; in its middle; and with
+    /// throttle, or out of it. Missing: as the car has them
+    std::optional<double> coastLock = std::nullopt;
+    std::optional<double> midLock = std::nullopt;
+    std::optional<double> powerLock = std::nullopt;
     bool automaticClutch = true;
     bool automaticGearbox = true;
     /// Warm before the start. Missing: as the tyres' kind has it
@@ -423,8 +440,7 @@ struct Surroundings {
     double spray = 0.0;
 };
 
-/// Not ported yet: cars with a hybrid or electric drive or moving wings (`car_file` refuses them), and driving along
-/// a pit lane without physics.
+/// Not ported yet: cars with an electric drive, or under Formula 1's rules of 2026 (`car_file` refuses them)
 class Vehicle {
 public:
     /// @param ground has to live as long as the vehicle, or until `setGround`
@@ -501,6 +517,13 @@ public:
     /// The gearbox goes down a gear out of a corner where that gives clearly more power, for a computer driver (the
     /// web's `aiKickdown`)
     bool kickdown = false;
+    /// Where the flaps may open
+    FlapRules flapRules;
+    /// Finds its place along the lap, as a share of it. Without, the flaps open everywhere and a lap's energy
+    /// never starts anew
+    std::function<double(GroundPoint)> findsLap;
+    /// The energy a lap may use starts anew
+    void startLapEnergy();
     /// Called from `step` at the start of each hit, and when one gets a lot harder
     std::function<void(const WallImpact&)> onWallImpact;
     void refit();
@@ -628,6 +651,9 @@ private:
     double waterUnder(std::size_t wheel) const;
     double wetnessUnder(std::size_t wheel) const;
 
+    /// Its place in the lap, and the flaps
+    void followLap(const DriverInput& input);
+
     // vehicle_gears.cpp
     void readShifts(const DriverInput& input);
     void shift(const DriverInput& input);
@@ -675,6 +701,24 @@ private:
     double motorTorque(const DriverInput& input, double rpm, const Engine& engine, double clutch,
                        double share, double missing) const;
     void useBattery(double time);
+    /// What the web's Formula 1 cars do in place of the dials: see vehicle_energy.cpp
+    struct Asked {
+        /// At the crankshaft, below 0 to charge (W)
+        double power = 0.0;
+        /// It may help: then it also fills in for the turbo
+        bool helps = false;
+        /// Of `power`, by lifting off alone
+        double lifting = 0.0;
+    };
+    const FormulaEnergy::Mode* formulaMode() const;
+    Asked askOfMotor(const DriverInput& input, bool coupled) const;
+    double formulaTorque(const DriverInput& input, double rpm, const Engine& engine, double clutch,
+                         double share, double missing);
+    void burnExhaust(double rpm, double plate, double clutch, bool upCut);
+    void spinTurbo(double time);
+    void useFormulaBattery(double time);
+    /// The differential's plates now: with power, and without
+    std::array<double, 2> platesOf(const DriverInput& input) const;
     double frontShareOfBrakes(const DriverInput& input) const;
     void warmCoolant(double time);
     /// Of its torque, that the engine keeps when its coolant is hot
@@ -752,8 +796,13 @@ private:
         Curve drive;
         Curve charge;
         Curve forGear;
+        // With `FormulaEnergy`: by speed in each mode, and the exhaust's by rpm
+        std::vector<Curve> forSpeed;
+        std::optional<Curve> exhaust;
     };
     std::optional<Motor> motor_;
+    /// The motor brakes the car as it rolls, in the part of a step under way
+    bool lifts_ = false;
     /// W
     double peakPower_ = 1.0;
     /// `FourWheelDrive::mostByGear`
@@ -831,6 +880,7 @@ private:
         bool down = false;
         bool neutral = false;
         int select = 0;
+        bool flaps = false;
     };
     Shifts shiftsBefore_;
     // About the car's length, on each end of the body

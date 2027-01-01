@@ -413,7 +413,7 @@ Values valuesOf(const lcd::CarData& car) {
              of(pits, &PitLane::most), of(pits, &PitLane::leastCharge),
              h ? std::optional(h->onGearbox ? 1.0 : 0.0) : std::nullopt});
     std::vector<std::optional<double>> dials(4);
-    if (h) {
+    if (h && !h->formula) {
         dials = {h->driveDial.start(), h->chargeDial.start(), h->leastSpeed, h->wantedCharge};
         dials.insert(dials.end(), h->driveDial.steps.begin(), h->driveDial.steps.end());
         dials.insert(dials.end(), h->chargeDial.steps.begin(), h->chargeDial.steps.end());
@@ -434,6 +434,35 @@ Values valuesOf(const lcd::CarData& car) {
     for (std::size_t i = 0; i < a.wings.size(); i++)
         out.add(a.wings.size() > 1 ? "wings.dragHeight." + std::to_string(i) : "wings.dragHeight",
                 {a.wings[i].dragHeight});
+    const std::optional<lcd::FormulaEnergy> f = h ? h->formula : std::nullopt;
+    using Formula = lcd::FormulaEnergy;
+    using OnTurbo = Formula::OnTurbo;
+    const auto turbo = f ? f->onTurbo : std::nullopt;
+    out.add("formula",
+            {of(f, &Formula::lapDrive), of(f, &Formula::lapCharge), of(f, &Formula::startsAt),
+             of(f, &Formula::liftedBelow), of(f, &Formula::liftPower), f ? f->liftTorque : std::nullopt,
+             of(turbo, &OnTurbo::most), of(turbo, &OnTurbo::spinPower), of(turbo, &OnTurbo::spinTime),
+             of(turbo, &OnTurbo::floor)});
+    out.curve("formula.onTurbo", turbo ? std::optional(turbo->forSpeed) : std::nullopt);
+    for (std::size_t i = 0; i < lcd::kEnergyModes; i++) {
+        using Mode = Formula::Mode;
+        const std::string name = "formula." + std::string(lcd::kEnergyModeNames[i]);
+        const std::optional<Mode> m = f ? std::optional(f->modes[i]) : std::nullopt;
+        out.add(name, {of(m, &Mode::share), of(m, &Mode::leastCharge), of(m, &Mode::braking),
+                       of(m, &Mode::lifting), of(m, &Mode::flatOut), of(m, &Mode::partThrottle),
+                       of(m, &Mode::overrun), of(m, &Mode::brakeSteps)});
+        out.curve(name + ".forSpeed", m ? std::optional(m->forSpeed) : std::nullopt);
+    }
+    const std::optional<Map::Open> open = a.map ? std::optional(a.map->open) : std::nullopt;
+    out.add("flaps", {of(a.flaps, &lcd::FlapData::time), of(a.flaps, &lcd::FlapData::leastThrottle),
+                      of(open, &Map::Open::front), of(open, &Map::Open::rear), of(open, &Map::Open::drag)});
+    for (std::size_t i = 0; i < a.wings.size(); i++)
+        out.add("wings[" + std::to_string(i) + "].open", {of(a.wings[i].open, &lcd::WingData::Open::lift),
+                                                          of(a.wings[i].open, &lcd::WingData::Open::drag)});
+    const lcd::DifferentialData& dif = car.differential;
+    out.add("differential.dials", {dif.in, dif.middle, dif.out, dif.dialsUntil, dif.coastBraking});
+    out.curve("fuelFlowForSpeed", car.fuelFlowForSpeed);
+    out.add("softInWet", {car.engine.softInWet ? 1.0 : 0.0});
     for (std::size_t i = 0; i < lcd::kAeroPackages; i++)
         out.add("package." + std::string(lcd::kAeroPackageNames[i]), {car.aeroPackages[i][0], car.aeroPackages[i][1]});
     return out;
@@ -455,7 +484,7 @@ std::string changing(const char* place, const Json& value) {
 TEST_CASE("a mod's file changes a car as in the web version, and is refused for the same reasons") {
     std::map<std::string, Json> cars;
     for (const std::string id :
-         {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh"}) {
+         {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh", "lc25"}) {
         cars[id] = Json::parse(contentsOf(kRepository / "native/content/cars" / (id + ".json")));
         cars[id].erase("tables");
     }
@@ -541,7 +570,7 @@ TEST_CASE("every value of a car is the web version's") {
         read++;
     }
     CHECK(read > 100);
-    CHECK(inFull == 18);
+    CHECK(inFull == 19);
 }
 
 TEST_CASE("a changed car's rev lights follow its own shift point") {
@@ -551,7 +580,7 @@ TEST_CASE("a changed car's rev lights follow its own shift point") {
     };
     // As they are on a car with other parts, to the last bit
     for (const char* id :
-         {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh"})
+         {"vw-scirocco-gtx", "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh", "lc25"})
         CHECK(lights(id, Json::object()) == lcd::ownCar(id).revLights);
     // The Scirocco's are 5800 and 7000 with its shift at 7000: an old V8 shifts at 4400 and has its limit at 5100
     const auto slow = lights("vw-scirocco-gtx", {{"upshift_rpm", 4400}, {"redline_rpm", 5100}});
@@ -610,8 +639,6 @@ TEST_CASE("what the simulation can't follow is refused, and not passed over") {
     };
     CHECK(refusalOf("/profile/config/chassis/totalMassKg", 1100) == "");
     for (const auto& [place, value] : std::initializer_list<std::pair<const char*, Json>>{
-             {"/profile/hasErs", true},
-             {"/profile/hasDrs", true},
              {"/profile/config/ers/ERS_MAX_DEPLOY", 1000},
              {"/profile/config/performanceModes/BAL/coastTorqueScale", 0.5},
              {"/profile/config/eAxle", {{"torqueLut", 1}}},
@@ -619,6 +646,9 @@ TEST_CASE("what the simulation can't follow is refused, and not passed over") {
         CAPTURE(place);
         CHECK(refusalOf(place, value).find("can't do this yet") != std::string::npos);
     }
+    // The Scirocco has nothing of what these need
+    CHECK(refusalOf("/profile/hasErs", true) != "");
+    CHECK(refusalOf("/profile/hasDrs", true) != "");
     for (const char* place :
          {"/profile/config/drivenAxle", "/profile/config/suspensions/front/type",
           "/profile/config/suspensions/rear/actuation", "/profile/config/brakes/discMaterial",
@@ -650,7 +680,7 @@ TEST_CASE("a hybrid that the simulation can't follow is refused") {
         CHECK_THROWS_WITH_AS(lcd::wholeCar(other.dump()), doctest::Contains(why), std::runtime_error);
     };
     const char* later = "can't do this yet";
-    refused("/hasDrs", true, later);
+    refused("/hasDrs", true, "defaultOvertakingRules is missing");
     refused("/config/ers/deployPerLapJ", 4e6, later);
     refused("/config/ers/harvestPerLapJ", 2e6, later);
     refused("/config/ers/liftThrottle", 0.5, later);
@@ -663,7 +693,31 @@ TEST_CASE("a hybrid that the simulation can't follow is refused") {
     refused("/config/ers/ERS_MAX_CHARGE", 0, "more than 0");
     Json other = car;
     other["config"].erase("hybridDials");
-    CHECK_THROWS_WITH_AS(lcd::wholeCar(other.dump()), doctest::Contains(later), std::runtime_error);
+    CHECK_THROWS_WITH_AS(lcd::wholeCar(other.dump()), doctest::Contains("regulations is missing"),
+                         std::runtime_error);
+}
+
+TEST_CASE("a Formula 1 car that the simulation can't follow is refused") {
+    const Json car = Json::parse(contentsOf(kRepository / "native/content/cars/lc25.json"));
+    CHECK_NOTHROW(lcd::wholeCar(car.dump()));
+    const auto refused = [&car](const char* place, const Json& value, const char* why) {
+        CAPTURE(place);
+        Json other = car;
+        other[Json::json_pointer(place)] = value;
+        CHECK_THROWS_WITH_AS(lcd::wholeCar(other.dump()), doctest::Contains(why), std::runtime_error);
+    };
+    const char* later = "can't do this yet";
+    refused("/defaultOvertakingRules", "straight-mode-2026", later);
+    refused("/config/ers/regulations", "f1-2026", "isn't known here");
+    refused("/config/ers/new", 1, later);
+    refused("/config/performanceModes/NEW", Json::object(), later);
+    refused("/config/performanceModes/BAL/new", 1, later);
+    refused("/config/ers/liftThrottle", 0, "more than 0");
+    refused("/cockpitDiff", false, "threePhase");
+    // Without flaps it is a car like another
+    Json other = car;
+    other["hasDrs"] = false;
+    CHECK_FALSE(lcd::wholeCar(other.dump()).aero.flaps);
 }
 
 TEST_CASE("a car of the game's own with something new in it is refused") {

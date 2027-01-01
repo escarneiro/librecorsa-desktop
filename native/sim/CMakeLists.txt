@@ -71,6 +71,9 @@ add_library(lcd_sim STATIC
     driver_aids.hpp
     driver_hands.cpp
     driver_hands.hpp
+    flap_race.cpp
+    flaps.cpp
+    flaps.hpp
     ffb_shaper.cpp
     ffb_shaper.hpp
     ffb_toolbox.cpp
@@ -231,6 +234,7 @@ add_library(lcd_sim STATIC
     vehicle_air.cpp
     vehicle_controls.cpp
     vehicle_drive.cpp
+    vehicle_energy.cpp
     vehicle_gears.cpp
     vehicle_heat.cpp
     vehicle_parts.hpp

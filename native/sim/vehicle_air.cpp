@@ -141,6 +141,11 @@ void Vehicle::pushByWings(double time, const Air& air) {
             lift *= wing.liftForYaw->at(out.yaw);
         if (wing.dragForYaw)
             wingDrag *= wing.dragForYaw->at(out.yaw);
+        // Only the rear one opens
+        if (data.open && data.place != WingData::Place::Front) {
+            lift *= 1.0 + (data.open->lift - 1.0) * state_.flaps.open;
+            wingDrag *= 1.0 + (data.open->drag - 1.0) * state_.flaps.open;
+        }
         const double share = data.place == WingData::Place::Front  ? air.front
                              : data.place == WingData::Place::Rear ? air.rear
                                                                    : 0.5 * (air.front + air.rear);
@@ -178,9 +183,14 @@ void Vehicle::pushByMap(double time, const Air& air, const AeroMap& map) {
     const double lift = map.lift * (at.lift * forRoll.lift.at(roll) * forYaw.lift.at(air.yaw));
     const double balance = clamp(at.balance + forRoll.balance.at(roll) + forYaw.balance.at(air.yaw), 0.0, 1.0);
     const Opened open = opened();
-    double drag = map.drag * (at.drag * forRoll.drag.at(roll) * forYaw.drag.at(air.yaw)) + open.drag;
+    // The rear wing's flap alone, with its share of the drag that both take off
+    const double flap = state_.flaps.open;
+    const double both = std::abs(map.open.front) + std::abs(map.open.rear);
+    const double flapDrag = both > 0.0 ? (map.open.drag * std::abs(map.open.rear)) / both : map.open.drag;
+    double drag =
+        map.drag * (at.drag * forRoll.drag.at(roll) * forYaw.drag.at(air.yaw)) + flapDrag * flap + open.drag;
     double front = air.pressure * (lift * balance + open.front);
-    double rear = air.pressure * (lift * (1.0 - balance) + open.rear);
+    double rear = air.pressure * (lift * (1.0 - balance) + map.open.rear * flap + open.rear);
     for (std::size_t i = 0; i < wings_.size(); i++) {
         const WingData& data = aero.wings[i];
         const double angle = data.angle + (air.rake - staticRake_);

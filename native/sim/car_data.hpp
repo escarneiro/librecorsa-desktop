@@ -11,6 +11,8 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,7 +22,7 @@
 /// `content/car_file.hpp` fills it. Metres, kg, N, Nm and seconds; y is up, and forwards is positive. Engine
 /// speeds are rpm, as in the files.
 ///
-/// For later, with the first car that has it: a Formula 1 car's hybrid drive, electric drive, DRS.
+/// For later, with the first car that has it: electric drive, and Formula 1's energy rules of 2026.
 namespace lcd {
 
 struct FuelTank {
@@ -222,13 +224,68 @@ struct EngineData {
         double fall = 0.0;
     };
     std::optional<Response> response = std::nullopt;
+    /// The pedal gets softer in the low gears on a wet road
+    bool softInWet = false;
     std::optional<TurboData> turbo = std::nullopt;
     /// Each spools up by itself and adds its boost. Only on an engine with `turbo`
     std::vector<TurboData> moreTurbos;
 };
 
+/// How a Formula 1 car shares out its battery over a lap: the driver's choice
+enum class EnergyMode : std::uint8_t { Push, Race, Balanced, LiftAndCoast, Charge };
+inline constexpr std::size_t kEnergyModes = 5;
+/// As the web version's data and its steering wheels name them
+inline constexpr std::array<std::string_view, kEnergyModes> kEnergyModeNames{"PSH", "RAC", "BAL", "LIC",
+                                                                             "CHR"};
+
+/// A hybrid without dials, under the energy rules of Formula 1 up to 2025
+struct FormulaEnergy {
+    struct Mode {
+        // Of the motor's power: in all, and by speed (km/h)
+        double share = 1.0;
+        CurvePoints forSpeed{{0.0, 1.0}, {1.0, 1.0}};
+        /// It helps the engine only above this share of the battery
+        double leastCharge = 0.0;
+        // Of the charging, on the brakes and with the throttle shut
+        double braking = 1.0;
+        double lifting = 1.0;
+        // Charging while the engine drives: flat out in top gear, and with the throttle part open (W)
+        double flatOut = 0.0;
+        double partThrottle = 0.0;
+        /// Of the engine's own braking
+        double overrun = 1.0;
+        /// Steps of `BrakeData::shareStep`
+        double brakeSteps = 0.0;
+    };
+    std::array<Mode, kEnergyModes> modes;
+    const Mode& mode(EnergyMode which) const { return modes[static_cast<std::size_t>(which)]; }
+    // What the motor may take out of the battery in a lap, and put into it (J)
+    double lapDrive = std::numeric_limits<double>::infinity();
+    double lapCharge = std::numeric_limits<double>::infinity();
+    /// After standing still the motor helps from this speed on (km/h)
+    double startsAt = 0.0;
+    /// Below this throttle it charges by what the car loses (W) as it rolls: in top gear
+    double liftedBelow = 0.0;
+    double liftPower = 0.0;
+    /// Or in every gear, with so much torque at the most on the driven axle (Nm)
+    std::optional<double> liftTorque = std::nullopt;
+    /// A second motor, on the turbo's shaft. What it makes of the exhaust goes to the first one straight away
+    /// or into the battery, and counts for neither of the lap's limits. It also keeps the turbo spinning.
+    struct OnTurbo {
+        /// W, and of it by rpm
+        double most = 0.0;
+        CurvePoints forSpeed;
+        /// What spinning the turbo up takes (W), and how long that takes (s)
+        double spinPower = 0.0;
+        double spinTime = 0.0;
+        /// Of the steady boost, what it holds without throttle
+        double floor = 0.0;
+    };
+    std::optional<OnTurbo> onTurbo = std::nullopt;
+};
+
 /// An electric motor on the crankshaft's side of the gearbox, with its battery. The driver dials how much it
-/// helps the engine and how much it brakes.
+/// helps the engine and how much it brakes, or chooses a mode (`formula`).
 struct HybridData {
     /// rpm against the most Nm that it drives with, and brakes with
     CurvePoints drive;
@@ -273,6 +330,8 @@ struct HybridData {
     double leastSpeed = 0.0;
     /// Under this share of the battery the motor, not the engine, gives way to the power cap
     double wantedCharge = 0.5;
+    /// In place of the dials and of the speed
+    std::optional<FormulaEnergy> formula = std::nullopt;
 };
 
 struct GearboxData {
@@ -368,6 +427,15 @@ struct DifferentialData {
         Map coast;
     };
     std::optional<ByBrakes> byBrakes = std::nullopt;
+    /// Where its dials stand, from 1 to 12, one for each part of a corner: on the brakes on the way in, in
+    /// the middle, and on the throttle on the way out
+    double in = 4.0;
+    double middle = 5.0;
+    double out = 6.0;
+    /// The dials alone say how it locks, not `power` and `coast`; faster than this (km/h) the last one does
+    std::optional<double> dialsUntil = std::nullopt;
+    /// On the brakes, before the car has turned in: in place of `coast`
+    std::optional<double> coastBraking = std::nullopt;
 };
 
 /// The axle that the engine doesn't drive itself gets torque too, through a coupling in the middle, while the driven
@@ -433,6 +501,20 @@ struct WingData {
     // And degrees that the air comes from the side
     std::optional<CurvePoints> liftForYaw = std::nullopt;
     std::optional<CurvePoints> dragForYaw = std::nullopt;
+    /// What its open flap leaves of both (`FlapData`). Missing: it has none
+    struct Open {
+        double lift = 1.0;
+        double drag = 1.0;
+    };
+    std::optional<Open> open = std::nullopt;
+};
+
+/// Flaps that the driver opens on the straights
+struct FlapData {
+    /// How long they take to open, or to shut (s)
+    double time = 0.0;
+    /// They shut below this throttle
+    double leastThrottle = 0.0;
 };
 
 /// Lift and drag of a whole car, measured at pairs of ride heights
@@ -464,6 +546,13 @@ struct AeroMap {
     double frontDelay = 0.0;
     double rearDelay = 0.0;
     double dragDelay = 0.0;
+    /// What the open flaps add at each axle and to the drag (m²), when both wings' are open
+    struct Open {
+        double front = 0.0;
+        double rear = 0.0;
+        double drag = 0.0;
+    };
+    Open open;
 
     struct Reading {
         double lift = 0.0;
@@ -535,6 +624,8 @@ struct AeroData {
     // From the side, when the data has them: as in `SideAirData`
     std::optional<double> sideArea = std::nullopt;
     std::optional<double> sideForwards = std::nullopt;
+    /// Missing: no wing moves
+    std::optional<FlapData> flaps = std::nullopt;
 };
 
 /// Tyres to choose from
@@ -609,6 +700,8 @@ struct MeasuredLimits {
     std::vector<double> braking;
     /// Flat out, less what holds the car back: under 0 above its top speed
     std::vector<double> accelerating;
+    /// Of the grip that a dip's extra load would give, what it does
+    double pressedShare = 1.0;
 };
 
 /// How quickly a car's held key turns it in, as shares of the keyboard's usual ramp. At first that of a car
@@ -761,7 +854,8 @@ struct CarData {
 
     /// Fuel burnt at full throttle: litres a second for each 1000 rpm. Missing: `fuelFlow`
     std::optional<double> fuelPerSpeed = std::nullopt;
-    /// kg/s
+    /// kg/s: by rpm, or the same at every one
+    std::optional<CurvePoints> fuelFlowForSpeed = std::nullopt;
     double fuelFlow = 0.0278;
     /// In place of both
     std::optional<FuelByWork> fuelByWork = std::nullopt;

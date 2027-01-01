@@ -365,6 +365,11 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
         if (own_) {
             own_->step(moment(i));
             car_.vehicle().racing = own_->races();
+            own_->judgeFlaps(car_);
+        } else if (race == nullptr) {
+            // Nothing may ask a race that is gone
+            car_.vehicle().flapRules.earned = nullptr;
+            car_.vehicle().flapRules.barred = false;
         }
         const bool over = own_ ? own_->now().over || own_->now().out
                                : race != nullptr && race->phase() == RaceState::Phase::Finished;

@@ -95,6 +95,8 @@ public:
     /// Before each step of the car
     /// @param moment of the step
     void step(double moment);
+    /// What that race says of the wings' flaps, before each step of the car
+    void judgeFlaps(DrivenCar& car) const;
     /// The car makes no step: it waits for the lights
     bool waits() const { return !started_ && !holds(); }
     /// But with its engine running, for its driver to let go of (`DrivenCar::heldOnGrid`)

@@ -31,6 +31,12 @@ function perUnit(p: SetupParam, key: keyof ChassisSetup): number {
   }
   return rough;
 }
+/** An anti-roll bar's row in whole clicks: a single-seater's is a dial like the others */
+function isClicked(p: ReturnType<typeof setupSheet>[number]["params"][number]): boolean {
+  if (p.id !== "arbFrontPct" && p.id !== "arbRearPct") return false;
+  const state = { chassis: { ...DEFAULT_CHASSIS_SETUP }, tyre: TYRE, tuner: {} } as Parameters<typeof p.set>[0];
+  return p.set(state, 11.4).chassis[p.id] === p.set(state, 11).chassis[p.id];
+}
 /** A tyre setup only for reading the sheet: each car brings its own defaults, the bases of the tyre rows */
 const TYRE = { coldPressurePsi: { fl: 25, fr: 25, rl: 25, rr: 25 }, camberDeg: { front: -1, rear: -1 } };
 
@@ -45,7 +51,7 @@ export function garageTables(car: VehicleModelId) {
     extras: group.extras ?? [],
     params: group.params.map((p) => {
       const kind =
-        p.writes === "tuner" ? "tuner" : p.writes === "tyre" ? "tyre" : p.id === "tyreBlankets" ? "blankets" : p.id === "arbFrontPct" || p.id === "arbRearPct" ? "antiRollBar" : "chassis";
+        p.writes === "tuner" ? "tuner" : p.writes === "tyre" ? "tyre" : p.id === "tyreBlankets" ? "blankets" : isClicked(p) ? "antiRollBar" : "chassis";
       const list = kind === "tuner" ? TUNER_DIALS : kind === "tyre" ? TYRE_FIELDS : CHASSIS_FIELDS;
       const field = list.indexOf(p.id);
       if (field < 0) throw new Error(`${p.id}: not a ${kind} field the native version knows`);

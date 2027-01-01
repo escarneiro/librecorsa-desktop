@@ -125,7 +125,11 @@ struct RaceCall {
         Back,
         /// This driver is new, or drove so that the others go through the car all race long
         NewDriver,
-        LetThrough
+        LetThrough,
+        /// The wings' flaps: the road is too wet, or the leader has to drive so many laps first (`limit`)
+        FlapsShut,
+        FlapsSoon,
+        FlapsFree
     };
     /// Which one, or under which
     enum class Flag {

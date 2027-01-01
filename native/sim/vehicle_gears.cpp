@@ -40,7 +40,9 @@ void Vehicle::readShifts(const DriverInput& input) {
         state_.drive.own = {};
         shiftTo(input.select);
     }
-    shiftsBefore_ = {input.shiftUp, input.shiftDown, input.neutral, input.select};
+    if (input.flaps && !shiftsBefore_.flaps)
+        state_.flaps.press();
+    shiftsBefore_ = {input.shiftUp, input.shiftDown, input.neutral, input.select, input.flaps};
 }
 
 void Vehicle::shift(const DriverInput& input) {

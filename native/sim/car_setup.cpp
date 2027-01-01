@@ -217,8 +217,11 @@ CarData withChassis(const CarData& base, const ChassisSetup& s, AeroPackage pack
     if (car.chassis.twist)
         car.chassis.twist->scale = pctScale(s[F::ChassisTorsionPct]);
     car.differential.preload = js::max(0.0, base.differential.preload + s[F::DiffPreloadNm]);
-    car.differential.power = clamp(base.differential.power + s[F::DiffPowerPct] / 100.0, kLeastLock, 1.0);
-    car.differential.coast = clamp(base.differential.coast + s[F::DiffCoastPct] / 100.0, kLeastLock, 1.0);
+    // Otherwise its dials in the cockpit say it
+    if (!base.differential.dialsUntil) {
+        car.differential.power = clamp(base.differential.power + s[F::DiffPowerPct] / 100.0, kLeastLock, 1.0);
+        car.differential.coast = clamp(base.differential.coast + s[F::DiffCoastPct] / 100.0, kLeastLock, 1.0);
+    }
     if (base.fourWheelDrive && base.fourWheelDrive->most > 0.0) {
         const double scale = clamp(pctScale(s[F::AwdCentreLockPct]), 0.2, 2.0);
         car.fourWheelDrive->most = base.fourWheelDrive->most * scale;

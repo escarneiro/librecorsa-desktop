@@ -35,6 +35,18 @@ void OwnRace::place(DrivenCar& car, const PitLane* lane) const {
     car.vehicle().racing = true;
 }
 
+void OwnRace::judgeFlaps(DrivenCar& car) const {
+    if (!car.vehicle().car().aero.flaps)
+        return;
+    FlapRules& rules = car.vehicle().flapRules;
+    rules.barred = false;
+    rules.earned = nullptr;
+    if (races())
+        rules.earned = [earns = now_.race != nullptr && now_.race->earnsFlaps](const DrsZone&) {
+            return earns;
+        };
+}
+
 void OwnRace::step(double moment) {
     if (!started_)
         started_ = now_.starts && moment >= *now_.starts;

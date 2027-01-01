@@ -28,6 +28,7 @@ import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F
 import type { VehicleInputs } from "../../src/lib/sim/f12026-car/VehiclePhysics";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
@@ -51,7 +52,7 @@ import { StateReader } from "./trace-recorder/state-reader";
 import { packTrace, writeTrace } from "./trace-recorder/trace-format";
 
 const ROOT = path.resolve(__dirname, "../..");
-const CARS: Record<string, CarSimProfile> = { bonneville: bonnevilleProfile(), "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE, "amg-gt3": AMG_GT3_SIM_PROFILE, "lc-gt3": LC_GT3_SIM_PROFILE, "lc-lmdh": LC_LMDH_SIM_PROFILE };
+const CARS: Record<string, CarSimProfile> = { bonneville: bonnevilleProfile(), "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE, "amg-gt3": AMG_GT3_SIM_PROFILE, "lc-gt3": LC_GT3_SIM_PROFILE, "lc-lmdh": LC_LMDH_SIM_PROFILE, lc25: LC25_SIM_PROFILE };
 const TRACKS = { pad: "test-content/tracks/test_pad/track_data.json", hilly: "native/tests/hilly_track.json", padModel: "test-content/tracks/test_pad/track_data.json" };
 /** A Scirocco with what neither of them has: race-style traction control, downforce, no tyre blankets, nothing measured */
 const ODD = structuredClone(VW_SCIROCCO_SIM_PROFILE) as CarSimProfile;
@@ -79,7 +80,7 @@ type Course = [t: number, value: number][];
 type Climb = { finishS: number; endS: number; startS: number };
 interface Drive {
   name: string;
-  car: "bonneville" | "vw-scirocco-gtx" | "odd" | "nissan-r33-jgtc" | "nissan-r32-jtcc" | "amg-gt3" | "lc-gt3" | "lc-lmdh" | "own";
+  car: "bonneville" | "vw-scirocco-gtx" | "odd" | "nissan-r33-jgtc" | "nissan-r32-jtcc" | "amg-gt3" | "lc-gt3" | "lc-lmdh" | "lc25" | "own";
   track: keyof typeof TRACKS;
   climb?: Climb;
   /** With this pit lane of tests/pit_road_reference.json, on its model's ground and between its walls */
@@ -119,12 +120,14 @@ interface Drive {
   water?: number;
   wetness?: number;
   /** `keys` (−1, 0, 1) and `stick` steer through the steering assist; `steer` is then given only when it is here */
-  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "steer" | "keys" | "stick" | "handbrake", Course>>;
+  inputs?: Partial<Record<"throttle" | "brake" | "clutch" | "steer" | "keys" | "stick" | "handbrake" | "push", Course>>;
   /** The stick through the assist (default), or straight to the rack */
   stickAssist?: boolean;
   /** The assist's sliders for the stick and the keys, where not the defaults */
   assist?: { stick?: Partial<DeviceAssistTuning & { steeringRate: number }>; keys?: Partial<DeviceAssistTuning & { steerRiseS: number; steerReturnS: number }> };
   shifts?: [t: number, what: "up" | "down" | "neutral" | "first" | "reverse"][];
+  /** When the driver presses the flaps' button */
+  flaps?: number[];
   /** On the grid again, or elsewhere on the circuit, or something done to the car */
   events?: ({ at: number } & (
     | { grid: number; race: boolean }
@@ -135,6 +138,8 @@ interface Drive {
     | { back: true }
     | { lift: number; spin: [number, number, number] }
     | { broken: true }
+    /** The button that boosts for some seconds */
+    | { boost: true }
     | { setup: { tyres?: TyreSetup; chassis?: Partial<ChassisSetup>; tuner?: LiveTunerPatch; aero?: "low_downforce" | "balanced" | "high_downforce"; compound?: "soft" | "medium" | "hard" | "intermediate" | "wet" } }
   ))[];
 }
@@ -160,6 +165,7 @@ const R32 = "nissan-r32-jtcc";
 const AMG = "amg-gt3";
 const LC = "lc-gt3";
 const LMDH = "lc-lmdh";
+const F1 = "lc25";
 const steady = (value: number): Course => [[0, value]];
 
 const DRIVES: Drive[] = [
@@ -519,7 +525,7 @@ DRIVES.push(
 );
 
 /** A power cap, gear sets, ducts and a radiator that cost drag, coolant, a dial for slides, and an endurance car's ABS. With `LMDH` a hybrid too */
-function raceDrives(cars: readonly (typeof AMG | typeof LC | typeof LMDH)[]): Drive[] {
+function raceDrives(cars: readonly (typeof AMG | typeof LC | typeof LMDH | typeof F1)[]): Drive[] {
   const out: Drive[] = [];
   const START = { at: 0.1, s: 300, speed: 30, lateral: 0, keepTyres: true };
   const inputs: Drive["inputs"] = { throttle: [[0, 1], [6, 1], [6.1, 0], [9, 1]], brake: [[6.1, 0], [6.3, 1], [8.7, 1], [8.8, 0]], steer: [[1, 0], [2, 0.35], [4, -0.3], [5.5, 0.1], [7, 0.2], [8, 0], [10, 0.5]] };
@@ -561,6 +567,21 @@ function hybridDrives(): Drive[] {
   ];
   for (const box of [0, 1]) out.push({ name: `the hybrid's motor out of pit box ${box + 1}`, car: LMDH, track: "pad", seconds: 24, frames: EVEN, pits: 10, follows: { lane: steady(0) }, inputs: { throttle: box ? steady(1) : [[0, 0.3], [12, 1]] }, burnsFuel: true, events: [{ at: 0.1, box }] });
   return out;
+}
+
+/** A Formula 1 car's modes, boost, flaps and differential, over its laps' limits */
+function formulaDrives(): Drive[] {
+  const START = { at: 0.1, s: 5200, speed: 60, lateral: 0, keepTyres: true };
+  const flaps = Array.from({ length: 30 }, (_, i) => 0.7 + i * 1.9);
+  const inputs: Drive["inputs"] = { throttle: [[0, 1], [6, 1], [6.1, 0], [9, 1], [15, 1], [15.1, 0], [18, 0], [18.1, 0.7]], brake: [[6.1, 0], [6.3, 1], [8.7, 1], [8.8, 0], [15.1, 0], [15.3, 0.4], [17.9, 0.4], [18, 0]], steer: [[1, 0], [2, 0.05], [4, -0.05], [5.5, 0.1], [7, 0.1], [8, 0], [10, 0.1], [14, -0.1]] };
+  return [
+    { name: "the modes turned as it goes", car: F1, track: "pad", seconds: 24, frames: UNEVEN, burnsFuel: true, inputs, flaps,
+      events: [START, { at: 2, setup: { tuner: { ersMode: "PSH", brakeBiasPct: 57.3 } } }, { at: 5, setup: { tuner: { ersMode: "CHR", diffEntry: 1, diffMid: 11.6, diffExit: 30 } } }, { at: 9.5, setup: { tuner: { ersMode: "LIC", brakeMigrationPct: 4 } } }, { at: 16, setup: { tuner: { ersMode: "BAL", engineMap: 4, diffMid: 2 } } }] },
+    { name: "boost, held and by the button", car: F1, track: "pad", seconds: 26, frames: UNEVEN, flaps, inputs: { ...inputs, push: [[0, 0], [1, 0], [1.01, 1], [3, 1], [3.01, 0]] }, events: [START, { at: 4, boost: true }, { at: 10, boost: true }, { at: 13, boost: true }, { at: 17, boost: true }, { at: 19, s: 100, speed: 50, lateral: 1, keepTyres: true }, { at: 21, boost: true }] },
+    { name: "the flaps against a limiter", car: F1, track: "pad", seconds: 20, frames: STEPS, wheel: true, flaps, limiter: [[0, 0], [5, 120], [9, 0]], inputs: { throttle: steady(1), steer: [[0, 0]] }, events: [START] },
+    { name: "a Formula 1 car started again from the grid", car: F1, track: "pad", seconds: 20, frames: EVEN, burnsFuel: true, flaps, inputs: { throttle: steady(1), keys: WEAVE }, events: [{ at: 9, grid: 2, race: true }, { at: 14, fuel: 40 }] },
+    { name: "a Formula 1 car's long run", car: F1, track: "pad", seconds: 190, frames: EVEN, autopilot: steady(1), pace: 1, burnsFuel: true },
+  ];
 }
 
 // ---- Driving them
@@ -746,6 +767,14 @@ function run(drive: Drive, index: number) {
   add("sim.driveshaftRadS", () => t.driveshaftRadS!);
   add("sim.driveshaftTorqueNm", () => t.driveshaftTorqueNm!);
 
+  add("extra.battery", () => (CARS[d.car].hasErs ? v.ersEnergyJ : 0));
+  const formula = CARS[d.car].hasErs && !CARS[d.car].config.hybridDials;
+  add("extra.lapDriven", () => (formula ? v.lapDeployJ : 0));
+  add("extra.lapCharged", () => (formula ? v.lapHarvestJ : 0));
+  add("extra.flaps", () => v.drsBlend);
+  add("extra.flapsMay", () => CARS[d.car].hasDrs && v.telemetry.drsAvailable);
+  add("sim.pushes", () => (sim as unknown as { pushActive: boolean }).pushActive);
+
   const keep = traced !== null && (traced.length === 0 || traced.includes(d.name));
   const rows: Float64Array[] = [];
   const hash = new Hash();
@@ -788,6 +817,7 @@ function run(drive: Drive, index: number) {
   const events = [...(d.events ?? [])];
   const shifts = [...(d.shifts ?? [])].sort((a, b) => a[0] - b[0]);
   events.sort((a, b) => a.at - b.at);
+  const presses = [...(d.flaps ?? [])];
   while (now < d.seconds) {
     sim.aiAutopilot = switchAt(d.autopilot ?? steady(0), now);
     while (events.length && events[0].at <= now) {
@@ -811,6 +841,7 @@ function run(drive: Drive, index: number) {
         // The electronics' dials last, as the garage turns them
         if (e.setup.tuner) sim.setLiveTuner(e.setup.tuner);
       }
+      else if ("boost" in e) sim.activateBoostOverride();
       else if ("lift" in e) {
         v.position.y += e.lift;
         v.angularVelocity.add(new THREE.Vector3(...e.spin));
@@ -836,12 +867,14 @@ function run(drive: Drive, index: number) {
       if (what === "neutral") shift.neutral = true;
       if (what === "first" || what === "reverse") shift.selectGear = what === "first" ? 1 : -1;
     }
+    const toggleXMode = presses.length > 0 && presses[0] <= now;
+    if (toggleXMode) presses.shift();
     const dt = d.frames[frames % d.frames.length];
     env?.update(dt, [sim]);
-    sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...(has("handbrake") ? { handbrake: at("handbrake") } : {}), ...steering, steerRim: d.wheel ?? false, ...shift });
+    sim.step(dt, { throttle: at("throttle"), brake: at("brake"), clutch: at("clutch"), clutchBound: !d.noClutch, ...(has("handbrake") ? { handbrake: at("handbrake") } : {}), ...steering, steerRim: d.wheel ?? false, ...shift, toggleXMode, manualOverride: at("push") > 0.5 });
     if (feel && force) {
       const rimDeg = d.wheel && has("steer") ? at("steer") * RIM_PER_STEER : null;
-      const out = feel.shape({ telemetry: { ...t, f12026: { ...t.f12026!, carId: d.car === R33 || d.car === R32 || d.car === AMG || d.car === LC || d.car === LMDH ? d.car : d.car === "own" ? CARS.own.model! : SHIFT_CAR } }, wheel: force.settings, dtS: dt, rimDeg, carLockDeg: RIM_LOCK, hwDamper: false });
+      const out = feel.shape({ telemetry: { ...t, f12026: { ...t.f12026!, carId: d.car === R33 || d.car === R32 || d.car === AMG || d.car === LC || d.car === LMDH || d.car === F1 ? d.car : d.car === "own" ? CARS.own.model! : SHIFT_CAR } }, wheel: force.settings, dtS: dt, rimDeg, carLockDeg: RIM_LOCK, hwDamper: false });
       felt.kerb += Number(out.kerb > 0);
       felt.abs += Number(out.abs > 0);
       felt.rough += Number(out.rough > 0);
@@ -1050,7 +1083,7 @@ function lessons(car: string, track: keyof typeof TRACKS, startSeed: number) {
   return { car, track, seed: startSeed, laps };
 }
 
-const PARTS = 7;
+const PARTS = 10;
 // For trying some out
 if (process.env.ONLY) {
   DRIVES.filter((d) => new RegExp(process.env.ONLY!).test(d.name)).forEach((d) => run(d, 0));
@@ -1059,7 +1092,7 @@ if (process.env.ONLY) {
 // The short ones first: they show most mistakes
 DRIVES.sort((a, b) => a.seconds - b.seconds);
 // The GT3 cars' come after them all, so that the others keep their force's settings
-if (!process.env.CAR) DRIVES.push(...raceDrives([AMG, LC]).sort((a, b) => a.seconds - b.seconds), ...[...raceDrives([LMDH]), ...hybridDrives()].sort((a, b) => a.seconds - b.seconds));
+if (!process.env.CAR) DRIVES.push(...raceDrives([AMG, LC]).sort((a, b) => a.seconds - b.seconds), ...[...raceDrives([LMDH]), ...hybridDrives()].sort((a, b) => a.seconds - b.seconds), ...[...raceDrives([F1]), ...formulaDrives()].sort((a, b) => a.seconds - b.seconds));
 type Driven = [number, ReturnType<typeof run>][];
 const part = (k: number): Driven => DRIVES.flatMap((d, i) => (i % PARTS === k ? [[i, run(d, i)] as [number, ReturnType<typeof run>]] : []));
 if (process.env.PART) {

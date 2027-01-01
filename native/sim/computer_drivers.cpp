@@ -796,6 +796,93 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
             driver->planStops();
     stirAir();
     remember();
+    splits_.start(paces_.size());
+    wetFlaps_ = {};
+    raceOn_ = true;
+    const auto judges = [this](DrivenCar& car, std::size_t number) {
+        car.vehicle().flapRules.barred = false;
+        if (car.vehicle().car().aero.flaps)
+            car.vehicle().flapRules.earned = [this, number](const DrsZone&) { return mayOpenFlaps(number); };
+    };
+    for (std::size_t i = 0; i < drivers_.size(); i++)
+        judges(drivers_[i]->car(), i);
+    // In a room its own race judges it
+    if (player != nullptr && !shared)
+        judges(*player, drivers_.size());
+}
+
+const LapClock& DriverField::clockOf(std::size_t car) const {
+    if (car < drivers_.size())
+        return drivers_[car]->clock();
+    return car == playerPlace() ? playerClock_ : guests_[car - playerPlace() - 1].clock;
+}
+
+bool DriverField::racesOn(std::size_t car) const {
+    return !clockOf(car).finishedAt() && !(car == playerPlace() && playerRetired_);
+}
+
+int DriverField::leaderLaps() const {
+    double lead = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < paces_.size(); i++)
+        if (isInRace(i))
+            lead = js::max(lead, clockOf(i).distance());
+    return std::isfinite(lead) ? std::max(0, static_cast<int>(std::floor(lead / circuit_.track.length())))
+                               : 0;
+}
+
+bool DriverField::isInRace(std::size_t car) const {
+    if (car < playerPlace())
+        return true;
+    return car == playerPlace() ? playerThere() : guests_[car - playerPlace() - 1].guest.has_value();
+}
+
+bool DriverField::mayOpenFlaps(std::size_t car) const {
+    // Slower than this a gap is counted as if at this speed (m/s)
+    constexpr double kSlowest = 5.0;
+    if (!racesOn(car))
+        return true;
+    if (wetFlaps_.isShut())
+        return false;
+    std::vector<CarOnRoad> others;
+    for (std::size_t i = 0; i < paces_.size(); i++)
+        if (i != car && isInRace(i) && !clockOf(i).finishedAt())
+            others.push_back({.car = i, .distance = clockOf(i).distance()});
+    const double distance = clockOf(car).distance();
+    const std::optional<CarAhead> ahead = carAheadOnRoad(distance, others, circuit_.track.length());
+    std::optional<double> gap;
+    if (ahead) {
+        const DrivenCar& own = car < drivers_.size() ? drivers_[car]->car() : *player_;
+        gap = splits_.gap(now_, ahead->car, ahead->passedHere)
+                  .value_or(ahead->apart / js::max(kSlowest, own.place().forwards));
+    }
+    return earnsFlaps(gap, leaderLaps());
+}
+
+void DriverField::barFlaps(DrivenCar& car, std::size_t number) const {
+    if (!car.vehicle().car().aero.flaps)
+        return;
+    car.vehicle().flapRules.barred =
+        racesOn(number) &&
+        (rolling_ || (raceOn_ && (wetFlaps_.isShut() || safetyCar_.isOut() ||
+                                  plan_.yellows().at(car.place().s, number) != Yellow::None)));
+}
+
+void DriverField::barFlaps(const Weather* weather) {
+    using Call = WetLockout::Call;
+    // Only said where it concerns the player
+    if (raceOn_ && !rolling_ && !shared && player_ != nullptr && player_->vehicle().car().aero.flaps) {
+        const std::optional<Call> call =
+            wetFlaps_.update(dryForFlaps(weather != nullptr ? wetness(weather->water()) : 0.0), leaderLaps());
+        if (call)
+            calls_.push_back({.kind = *call == Call::Free ? RaceCall::Kind::Green : RaceCall::Kind::Note,
+                              .car = playerPlace(),
+                              .limit = WetLockout::kLaps,
+                              .note = *call == Call::Shut   ? RaceCall::Note::FlapsShut
+                                      : *call == Call::Soon ? RaceCall::Note::FlapsSoon
+                                                            : RaceCall::Note::FlapsFree});
+    }
+    for (std::size_t i = 0; i < drivers_.size(); i++)
+        barFlaps(drivers_[i]->car(), i);
 }
 
 void DriverField::roll(double pace, std::vector<std::size_t> grid) {
@@ -849,6 +936,7 @@ void DriverField::goBack(double seconds, std::span<const std::optional<Before>> 
     }
     blue_.clear();
     safetyCar_ = {};
+    splits_.start(paces_.size());
     while (fates_.size() > 1 && fates_.back().at > now_)
         fates_.pop_back();
     const auto before = [&](std::size_t i) { return i < cars.size() ? cars[i] : std::nullopt; };
@@ -1266,6 +1354,7 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         player_->autopilot().offset = 0.0;
         player_->autopilot().cap = std::numeric_limits<double>::infinity();
     }
+    raceOn_ = !watch || watch->racing;
     if (watch)
         raiseFlags(seconds, *watch);
     watch.reset();
@@ -1274,6 +1363,7 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
         plan_.hold(false);
         plan_.findSlow(seconds, now_);
     }
+    barFlaps(weather);
     plan_.look(now_);
     if (player_ != nullptr && playerRaces)
         plan_.leaveLane(drivers_.size(), now_);
@@ -1345,6 +1435,12 @@ void DriverField::drive(double seconds, Weather* weather, double laps) {
     for (Placed& guest : guests_)
         if (guest.guest)
             guest.clock.update(guest.guest->seen.s, now_, {.laps = laps, .flag = flagIsOut()});
+    for (std::size_t i = 0; i < paces_.size(); i++)
+        if (isInRace(i))
+            splits_.pass(i, now_, clockOf(i).distance());
+    // For its next step
+    if (player_ != nullptr && !shared)
+        barFlaps(*player_, playerPlace());
     remember();
 }
 

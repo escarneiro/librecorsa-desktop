@@ -50,6 +50,8 @@ struct RaceState {
     std::optional<Qualified> qualified{};
     /// Seconds since the start
     double now = 0.0;
+    /// In a room: passing a detection point now would let the player open the flaps
+    bool earnsFlaps = false;
     /// On the way to a rolling start's green flag
     std::optional<Formation> formation{};
     /// The player holds the car at the lights by the clutch
@@ -297,7 +299,6 @@ private:
     double limitsPenalty_ = 0.0;
     bool disqualified_ = false;
     GapTimer gaps_{10.0};
-    SplitTimer splits_;
     PlayerSplits playerSplits_;
 };
 

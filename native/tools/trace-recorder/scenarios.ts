@@ -65,11 +65,11 @@ const WHEEL_RULE: ReadRule = {
 /** Telemetry that isn't a copy of a field read elsewhere */
 const TELEMETRY = ["lonG", "latG", "clutchEngagement", "clutchSlip", "downforceN", "dragN", "aeroHeightFront", "aeroHeightRear", "AERO_BALANCE", "LSD_LOCKING_TORQUE", "ffbTorqueNorm"] as const;
 
-export function readVehicle(reader: StateReader, v: VehiclePhysics, lastInputs: () => VehicleInputs | null): void {
+export function readVehicle(reader: StateReader, v: VehiclePhysics, lastInputs: () => VehicleInputs | null, skip: string[] = []): void {
   const input = (name: keyof VehicleInputs) => reader.value(`input.${name}`, () => lastInputs()?.[name]);
   for (const name of ["throttle", "brake", "steer", "ignitionCut", "clutch", "handbrake", "shiftUp", "shiftDown", "neutral", "selectGear", "drs"] as const) input(name);
   for (let i = 0; i < 4; i++) reader.value(`input.brakeWheelScale[${i}]`, () => lastInputs()?.brakeWheelScale?.[i]);
-  reader.fields("vehicle", v, VEHICLE_RULE);
+  reader.fields("vehicle", v, { ...VEHICLE_RULE, skip: new Set([...VEHICLE_RULE.skip, ...skip]) });
   for (const w of v.wheels) reader.fields(`wheel.${w.name}`, w, WHEEL_RULE);
   for (const name of TELEMETRY) reader.value(`telemetry.${name}`, () => v.telemetry[name]);
 }

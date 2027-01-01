@@ -100,6 +100,12 @@ RaceCallText noteText(const RaceCall& call) {
         return {"Ghosted for this race", "The first online races of a new driver are ghosted"};
     case RaceCall::Note::LetThrough:
         return {"Ghosted for this race", "Safety rating too low: clean races will restore it"};
+    case RaceCall::Note::FlapsShut:
+        return {"DRS disabled", "Wet track"};
+    case RaceCall::Note::FlapsSoon:
+        return {"DRS enabled in " + js::toFixed(call.limit, 0) + " laps", "Track drying"};
+    case RaceCall::Note::FlapsFree:
+        return {"DRS enabled", "Track clear"};
     case RaceCall::Note::None:
         break;
     }
@@ -192,6 +198,8 @@ RaceCallText raceCallText(const RaceCall& call, bool player,
     case RaceCall::Kind::Flag:
         return flagText(call);
     case RaceCall::Kind::Green:
+        if (call.note != RaceCall::Note::None)
+            return noteText(call);
         if (call.flag == RaceCall::Flag::SafetyCar)
             return {"Green flag", "Track clear · racing resumes"};
         return {"Track clear", {}};

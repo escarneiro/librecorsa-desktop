@@ -19,6 +19,7 @@ import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 
@@ -29,6 +30,7 @@ const CARS = {
   "amg-gt3": AMG_GT3_SIM_PROFILE,
   "lc-gt3": LC_GT3_SIM_PROFILE,
   "lc-lmdh": LC_LMDH_SIM_PROFILE,
+  lc25: LC25_SIM_PROFILE,
 };
 
 /** An energy that a lap has no limit for: the native version takes it as missing */
@@ -43,8 +45,7 @@ function check(value: unknown, where: string): void {
 
 const id = process.argv[2] as keyof typeof CARS;
 if (!Object.hasOwn(CARS, id)) throw new Error(`Which car? One of: ${Object.keys(CARS).join(", ")}`);
-const { speedsMs, latG, brakeG, accelG } = GGV_TABLES[id];
-if (GGV_TABLES[id].compressionGain !== undefined) throw new Error(`${id} has a compressionGain, which the native version doesn't read yet`);
+const { speedsMs, latG, brakeG, accelG, compressionGain } = GGV_TABLES[id];
 /** With what the web version keeps in tables by the car's id */
 const car = {
   ...CARS[id],
@@ -56,9 +57,9 @@ const car = {
     revLightsRpm: revRangeFor(id),
     // The engine speeds to hold through the start's lights, where somebody has tried
     ...(LAUNCH_RPM[id] ? { launchRpm: [...LAUNCH_RPM[id]] } : {}),
-    // How its drivers race others, in the class of closed cars
+    // How its drivers race others: by the car, whatever the class
     racecraft: racecraftStyleFor("gt3", id),
-    limits: { speedsMs, latG, brakeG, accelG },
+    limits: { speedsMs, latG, brakeG, accelG, ...(compressionGain === undefined ? {} : { compressionGain }) },
     // The engineer's garage
     garage: garageTables(id),
   },

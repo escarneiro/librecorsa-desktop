@@ -46,6 +46,10 @@ struct PlayerInput {
     bool neutral = false;
     /// First gear (1) or reverse (-1); 0 for none
     int select = 0;
+    /// Opens the wings' flaps, or shuts them: pressed in this frame
+    bool flaps = false;
+    /// The motor gives all it has, while held
+    bool push = false;
 };
 
 /// Where the car is on the circuit, and how it moves there
@@ -243,6 +247,16 @@ public:
     const std::optional<WallImpact>& lastImpact() const { return lastImpact_; }
     /// Seconds that it has touched barriers while moving, since it was put down
     double wallContact() const { return wallContact_; }
+    /// The driver's choice, on a car with `FormulaEnergy`
+    void setEnergyMode(EnergyMode mode) { energyMode_ = vehicle_.setup.energyMode = mode; }
+    EnergyMode energyMode() const { return energyMode_; }
+    /// The motor gives all it has for some seconds, and then not for some others (the web's
+    /// `activateBoostOverride`)
+    /// @return whether it does
+    bool startBoost();
+    double boostLeft() const { return boost_; }
+    /// It does now
+    bool pushes() const { return pushes_; }
     /// This lap doesn't count
     void spoilLap() { timer_.spoil(); }
 
@@ -313,6 +327,8 @@ private:
     bool recoverIfLost();
     bool turnsGently() const;
     void recoverIfStuck(double seconds);
+    /// The mode that the motor works in
+    void choosePower(bool held, double seconds);
     void putBack(GroundPoint where, double heading, double s, double speed, bool inPits);
     void findPlace();
     /// The car against the pit lane, once `place_` is known
@@ -357,6 +373,13 @@ private:
     int judgedLap_ = 0;
     /// Where the car was, for finding it sooner
     std::optional<double> near_;
+    /// The same for the vehicle, which looks in every step
+    std::optional<double> nearInStep_;
+    // Seconds: of the boost, and until the next may begin
+    double boost_ = 0.0;
+    double boostRests_ = 0.0;
+    bool pushes_ = false;
+    EnergyMode energyMode_ = EnergyMode::Race;
     /// The car as its data has it, without the garage's changes
     const CarData base_;
     ChassisSetup chassis_;
@@ -365,6 +388,8 @@ private:
     /// psi, at the tyres' own temperature for cold pressures: front left, front right, rear left, rear right
     std::array<double, 4> coldPressures_{};
     double fuel_ = 0.0;
+    /// `CarData::fuelFlowForSpeed`
+    std::optional<Curve> fuelForSpeed_;
     /// In a race that burns fuel
     std::optional<FuelLoad> raceFuel_;
     std::optional<Weather> weather_;
@@ -393,6 +418,7 @@ private:
         bool down = false;
         bool neutral = false;
         int select = 0;
+        bool flaps = false;
     };
     Shifts shifts_;
 };

@@ -3,6 +3,7 @@
 #include "content/car_patch.hpp"
 #include "content/full_garage.hpp"
 #include "embedded/kAmgGt3.hpp"
+#include "embedded/kLc25.hpp"
 #include "embedded/kLcGt3.hpp"
 #include "embedded/kLcLmdh.hpp"
 #include "embedded/kScirocco.hpp"
@@ -530,9 +531,51 @@ EngineData engine(Fields& from) {
     out.response = maybe(from, "torqueResponseS", [](Fields& response) {
         return EngineData::Response{response.number("rise"), response.number("fall")};
     });
+    out.softInWet = from.flag("wetPedalMap", out.softInWet);
     out.turbo = maybe(from, "turbo", turbo);
     if (from.has("extraTurbos"))
         out.moreTurbos = turbos(from, "extraTurbos");
+    return out;
+}
+
+/// The driver's choice of `HybridData::formula`
+FormulaEnergy::Mode energyMode(Fields& from) {
+    from.leaveOut({"performance_mode_name"});
+    return {.share = from.number("deployFraction"),
+            .forSpeed = from.curve("deployVsSpeed"),
+            .leastCharge = from.number("socFloor"),
+            .braking = from.number("brakeHarvestScale"),
+            .lifting = from.number("liftHarvestScale"),
+            .flatOut = from.number("topGearClipHarvestW"),
+            .partThrottle = from.number("partThrottleHarvestW"),
+            .overrun = from.number("coastTorqueScale"),
+            .brakeSteps = from.number("ebbOffset")};
+}
+
+/// @param from the car's `ers`
+FormulaEnergy formulaEnergy(Fields& from, Fields& set) {
+    FormulaEnergy out;
+    from.word<bool>("regulations", {{"f1-2025", true}});
+    out.lapDrive = from.number("deployPerLapJ");
+    out.lapCharge = from.number("harvestPerLapJ");
+    out.startsAt = from.number("standingStartLockoutKmh", out.startsAt);
+    out.liftedBelow = from.number("liftThrottle");
+    out.liftPower = from.number("topGearLiftHarvestW");
+    if (!(out.liftedBelow > 0.0))
+        throw std::runtime_error(from.where("liftThrottle") + " has to be more than 0");
+    out.liftTorque =
+        maybe(from, "liftHarvestEveryGear", [](Fields& lift) { return lift.number("maxAxleTorqueNm"); });
+    out.onTurbo = maybe(from, "mguH", [](Fields& motor) {
+        return FormulaEnergy::OnTurbo{.most = motor.number("maxHarvestW"),
+                                      .forSpeed = motor.curve("harvestCurve"),
+                                      .spinPower = motor.number("motorMaxW"),
+                                      .spinTime = motor.number("spoolUpS"),
+                                      .floor = motor.number("liftFloorBoostFraction")};
+    });
+    Fields modes = set.inside("performanceModes");
+    for (std::size_t i = 0; i < kEnergyModes; i++)
+        out.modes[i] = need(modes, kEnergyModeNames[i].data(), energyMode);
+    modes.done();
     return out;
 }
 
@@ -553,6 +596,11 @@ HybridData hybrid(Fields& set) {
     if (!(out.capacity > 0.0 && out.driveEfficiency > 0.0))
         throw std::runtime_error(from.where("ERS_MAX_CHARGE") +
                                  " and deployEfficiency have to be more than 0");
+    if (!set.has("hybridDials")) {
+        out.formula = formulaEnergy(from, set);
+        from.done();
+        return out;
+    }
     // How much a lap may use, or lifting charges, is a Formula 1 car's. Without a limit it is missing, or
     // null
     for (const char* name : {"deployPerLapJ", "harvestPerLapJ"})
@@ -570,8 +618,6 @@ HybridData hybrid(Fields& set) {
     });
     from.done();
 
-    if (!set.has("hybridDials"))
-        throw std::runtime_error("profile.hasErs: the desktop version can't do this yet");
     Fields dials = set.inside("hybridDials");
     const auto dial = [&dials](const char* steps, const char* usual) {
         HybridData::Dial made{dials.numbers(steps), 0};
@@ -662,6 +708,13 @@ DifferentialData differential(Fields& from) {
         return DifferentialData::Shafts{shaft.number("stiffnessNmPerRad"), shaft.number("dampingNmsPerRad")};
     });
     out.byBrakes = maybe(from, "brakeLock", lockByBrakes);
+    out.coastBraking = from.maybeNumber("coastBraking");
+    out.in = from.number("diffEntryLevel", out.in);
+    out.middle = from.number("diffMidLevel", out.middle);
+    out.out = from.number("diffExitLevel", out.out);
+    const double fast = from.number("hiSpdSwitchKmh", 250.0);
+    if (from.flag("threePhase", false))
+        out.dialsUntil = fast;
     return out;
 }
 
@@ -728,6 +781,9 @@ WingData wing(Fields& from) {
     out.dragForHeight = from.curve("lutGH_CD_mult");
     out.liftForYaw = from.maybeCurve("lutYaw_CL_mult");
     out.dragForYaw = from.maybeCurve("lutYaw_CD_mult");
+    out.open = maybe(from, "drs", [](Fields& flap) {
+        return WingData::Open{flap.number("clMult"), flap.number("cdMult")};
+    });
     return out;
 }
 
@@ -764,7 +820,9 @@ AeroMap aeroMap(Fields& from) {
     out.frontDelay = from.number("frontDelayS");
     out.rearDelay = from.number("rearDelayS");
     out.dragDelay = from.number("dragDelayS");
-    from.leaveOut({"activeAero"}); // `car` refuses cars with DRS
+    out.open = need(from, "activeAero", [](Fields& flaps) {
+        return AeroMap::Open{flaps.number("dClAFront"), flaps.number("dClARear"), flaps.number("dCdA")};
+    });
     return out;
 }
 
@@ -810,7 +868,8 @@ AeroData aero(Fields& from) {
     out.airDensity = from.number("airDensity");
     out.sideArea = from.maybeNumber("sideForceSlopeArea");
     out.sideForwards = from.maybeNumber("sideForcePosZ");
-    from.leaveOut({"drsTransitionS", "drsCloseThrottle"}); // `car` refuses cars with DRS
+    // `car` takes them from one without
+    out.flaps = FlapData{from.number("drsTransitionS"), from.number("drsCloseThrottle")};
     return out;
 }
 
@@ -1038,7 +1097,7 @@ void tables(CarData& out, Fields& from) {
         out.launchRevs = from.numbers<2>("launchRpm");
     const auto measured = [](Fields& limits) {
         MeasuredLimits read{limits.numbers("speedsMs"), limits.numbers("latG"), limits.numbers("brakeG"),
-                          limits.numbers("accelG")};
+                            limits.numbers("accelG"), limits.number("compressionGain", 1.0)};
         if (read.speeds.size() < 2 || read.cornering.size() != read.speeds.size() ||
             read.braking.size() != read.speeds.size() || read.accelerating.size() != read.speeds.size())
             throw std::runtime_error(limits.where("speedsMs") + " and the others aren't equally long");
@@ -1112,8 +1171,16 @@ CarData car(const Json& profile) {
     out.brakes = need(config, "brakes", brakes);
     out.aero = need(config, "aero", aero);
     tyres(out, config);
-    if (from.flag("hasDrs"))
-        throw std::runtime_error("profile.hasDrs: the desktop version can't do this yet");
+    if (!from.flag("hasDrs")) {
+        out.aero.flaps.reset();
+        from.leaveOut({"defaultOvertakingRules"});
+    } else if (from.text("defaultOvertakingRules") != "drs-rear") {
+        throw std::runtime_error("profile.defaultOvertakingRules: the desktop version can't do this yet");
+    }
+    // Which the web version asks for beside the differential's own flag
+    if (from.flag("cockpitDiff", false) != out.differential.dialsUntil.has_value())
+        throw std::runtime_error(
+            "profile.cockpitDiff without the differential's threePhase, or the other way round");
     if (from.flag("hasErs"))
         out.hybrid = hybrid(config);
     else
@@ -1130,7 +1197,8 @@ CarData car(const Json& profile) {
         out.engine.moreTurbos.clear();
     out.chassis.steeringRatio = from.number("steerRatio", out.chassis.steeringRatio);
     out.fuelPerSpeed = from.maybeNumber("fuelLPerS1000Rpm");
-    const bool ownFlow = from.has("fuelFlowKgS");
+    const bool ownFlow = from.has("fuelFlowKgS") || from.has("fuelFlowCurveKgS");
+    out.fuelFlowForSpeed = from.maybeCurve("fuelFlowCurveKgS");
     out.fuelFlow = from.number("fuelFlowKgS", out.fuelFlow);
     const auto byWork = maybe(from, "fuelFromEngineWork", [](Fields& work) {
         return FuelByWork{work.number("brakeThermalEfficiency"),
@@ -1151,6 +1219,7 @@ CarData car(const Json& profile) {
                       : out.model == "nissan-r32-jtcc" ? 1.02
                       : out.model == "lc-gt3"          ? 1.05
                       : out.model == "lc-lmdh"         ? 0.85
+                      : out.model == "lc25"            ? 0.98
                                                        : 1.0;
     out.electronics = need(from, "electronics", electronics);
     out.electronics.slideDial = from.flag("tcSlipAngleDial", false);
@@ -1279,7 +1348,8 @@ const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco},
                           OwnCar{"nissan-r32-jtcc", kSkylineR32},
                           OwnCar{"amg-gt3", kAmgGt3},
                           OwnCar{"lc-gt3", kLcGt3},
-                          OwnCar{"lc-lmdh", kLcLmdh}};
+                          OwnCar{"lc-lmdh", kLcLmdh},
+                          OwnCar{"lc25", kLc25}};
 
 Json ownProfile(std::string_view id) {
     const auto found = std::ranges::find(kOwnCars, id, &OwnCar::id);

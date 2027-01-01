@@ -13,6 +13,7 @@ import path from "node:path";
 import * as THREE from "three";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { F12007_SIM_PROFILE } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { KA100_KART_SIM_PROFILE } from "../../src/lib/sim/kart/Ka100Sim";
@@ -168,8 +169,33 @@ Object.assign(CARS.mapped.config.aero, {
   cooling: { brakeDuctFrontCdAPerStep: 0.03, brakeDuctFrontClAPerStep: -0.02, brakeDuctRearCdAPerStep: 0.02, brakeDuctRearClAPerStep: -0.05, radiatorCdAPerStep: 0.05, radiatorClAPerStep: -0.04 },
 });
 Object.assign(CARS.mapped.config.engine, { ramAirGainPerKPa: 0.03, outputPowerCap: { curve: [[2000, 90], [5000, 210], [6500, 260], [7500, 180], [8500, 20]] } });
+/** A Formula 1 car of 2025: two motors, a lap's limits on their energy, modes, and a flap on the rear wing */
+CARS.lc25 = JSON.parse(JSON.stringify(LC25_SIM_PROFILE)) as CarSimProfile;
+/** Another one: no motor on the turbo, lifting charges in top gear alone, modes that move the brakes' share, small limits, and an ordinary differential */
+CARS.formula = structuredClone(CARS.lc25);
+{
+  const c = CARS.formula.config as unknown as Record<string, Loose>;
+  delete c.ers.mguH;
+  delete c.ers.liftHarvestEveryGear;
+  Object.assign(c.ers, { deployPerLapJ: 300_000, harvestPerLapJ: 200_000, standingStartLockoutKmh: 60, ERS_MAX_CHARGE: 1_500_000 });
+  Object.assign(c.performanceModes.RAC, { ebbOffset: -3, coastTorqueScale: 0.7, topGearClipHarvestW: 30_000 });
+  Object.assign(c.performanceModes.PSH, { ebbOffset: 4 });
+  delete c.differential.threePhase;
+  delete c.engine.wetPedalMap;
+  Object.assign(c.aero.rhMap.activeAero, { dClAFront: -0.3 });
+  delete CARS.formula.cockpitDiff;
+}
+/** A flap on wings that each work by themselves, and brakes' plates that lock otherwise than the overrun's */
+CARS.winged = structuredClone(CARS.amg);
+{
+  const c = CARS.winged.config as unknown as Record<string, Loose>;
+  Object.assign(CARS.winged, { hasDrs: true, defaultOvertakingRules: "drs-rear" });
+  Object.assign(c.aero, { drsTransitionS: 0.2, drsCloseThrottle: 0.7 });
+  (c.aero.wings as Loose[]).forEach((wing, i) => Object.assign(wing, { drs: { clMult: 0.6 - i * 0.05, cdMult: 0.7 + i * 0.04 } }));
+  Object.assign(c.differential, { coastBraking: 0.6 });
+}
 /** Not for the drives by chance, which would all change with them */
-const LATER = ["lmdh", "hybrid", "amg", "lc", "mapped", "loose", "three", "threeInLaw", "braked"];
+const LATER = ["lc25", "formula", "winged", "lmdh", "hybrid", "amg", "lc", "mapped", "loose", "three", "threeInLaw", "braked"];
 /** In `test-content/`, so not in the file */
 const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
 
@@ -184,6 +210,21 @@ interface Setup {
   frontDuctSteps?: number; rearDuctSteps?: number; radiatorSteps?: number;
   /** Of a hybrid's motor (kW) */
   motorDrive?: number; motorCharge?: number;
+  /** The differential's dial for the middle of a corner */
+  midLock?: number;
+}
+type Mode = "PSH" | "RAC" | "BAL" | "LIC" | "CHR";
+/** A lap along the way north, over and over, with zones for the flaps */
+interface Lap {
+  length: number;
+  /** Where the drive begins (m) */
+  from: number;
+  /** Shares of the lap: where the car has to have earned it, and where it begins and ends */
+  zones: [number, number, number][];
+  /** That it hasn't earned, by their place in the list */
+  missed?: number[];
+  /** Race control keeps the flaps shut, seconds from and to */
+  barred?: [number, number];
 }
 type Point = [number, number, number];
 interface Layer {
@@ -216,6 +257,11 @@ interface Drive {
     grip?: [number, number, number, number]; marbles?: [number, number, number, number]; wakeDrag?: number; wakeFront?: number; wakeRear?: number; spray?: number;
   };
   racing?: boolean;
+  lap?: Lap;
+  /** Of a Formula 1 car's battery, from a time on */
+  modes?: [number, Mode][];
+  /** When the driver presses the flaps' button */
+  flaps?: number[];
   roughness?: string;
   /** Upright faces from the starting place: from x, z to x, z, and from how low to how high */
   walls?: [number, number, number, number, number, number][];
@@ -612,6 +658,34 @@ DRIVES.push(
   }),
 );
 
+const LAP: Lap = { length: 900, from: 700, zones: [[0.85, 0.95, 0.2], [0.3, 0.35, 0.5], [0.3, 0.5, 0.7]] };
+DRIVES.push(
+  { name: "a Formula 1 car off the line", car: "lc25", seconds: 20, fuel: 35, lap: LAP, flaps: [2, 9, 12, 15], inputs: { throttle: [[0, 1], [13, 1], [13.05, 0], [16, 0], [16.1, 1]], brake: [[0, 0.4], [0.1, 0], [13.1, 0], [13.3, 1], [15.5, 0.6], [16, 0]] } },
+  { name: "a Formula 1 car's modes", car: "lc25", seconds: 20, fuel: 35, charge: 0.7, at: { speed: 40 }, lap: LAP, modes: [[0, "PSH"], [4, "BAL"], [8, "LIC"], [12, "CHR"], [16, "RAC"]], flaps: [0.5, 1, 1.2, 5, 9, 13], inputs: { throttle: [[0, 1], [2, 1], [2.1, 0.5], [4, 0.5], [4.1, 1], [6, 1], [6.1, 0.7], [8, 0.7], [8.1, 1], [10, 0.4], [11, 0], [12, 0], [12.1, 1], [14, 0.6], [15, 0], [16, 1]], steer: WEAVE } },
+  { name: "a Formula 1 car charges on the brakes", car: "lc25", seconds: 14, charge: 0.2, at: { speed: 85 }, inputs: { throttle: [[0, 1], [1, 1], [1.05, 0], [2, 0.03], [3, 0], [8, 0], [8.1, 1]], brake: [[0, 0], [3, 0], [3.1, 1], [5, 0.6], [6, 0.06], [7, 0.2], [8, 0]], steer: [[0, 0], [4, 0.05], [8, 0.2], [10, 0]] } },
+  { name: "a Formula 1 car with an empty battery", car: "lc25", seconds: 16, charge: 0.0005, at: { speed: 50 }, modes: [[0, "PSH"]], inputs: { throttle: [[0, 1], [6, 0.6], [6.1, 0], [9, 0], [9.1, 1]] } },
+  { name: "a Formula 1 car brakes on a full battery", car: "lc25", seconds: 8, charge: 1, at: { speed: 80 }, inputs: { throttle: [[0, 0], [5, 0], [5.1, 1]], brake: [[0, 0.3], [1, 0.1], [4, 0]] } },
+  { name: "a Formula 1 car in the wet", car: "lc25", seconds: 14, tyres: "wet", charge: 0.4, at: { speed: 55 }, lap: LAP, flaps: [1, 2, 3, 4], around: { water: 0.5, wetness: 0.8 }, inputs: { throttle: [[0, 0.5], [4, 0.9], [7, 0], [9, 0.4]], brake: [[0, 0], [7, 0], [7.1, 0.4], [9, 0]], steer: WEAVE } },
+  { name: "on a damp road the flaps still open", car: "lc25", seconds: 8, at: { speed: 70 }, lap: LAP, flaps: [0.5, 3], around: { water: 0.05, wetness: 0.2 }, inputs: { throttle: [[0, 1], [4, 0.45], [5, 0.55]] } },
+  { name: "the differential's dials of a Formula 1 car", car: "lc25", seconds: 16, at: { speed: 30 }, setup: { coastLock: 9, midLock: 2, powerLock: 11 }, inputs: { throttle: [[0, 0.1], [2, 0.5], [4, 0.2], [6, 1], [12, 1], [12.1, 0]], brake: [[0, 0], [12.2, 0], [13, 0.15], [14, 0.05], [15, 1]], steer: [[0, 0.3], [5, 0.3], [6, 0.05], [12, 0], [13, 0.25]] } },
+  { name: "a Formula 1 car's own clutch pedal and gears", car: "lc25", seconds: 10, setup: MANUAL, shifts: [[2, "up"], [3, "up"], [5, "up"], [7, "neutral"], [8, "down"]], inputs: { clutch: [[0, 1], [0.4, 1], [1.5, 0], [7.9, 1], [8.5, 0]], throttle: [[0, 0.6], [1, 0.8], [6, 0.8], [6.1, 0], [8, 0.6]] } },
+  { name: "flaps kept shut by race control, and zones not earned", car: "lc25", seconds: 20, at: { speed: 75 }, lap: { ...LAP, missed: [1], barred: [9, 13] }, flaps: [0.5, 3, 6, 8.5, 10, 14, 16, 18], inputs: { throttle: [[0, 1]], brake: [[0, 0], [17, 0], [17.1, 0.2], [17.4, 0]] } },
+  { name: "a press before the zone, and one taken back", car: "lc25", seconds: 16, at: { speed: 60 }, lap: { length: 1100, from: 300, zones: [[0.3, 0.45, 0.65], [0.8, 0.9, 1]] }, flaps: [0.2, 1, 1.5, 4.5, 8, 8.3, 9], inputs: { throttle: [[0, 1]] }, again: { at: 12, speed: 70, keepTyres: true } },
+  { name: "laps of energy", car: "formula", seconds: 30, fuel: 30, charge: 0.6, at: { speed: 60 }, lap: { length: 700, from: 50, zones: [] }, modes: [[0, "RAC"], [10, "PSH"], [20, "CHR"]], inputs: { throttle: [[0, 1], [6, 1], [6.1, 0], [9, 0], [9.1, 1], [15, 1], [15.1, 0], [17, 0], [17.1, 1], [24, 0.5]], brake: [[0, 0], [7, 0], [7.2, 0.7], [8.8, 0.7], [9, 0]], steer: WEAVE } },
+  { name: "another Formula 1 car's flaps and differential", car: "formula", seconds: 16, flaps: [1, 3, 5], inputs: { throttle: [[0, 1], [8, 1], [8.1, 0], [10, 0.5]], brake: [[0, 0], [8.2, 0], [8.5, 0.5], [10, 0]], steer: WEAVE } },
+  { name: "a flap on wings that work by themselves", car: "winged", seconds: 16, at: { speed: 50 }, lap: LAP, flaps: [0.1, 3, 6, 9], inputs: { throttle: [[0, 1], [5, 0.65], [6, 1], [10, 0]], brake: [[0, 0], [10, 0], [10.2, 0.1], [13, 0.5]], steer: WEAVE } },
+  ...Array.from({ length: 30 }, (_, i): Drive => {
+    const d = randomDrive(400 + i);
+    const zone = (): [number, number, number] => { const start = from(0, 1); return [(start + from(0.7, 1)) % 1, start, (start + from(0.05, 0.3)) % 1]; };
+    return {
+      ...d, car: (["lc25", "lc25", "formula", "lc25", "winged"] as const)[i % 5], setup: { ...d.setup, midLock: from(0, 14) },
+      ...(i % 5 === 4 ? {} : { charge: pick([1, 0.0005, from(0, 1)]), modes: Array.from({ length: 4 }, (_, k): [number, Mode] => [k * 1.5, pick(["PSH", "RAC", "BAL", "LIC", "CHR"] as const)]) }),
+      lap: maybe(0.8, () => ({ length: from(60, 500), from: from(0, 60), zones: Array.from({ length: pick([1, 2, 3]) }, zone), missed: maybe(0.3, () => [0]), barred: maybe(0.2, () => [2, 3] as [number, number]) })),
+      flaps: Array.from({ length: 6 }, (_, k) => round(k + from(0, 0.9))),
+    };
+  }),
+);
+
 // ---- Driving them
 
 const TRACKS = { hilly: "native/tests/hilly_track.json", pad: "test-content/tracks/test_pad/track_data.json" };
@@ -633,7 +707,7 @@ function inputsAt(d: Drive, t: number): VehicleInputs {
   return {
     throttle: at(i.throttle, t, 0), brake: at(i.brake, t, 0), steer: at(i.steer, t, 0), clutch: at(i.clutch, t, 0), handbrake: at(i.handbrake, t, 0), ignitionCut: at(i.ignition, t, 1),
     brakeWheelScale: d.brakes && [at(d.brakes[0], t, 1), at(d.brakes[1], t, 1), at(d.brakes[2], t, 1), at(d.brakes[3], t, 1)],
-    shiftUp: pulled("up"), shiftDown: pulled("down"), neutral: pulled("neutral"), selectGear: pulled("first") ? 1 : pulled("reverse") ? -1 : undefined,
+    shiftUp: pulled("up"), shiftDown: pulled("down"), neutral: pulled("neutral"), drs: d.flaps?.some((from) => t >= from && t < from + 0.04) ?? false, selectGear: pulled("first") ? 1 : pulled("reverse") ? -1 : undefined,
   };
 }
 
@@ -648,6 +722,8 @@ const LEFT_OUT = [
   "telemetry.clutch", "telemetry.downforceN", "telemetry.dragN", "telemetry.aeroHeight", "telemetry.AERO_BALANCE", "telemetry.LSD_LOCKING_TORQUE",
   "vehicle.stepIcePowerSumW", "vehicle.stepShaftPowerSumW", "vehicle.stepPowerSamples", "vehicle.ffbS", "vehicle.aiStepTick", "vehicle.rearKinKey", "vehicle.diffActivePhase", "vehicle.lastStepTimeS",
   "vehicle.probeElapsedS", /* in the gauge's boost and the torque */ "vehicle.extraTurboBoosts", /* of a hybrid, as `extra.` */ "vehicle.ersEnergyJ", "vehicle.mgukTorque", "vehicle.electricOnly", "vehicle.plankWearMm", "vehicle.pitEvFired", "vehicle.pitEvSteadyS", "vehicle.mguShareFiltered", "vehicle.ersOmegaStep", /* what a lap may use */ "vehicle.lapDeployJ", "vehicle.lapHarvestJ", "vehicle.lapBrakeHarvestJ", /* for telemetry */ "vehicle.plankLog", "vehicle.plankGroundRef", "vehicle.timeAccumulator", "vehicle.autoClutch", "vehicle.pitEvPrevKmh", "vehicle.wallContactStep", "vehicle.wallImpactStep", "input.",
+  // As `extra.`
+  "vehicle.drs", "vehicle.lastDrsZoneId", "telemetry.drs", "telemetry.DRS", "vehicle.mguHPowerW", "vehicle.standingStartLockout", "vehicle.trackProgress", "vehicle.performanceMode", "telemetry.performanceMode", /* for telemetry */ "vehicle.lapMguHHarvestJ", "vehicle.lapDirectDeployJ", "vehicle.lapFromLine",
 ];
 
 /** What is hashed, besides the wheels and what `run` adds. `tests/vehicle_fields.hpp` knows them all. */
@@ -701,11 +777,22 @@ function run(d: Drive) {
     ground = new TrackColliderQuery(layers);
   }
   const impacts: number[][] = [];
+  let now = 0;
+  const { lap } = d;
+  const start = place.z;
   const v = new VehiclePhysics({
     ground, config: structuredClone(profile.config), bodyPlan: profile.bodyPlan, airDensity: d.around?.density ?? 1.225, ambientC: d.around?.air ?? 27, trackTempC: d.around?.road ?? 41,
+    ...(lap && {
+      drsZones: lap.zones.map(([detection, from, to], i) => ({ id: String(i), detection, start: from, end: to })), lapLengthM: lap.length,
+      locateProgress: (_: number, z: number) => ((((z - start + lap.from) / lap.length) % 1) + 1) % 1,
+      drsEligibleAtDetection: (zone: { id: string }) => !(lap.missed?.includes(Number(zone.id)) ?? false),
+      flapsBarred: () => lap.barred !== undefined && now >= lap.barred[0] && now < lap.barred[1],
+    }),
     onEvent: (e) => { if (e.type === "WALL_IMPACT") impacts.push([e.speedMs, e.localX, e.localZ]); },
   });
   v.turbocharged = profile.turbo;
+  v.drsFlaps = "rear";
+  v.drsFitted = profile.hasDrs;
   if (d.walls) {
     const corners = d.walls.map(([ax, az, bx, bz, low, high]) => [ax + place.x, az + place.z, bx + place.x, bz + place.z, low + height, high + height]).flatMap(([ax, az, bx, bz, low, high]) => [ax, low, az, bx, low, bz, bx, high, bz, ax, low, az, bx, high, bz, ax, high, az]);
     const geometry = new THREE.BufferGeometry();
@@ -727,6 +814,7 @@ function run(d: Drive) {
   v.coolingSteps = { brakeDuctFront: s.frontDuctSteps ?? 0, brakeDuctRear: s.rearDuctSteps ?? 0, radiator: s.radiatorSteps ?? 0 };
   if (s.coastLock !== undefined) v.diffEntryLevel = s.coastLock;
   if (s.powerLock !== undefined) v.diffExitLevel = s.powerLock;
+  if (s.midLock !== undefined) v.diffMidLevel = s.midLock;
   v.autoClutch = s.automaticClutch ?? true;
   v.autoShift = s.automaticGearbox ?? true;
   v.tyreBlankets = s.blankets ?? null;
@@ -762,7 +850,8 @@ function run(d: Drive) {
 
   const strings: string[] = [];
   const reader = new StateReader(strings);
-  readVehicle(reader, v, () => null);
+  // Objects, once there is something in them
+  readVehicle(reader, v, () => null, ["flapStretchCache", "drsQueue"]);
   const own = v as unknown as { ffbSubframeSamples: number[]; stall: { stalled: boolean }; manualShift: { dir: number; gear: number; timerS: number } };
   reader.value("extra.steeringMean", () => -(own.ffbSubframeSamples.at(-1) ?? 0) + 0);
   reader.value("extra.stalled", () => own.stall.stalled);
@@ -774,6 +863,16 @@ function run(d: Drive) {
   const motor = v as unknown as { mgukTorque: number };
   reader.value("extra.battery", () => (profile.hasErs ? v.ersEnergyJ : 0));
   reader.value("extra.motorTorque", () => (profile.hasErs ? motor.mgukTorque + 0 : 0));
+  const formula = profile.hasErs && !profile.config.hybridDials;
+  const hidden = v as unknown as { standingStartLockout: boolean; drsQueue: unknown };
+  reader.value("extra.lapDriven", () => (formula ? v.lapDeployJ : 0));
+  reader.value("extra.lapCharged", () => (formula ? v.lapHarvestJ : 0));
+  reader.value("extra.turboMotor", () => (formula ? v.mguHPowerW + 0 : 0));
+  reader.value("extra.startsOff", () => formula && hidden.standingStartLockout);
+  reader.value("extra.flaps", () => v.drsBlend);
+  reader.value("extra.flapsOpening", () => v.drsOpen);
+  reader.value("extra.flapsMay", () => profile.hasDrs && v.telemetry.drsAvailable);
+  reader.value("extra.flapsKept", () => hidden.drsQueue !== null);
   reader.value("extra.electric", () => v.electricOnly);
   for (let k = 0; k < 4; k++) reader.value(`extra.plankWear[${k}]`, () => v.plankWearMm[k]);
   for (const w of v.wheels) {
@@ -792,6 +891,8 @@ function run(d: Drive) {
   for (let k = 0; k <= steps; k++) {
     if (k > 0) {
       const t = (k - 1) * TICK_S;
+      now = t;
+      for (const [from, mode] of d.modes ?? []) if (t >= from) v.setPerformanceMode(mode);
       if (d.again && k - 1 === Math.round(d.again.at / TICK_S)) v.reset(place.x, place.z, place.heading, d.again.speed, d.again.keepTyres);
       if (d.automaticFrom !== undefined && t >= d.automaticFrom) v.autoClutch = true;
       v.step(TICK_S, inputsAt(d, t));

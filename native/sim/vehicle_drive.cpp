@@ -61,6 +61,20 @@ double cotangent(double degrees) {
 constexpr double kCouplingThrottle = 0.05;
 constexpr double kCouplingBrake = 0.1;
 
+// The parts of a corner, for a differential with one dial for each: pedals, and the front wheels' angle
+// (degrees); and how long it takes to change over at speed (km/h)
+constexpr double kBrakingFrom = 0.02;
+constexpr double kBrakingFull = 0.2;
+constexpr double kPowerFrom = 0.1;
+constexpr double kPowerFull = 0.4;
+constexpr double kTurnedFrom = 1.0;
+constexpr double kTurnedFull = 6.0;
+constexpr double kFastBlend = 20.0;
+
+double between(double a, double b, double t) {
+    return a + (b - a) * t;
+}
+
 /// The friction of a differential's plates with its dial turned from where it usually is
 double dialled(double friction, double level, double usual) {
     const auto factor = [](double at) { return 0.65 + ((std::clamp(at, 1.0, 12.0) - 1.0) / 11.0) * 0.7; };
@@ -170,13 +184,16 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
     parts_++;
     // Brakes by wire leave out what the engine does already
     const double byEngine =
-        input.brake > 0.05 && car_.brakes.byWire
+        (input.brake > 0.05 || lifts_) && car_.brakes.byWire
             ? (js::max(0.0, -engine.torque) * clutch * std::abs(ratio()) * efficiency) / 2.0
             : 0.0;
     brake(time, input, byEngine);
     lockByBrakes(engine.torque > 0.0);
     turnWheels(time, engine, clutch, input, roadTorque);
-    useBattery(time);
+    if (formulaMode())
+        useFormulaBattery(time);
+    else
+        useBattery(time);
     if (powerCap_)
         out.gained = out.engineSpeed - before;
 }
@@ -398,7 +415,8 @@ double Vehicle::openThrottle(double time, const DriverInput& input, double rpm, 
     const EngineData& data = car_.engine;
     Drivetrain& out = state_.drive;
     const int map = std::clamp(setup.engineMap, 1, 5);
-    const double wetMap = map >= 4 ? (map - 3) * 0.35 : 0.0;
+    const double wetMap =
+        js::max(data.softInWet ? surroundings.wetness : 0.0, map >= 4 ? (map - 3) * 0.35 : 0.0);
     const double lowGear = out.gear >= 1 && out.gear <= 4 ? (5 - out.gear) * 0.065 * wetMap : 0.0;
     const double exponent = (map >= 3 ? 1.0 + (map - 2) * 0.12 : 1.0) + lowGear;
     double plate = throttle_.at(exponent > 1.0 ? js::pow(input.throttle, exponent) : input.throttle);
@@ -479,7 +497,11 @@ void Vehicle::spool(double time) {
         const double moved = boost + (wanted - boost) * js::min(1.0, time / js::max(1e-6, lag));
         boost = std::isfinite(moved) ? moved : 0.0;
     };
-    move(*car_.engine.turbo, out.boost);
+    if (const FormulaEnergy::Mode* mode = formulaMode();
+        mode && car_.hybrid->formula->onTurbo && out.battery > 0.0 && mode->share > 0.0)
+        spinTurbo(time);
+    else
+        move(*car_.engine.turbo, out.boost);
     for (std::size_t i = 0; i < car_.engine.moreTurbos.size(); i++)
         move(car_.engine.moreTurbos[i], out.moreBoosts[i]);
 }
@@ -528,7 +550,9 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
     // Past the limiter nothing burns, whatever the throttle
     const double past = std::clamp((rpm - gearbox.limiter) / (kLimiterBand * gearbox.limiter), 0.0, 1.0);
     const Boosted boosted = torqueForBoost(rpm, plate);
-    const double drag = js::max(1.0 - plate, past) * overrun_.at(rpm) * setup.engineBraking * stopping;
+    const FormulaEnergy::Mode* mode = formulaMode();
+    const double drag = js::max(1.0 - plate, past) * overrun_.at(rpm) * (mode ? mode->overrun : 1.0) *
+                        setup.engineBraking * stopping;
     double missing = burning * boosted.missing;
     const auto made = [&](double burns) {
         double torque = burns * boosted.share - drag;
@@ -559,7 +583,13 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
         uncut = made(full);
         if (out.electric)
             torque = uncut = missing = 0.0;
-        motor = motorTorque(input, rpm, {.torque = torque, .speed = speed}, clutch, left.motor, missing);
+        const Engine now{.torque = torque, .speed = speed};
+        if (mode) {
+            burnExhaust(rpm, plate, clutch, upCut);
+            motor = formulaTorque(input, rpm, now, clutch, left.motor, missing);
+        } else {
+            motor = motorTorque(input, rpm, now, clutch, left.motor, missing);
+        }
         motorUncut = left.motor > 0.05 ? js::max(0.0, motor) / left.motor : out.motorUncut;
     }
     if (powerCap_) {
@@ -579,8 +609,10 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
 
 double Vehicle::frontShareOfBrakes(const DriverInput& input) const {
     const BrakeData& data = car_.brakes;
-    const double set = clamp(data.frontShare + data.shareStep * setup.brakeShareSteps,
-                             js::min(0.3, data.frontShare), js::max(0.88, data.frontShare));
+    const FormulaEnergy::Mode* mode = formulaMode();
+    const double set =
+        clamp(data.frontShare + data.shareStep * ((mode ? mode->brakeSteps : 0.0) + setup.brakeShareSteps),
+              js::min(0.3, data.frontShare), js::max(0.88, data.frontShare));
     BrakeMigration migration = data.migration;
     migration.most = setup.brakeMigration.value_or(data.migration.most);
     // Electronics that share out the brakes take the driver's steps on top
@@ -640,6 +672,32 @@ void Vehicle::lockByBrakes(bool power) {
         hold(notDriven());
 }
 
+std::array<double, 2> Vehicle::platesOf(const DriverInput& input) const {
+    const DifferentialData& data = car_.differential;
+    const double in = setup.coastLock.value_or(data.in);
+    const double out = setup.powerLock.value_or(data.out);
+    if (!data.dialsUntil && !data.coastBraking)
+        return {dialled(data.power, out, data.out), dialled(data.coast, in, data.in)};
+    // A light pedal with the wheels turned stays with the middle until the pedal commits
+    const double turned = smoothStep(std::abs(input.steer) * lock() * kDegrees, kTurnedFrom, kTurnedFull);
+    const double braking = smoothStep(input.brake, kBrakingFrom, kBrakingFull);
+    const double power = smoothStep(input.throttle, kPowerFrom, kPowerFull);
+    double entry = braking * (1.0 - turned * (1.0 - braking));
+    double exit = power * (1.0 - turned * (1.0 - power)) * (1.0 - braking);
+    if (!data.dialsUntil)
+        return {dialled(data.power, out, data.out),
+                dialled(between(data.coast, *data.coastBraking, entry), in, data.in)};
+    // And at a standstill, for the start
+    const double speed = length(state_.velocity) * 3.6;
+    const double fast =
+        speed < 1.0 ? 1.0 : smoothStep(speed, *data.dialsUntil - kFastBlend, *data.dialsUntil + kFastBlend);
+    entry *= 1.0 - fast;
+    exit = js::max(exit, fast);
+    const auto friction = [](double dial) { return (std::clamp(dial, 1.0, 12.0) - 1.0) / 11.0; };
+    const double middle = friction(setup.midLock.value_or(data.middle));
+    return {between(middle, friction(out), exit), between(middle, friction(in), entry)};
+}
+
 /// Finds the torques of the clutch, the differentials, the coupling and the brakes that hold everything
 /// together as far as they can, and what the engine and the wheels turn at then. Torques add up over the part
 /// of a step, as impulses (Nms).
@@ -687,10 +745,9 @@ void Vehicle::turnWheels(double time, const Engine& engine, double clutch, const
         sidePull = (0.5 * stiffness * -2.0 * out.shaftTwistDifference) / both;
         sideMass = 1.0 / (1.0 / sideMass + sideSoftness);
     }
-    const double powerLock =
-        dialled(data.power, setup.powerLock, 6.0) * data.faces * cotangent(data.powerRamp);
-    const double coastLock =
-        dialled(data.coast, setup.coastLock, 4.0) * data.faces * cotangent(data.coastRamp);
+    const auto [withPower, without] = platesOf(input);
+    const double powerLock = withPower * data.faces * cotangent(data.powerRamp);
+    const double coastLock = without * data.faces * cotangent(data.coastRamp);
 
     // The coupling of a four-wheel drive is a damper that helps the engine, and on some cars its braking
     // without throttle, and the other axle's differential

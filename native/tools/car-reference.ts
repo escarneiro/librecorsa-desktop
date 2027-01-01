@@ -16,6 +16,7 @@ import { BUMP_RUBBER_DEFAULTS, createTyreRuntime } from "../../src/lib/sim/f1202
 import type { LutPoints } from "../../src/lib/sim/lut";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { NISSAN_R32_SIM_PROFILE as SKYLINE_4 } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE as SKYLINE } from "../../src/lib/sim/classic/NissanR33Sim";
@@ -226,6 +227,21 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
   const byWork = profile.fuelLPerS1000Rpm === undefined && profile.fuelFlowKgS === undefined ? profile.fuelFromEngineWork : undefined;
   add("fuelByWork", byWork?.brakeThermalEfficiency, byWork && byWork.lowerHeatingValueMJPerKg * 1e6, byWork?.idleKgS);
   add("wings.dragHeight", ...a.wings.map((w) => w.dragY));
+  const rules = hybrid && !dial ? hybrid : undefined;
+  add("formula", rules?.deployPerLapJ, rules?.harvestPerLapJ, rules && (rules.standingStartLockoutKmh ?? 0), rules?.liftThrottle, rules?.topGearLiftHarvestW, rules?.liftHarvestEveryGear?.maxAxleTorqueNm,
+    rules?.mguH?.maxHarvestW, rules?.mguH?.motorMaxW, rules?.mguH?.spoolUpS, rules?.mguH?.liftFloorBoostFraction);
+  curve("formula.onTurbo", rules?.mguH?.harvestCurve);
+  for (const mode of ["PSH", "RAC", "BAL", "LIC", "CHR"] as const) {
+    const m = rules && c.performanceModes[mode];
+    add(`formula.${mode}`, m?.deployFraction, m?.socFloor, m?.brakeHarvestScale, m?.liftHarvestScale, m?.topGearClipHarvestW, m?.partThrottleHarvestW, m?.coastTorqueScale, m?.ebbOffset);
+    curve(`formula.${mode}.forSpeed`, m?.deployVsSpeed);
+  }
+  add("flaps", ...(profile.hasDrs ? [a.drsTransitionS, a.drsCloseThrottle] : [undefined, undefined]), map?.activeAero.dClAFront, map?.activeAero.dClARear, map?.activeAero.dCdA);
+  a.wings.forEach((w, i) => add(`wings[${i}].open`, w.drs?.clMult, w.drs?.cdMult));
+  const three = c.differential;
+  add("differential.dials", three.diffEntryLevel ?? 4, three.diffMidLevel ?? 5, three.diffExitLevel ?? 6, three.threePhase ? (three.hiSpdSwitchKmh ?? 250) : undefined, three.coastBraking);
+  curve("fuelFlowForSpeed", profile.fuelFlowCurveKgS);
+  add("softInWet", e.wetPedalMap ?? false);
   for (const name of ["low_downforce", "balanced", "high_downforce"] as const) add(`package.${name}`, ...profile.aeroPackagesDeg[name]);
   return out;
 }
@@ -647,6 +663,9 @@ for (const car of [AMG_GT3_SIM_PROFILE, LC_GT3_SIM_PROFILE]) {
   run(`the ${car.id}`, { format: 1, profile: {} }, true, true, undefined, car);
   makeUp(80, collect(car, []), additionsFor(["config", "tyreCompounds", Object.keys(car.config.tyreCompounds)[0]]), car);
 }
+// The Formula 1 car of 2025: its energy rules, flaps and differential
+run("the lc25", { format: 1, profile: {} }, true, true, undefined, LC25_SIM_PROFILE);
+makeUp(80, collect(LC25_SIM_PROFILE, []), additionsFor(["config", "tyreCompounds", Object.keys(LC25_SIM_PROFILE.config.tyreCompounds)[0]]), LC25_SIM_PROFILE);
 // More mistakes than are told
 run("wrong everywhere", { format: 1, profile: { config: { engine: { powerCurve: Array.from({ length: 70 }, () => [1, "x"]) }, nothing: 1 } } }, false, false);
 

@@ -452,6 +452,7 @@ DriverInput Autopilot::drive(const Vehicle& vehicle, std::optional<double> near,
     const double flex = 0.5 * (car.wheels[0].steeringFlex + car.wheels[1].steeringFlex);
     input.steer =
         clamp(-(steering.angle - flex) / vehicle.lock(), -1.0, 1.0);
+    input.flaps = car.flaps.available && !car.flaps.opening && input.throttle > 0.95;
     return input;
 }
 

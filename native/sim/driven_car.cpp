@@ -110,6 +110,16 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
     };
     for (std::size_t i = 0; i < coldPressures_.size(); i++)
         coldPressures_[i] = vehicle_.state().wheels[i < 2 ? 0 : 2].coldPressure;
+    if (car.fuelFlowForSpeed)
+        fuelForSpeed_.emplace(*car.fuelFlowForSpeed);
+    if (car.aero.flaps || (car.hybrid && car.hybrid->formula)) {
+        vehicle_.findsLap = [this](GroundPoint where) {
+            nearInStep_ = track_.project(where.x, where.z, nearInStep_).s;
+            return *nearInStep_ / track_.length();
+        };
+        vehicle_.flapRules.lapLength = track.length();
+        vehicle_.flapRules.setZones(track.data().drsZones);
+    }
     if (track.data().pitLane)
         pitLane_ = PitLane::build(*track.data().pitLane, track, track.data().pitBoxes);
     if (pitLane_)
@@ -277,6 +287,7 @@ void DrivenCar::fillUp() {
     raceFuel_.reset();
     refuel(startingFuel(base_.garage, chassis_));
     vehicle_.chargeBattery();
+    vehicle_.startLapEnergy();
 }
 
 void DrivenCar::setRaceFuel(const RaceFuel& race) {
@@ -312,9 +323,10 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     // On top of what the car's data has (`AxleData::toe`)
     live.frontToe = (car.front.usualToe + s[F::ToeFrontDeg]) * kRadians;
     live.rearToe = (car.rear.usualToe + s[F::ToeRearDeg]) * kRadians;
-    // Never past the engine's whole overrun (1 / the coast torque scale of the RAC mode, which is 1 on every car
-    // the desktop version takes)
-    live.engineBraking = js::min(pctScale(s[F::EngineBrakingPct]), 1.0);
+    // Never past the engine's whole overrun, of which a Formula 1 car's usual mode may take a share
+    const double usual =
+        base_.hybrid && base_.hybrid->formula ? base_.hybrid->formula->mode(EnergyMode::Race).overrun : 1.0;
+    live.engineBraking = js::min(pctScale(s[F::EngineBrakingPct]), 1.0 / js::min(1.0, usual));
     live.wastegate = pctScale(s[F::TurboBoostPct]);
     live.frontDucts = js::max(0.3, 1.0 + s[F::BrakeDuctFront] * kBrakeDuctStep);
     live.rearDucts = js::max(0.3, 1.0 + s[F::BrakeDuctRear] * kBrakeDuctStep);
@@ -423,6 +435,15 @@ void DrivenCar::setTuner(const GarageTuner& dials) {
     tune(base_, aids, vehicle_.setup, dials, onPro);
 }
 
+namespace {
+
+/// Steps of the brakes' share that the mode under way adds to the driver's
+double stepsOfMode(const CarData& car, const VehicleSetup& setup) {
+    return car.hybrid && car.hybrid->formula ? car.hybrid->formula->mode(setup.energyMode).brakeSteps : 0.0;
+}
+
+} // namespace
+
 void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const GarageTuner& dials, bool onPro) {
     using D = TunerDial;
     const auto at = [&dials](D dial) -> std::optional<double> {
@@ -446,14 +467,22 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
     if (const auto value = at(D::BrakeBiasPct); value && brakes.frontShare >= 0.05) {
         const double wanted = clamp(clamp(*value / 100.0, 0.45, 0.88), js::min(0.3, brakes.frontShare),
                                     js::max(0.88, brakes.frontShare));
-        setup.brakeShareSteps = (wanted - brakes.frontShare) / brakes.shareStep;
+        setup.brakeShareSteps = (wanted - brakes.frontShare) / brakes.shareStep - stepsOfMode(car, setup);
     }
     // Only brakes worked by wire can move their share as the pedal goes down
     if (const auto value = at(D::BrakeMigrationPct); value && brakes.byWire)
         setup.brakeMigration = clamp(*value / 100.0, 0.0, 0.06);
     if (const auto value = at(D::EngineMap))
         setup.engineMap = level(*value, 1, 5);
-    if (car.hybrid) {
+    if (car.differential.dialsUntil) {
+        if (const auto value = at(D::DiffEntry))
+            setup.coastLock = level(*value, 1, 12);
+        if (const auto value = at(D::DiffMid))
+            setup.midLock = level(*value, 1, 12);
+        if (const auto value = at(D::DiffExit))
+            setup.powerLock = level(*value, 1, 12);
+    }
+    if (car.hybrid && !car.hybrid->formula) {
         if (const auto value = at(D::MotorDeployKw))
             setup.motorDrive = car.hybrid->driveDial.nearest(*value);
         if (const auto value = at(D::RegenKw))
@@ -468,8 +497,9 @@ GarageTuner DrivenCar::tuner() const {
 GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetup& setup) {
     using D = TunerDial;
     const BrakeData& brakes = car.brakes;
-    const double share = clamp(brakes.frontShare + brakes.shareStep * setup.brakeShareSteps,
-                               js::min(0.3, brakes.frontShare), js::max(0.88, brakes.frontShare));
+    const double share =
+        clamp(brakes.frontShare + brakes.shareStep * (stepsOfMode(car, setup) + setup.brakeShareSteps),
+              js::min(0.3, brakes.frontShare), js::max(0.88, brakes.frontShare));
     GarageTuner out;
     const auto put = [&out](D dial, double value) { out[static_cast<std::size_t>(dial)] = value; };
     put(D::TractionLevel, aids.traction);
@@ -480,7 +510,12 @@ GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetu
     put(D::BrakeBiasPct, js::fixed(share * 100.0, 1));
     put(D::BrakeMigrationPct, js::fixed(setup.brakeMigration.value_or(brakes.migration.most) * 100.0, 1));
     put(D::EngineMap, setup.engineMap);
-    if (const std::optional<HybridData>& hybrid = car.hybrid) {
+    if (const DifferentialData& plates = car.differential; plates.dialsUntil) {
+        put(D::DiffEntry, setup.coastLock.value_or(plates.in));
+        put(D::DiffMid, setup.midLock.value_or(plates.middle));
+        put(D::DiffExit, setup.powerLock.value_or(plates.out));
+    }
+    if (const std::optional<HybridData>& hybrid = car.hybrid; hybrid && !hybrid->formula) {
         put(D::MotorDeployKw, setup.motorDrive.value_or(hybrid->driveDial.start()));
         put(D::RegenKw, setup.motorCharge.value_or(hybrid->chargeDial.start()));
     }
@@ -498,7 +533,7 @@ void DrivenCar::putAt(double s, double lateral, double speed, bool keepTyres) {
 void DrivenCar::put(GroundPoint where, double heading, double s, double speed, bool keepTyres) {
     carried_.reset();
     vehicle_.endCarry();
-    near_ = s;
+    near_ = nearInStep_ = s;
     vehicle_.place(where, heading, speed, keepTyres);
     if (restsInNeutral && !autopilotDrives && speed <= kAtRest)
         vehicle_.state().drive.gear = 0;
@@ -513,6 +548,8 @@ void DrivenCar::settle(bool inPits) {
     steering_ = 0.0;
     lastWheel_.reset();
     shifts_ = {};
+    boost_ = 0.0;
+    pushes_ = false;
     electronics_.reset(vehicle_);
     autopilot_.reset();
     along_ = 0.0;
@@ -701,6 +738,9 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         autopilotIdle_ += driven;
     }
 
+    choosePower(input.push, driven);
+
+    shifts_.flaps = shifts_.flaps || input.flaps;
     shifts_.up = shifts_.up || input.shiftUp;
     shifts_.down = shifts_.down || input.shiftDown;
     shifts_.neutral = shifts_.neutral || input.neutral;
@@ -729,6 +769,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     const double from = wheel ? lastWheel_.value_or(*to) : 0.0;
     for (int k = 0; k < steps; k++) {
         DriverInput now;
+        bool limited = false;
         if (autopilotDrives) {
             // It holds nothing while the autopilot drives, so a hand-back starts from the centre
             assist_.reset();
@@ -741,6 +782,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
                 now.neutral = false;
                 now.select = restsInNeutral && gears.gear == 0 ? 1 : 0;
             } else if (limiter && std::isfinite(*limiter) && *limiter > 0.0) {
+                limited = true;
                 const LimitedPedals held = limitedPedals(vehicle_.speed(), *limiter, now.throttle, now.brake);
                 now.throttle = held.throttle;
                 now.brake = held.brake;
@@ -748,6 +790,7 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
                     now.ignition = 0.0;
             }
         }
+        now.flaps = (now.flaps || shifts.flaps) && !heldOnGrid && !limited;
         now.shiftUp = shifts.up && !heldOnGrid;
         now.shiftDown = shifts.down && !heldOnGrid;
         if (keptOnGrid) {
@@ -780,6 +823,30 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     timer_.update(place_.s, place_.forwards, driven);
     place_.offTrack = judgeLimits(driven);
     timer_.look(place_.forwards, place_.offTrack && !judgedLater);
+}
+
+bool DrivenCar::startBoost() {
+    /// J
+    constexpr double kLeast = 200'000.0;
+    constexpr double kLasts = 8.0;
+    if (!vehicle_.car().hybrid || !(vehicle_.state().drive.battery > kLeast) || boostRests_ > 0.0)
+        return false;
+    boost_ = kLasts;
+    return true;
+}
+
+void DrivenCar::choosePower(bool held, double seconds) {
+    constexpr double kRests = 4.0;
+    boostRests_ = js::max(0.0, boostRests_ - seconds);
+    if (boost_ > 0.0 && seconds > 0.0) {
+        boost_ = js::max(0.0, boost_ - seconds);
+        if (boost_ == 0.0)
+            boostRests_ = kRests;
+    }
+    const std::optional<HybridData>& hybrid = vehicle_.car().hybrid;
+    const Drivetrain& drive = vehicle_.state().drive;
+    pushes_ = hybrid && (held || boost_ > 0.0) && (drive.battery > 0.0 || drive.turboMotor > 0.0);
+    vehicle_.setup.energyMode = pushes_ ? EnergyMode::Push : energyMode_;
 }
 
 DriverInput DrivenCar::playerInput(const PlayerInput& input, std::optional<double> direct) {
@@ -892,7 +959,9 @@ void DrivenCar::burnFuel(double throttle) {
 
 double DrivenCar::fuelFlow() const {
     const CarData& car = vehicle_.car();
-    return car.fuelPerSpeed ? (vehicle_.engineRpm() / 1000.0) * *car.fuelPerSpeed * kFuelDensity : car.fuelFlow;
+    return car.fuelPerSpeed ? (vehicle_.engineRpm() / 1000.0) * *car.fuelPerSpeed * kFuelDensity
+           : fuelForSpeed_  ? fuelForSpeed_->at(vehicle_.engineRpm())
+                            : car.fuelFlow;
 }
 
 std::size_t DrivenCar::engineMap() const {

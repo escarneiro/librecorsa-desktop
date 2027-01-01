@@ -97,7 +97,9 @@ const char* idOf(CarDial dial) {
 }
 
 MotorSteps motorStepsOf(const CarData& car) {
-    return car.hybrid ? MotorSteps{car.hybrid->driveDial.steps, car.hybrid->chargeDial.steps} : MotorSteps{};
+    return car.hybrid && !car.hybrid->formula
+               ? MotorSteps{car.hybrid->driveDial.steps, car.hybrid->chargeDial.steps}
+               : MotorSteps{};
 }
 
 std::vector<CarDial> carDials(const GarageTuner& tuner, bool presets, const MotorSteps& motor) {

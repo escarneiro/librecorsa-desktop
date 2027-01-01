@@ -150,7 +150,7 @@ compared with what the web version gives for the same inputs.
 - **Cars and circuits**: browsers with search, filters and favourites, over the built-in car and circuit and your
   mods, with the cars' liveries, instruments and lamps. Cars converted in the game can be driven. Of those converted on the
   command line, the ones on the base of the Scirocco (`vw-scirocco-gtx`) of the Skylines (`nissan-r33-jgtc`,
-  `nissan-r32-jtcc`), of the GT3 cars (`amg-gt3`, `lc-gt3`) or of the LC-LMDH (`lc-lmdh`) can; others are listed only.
+  `nissan-r32-jtcc`), of the GT3 cars (`amg-gt3`, `lc-gt3`), of the LC-LMDH (`lc-lmdh`) or of the LC25 (`lc25`) can; others are listed only.
 - **Mods**: a panel on the title screen that imports packages (.zip or folder), [converts Assetto Corsa's and Speed Dreams'
   cars and circuits](#adding-cars-and-circuits), switches mods on and off, removes them, and lets you choose their folder.
 

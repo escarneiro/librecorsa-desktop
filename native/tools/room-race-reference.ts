@@ -320,6 +320,8 @@ for (let n = 0; n < races; n++) {
       // By its id: the web names it by a code that another car may have too
       const owed = (race as unknown as { passJudge: { first(): { id: string } | null } }).passJudge.first()?.id;
       const st: Status | null = car.kept ? null : race.status(frame, car.speed);
+      // Before the others' next packets, as the picture is
+      const mayOpen = !car.looksOn && race.raceRulesActive && race.detectionEarnedFor({ overtakingRules: "drs-rear" });
       const said = race.progress();
       // What the others will hear, some of it late
       const v = car.speed;
@@ -402,6 +404,7 @@ for (let n = 0; n < races; n++) {
           for (const side of [st.splits?.ahead, st.splits?.behind]) y.push(num(side?.gapS), num(side?.changeS));
           // (the web leaves the flag up for one who has given up under it)
           y.push(st.blueFlag === undefined || gaveUp ? 0 : st.blueFlagWarn ? 2 : 1);
+          y.push(mayOpen ? 1 : 0);
           for (const m of st.raceControl ?? []) {
             if (m.id >= 100_000) {
               // A steward's or the director's, by its number, with the seconds of what follows a warning; this player's own

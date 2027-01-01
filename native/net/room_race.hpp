@@ -9,6 +9,7 @@
 #include "net/steward/race_flags.hpp"
 #include "net/steward/road_yellow.hpp"
 #include "sim/flags.hpp"
+#include "sim/flap_race.hpp"
 #include "sim/lap_clock.hpp"
 #include "sim/online_contact.hpp"
 #include "sim/race.hpp"
@@ -243,6 +244,8 @@ private:
         LapLog log;
         /// It has said something of this race
         bool heard = false;
+        /// For the last time (s)
+        double heardAt = 0.0;
         bool inPits = false;
         /// Raises no flag: off the track, a danger, silent
         bool exempt = false;
@@ -263,6 +266,8 @@ private:
     int mostLaps() const;
     bool onOpeningLap(double distance) const;
     std::vector<Racer> field() const;
+    /// The player would, at a detection point
+    bool earnsFlaps() const;
     void judgeBlue(const std::vector<Racer>& field);
     void judgeFormation(const std::vector<Racer>& ordered);
     void reportFinish();

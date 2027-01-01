@@ -253,6 +253,14 @@ inline const Fields& fields() {
         add("extra.steeringMean", [](S s) { return s.steering.mean + 0.0; });
         add("extra.battery", [](S s) { return s.drive.battery; });
         add("extra.motorTorque", [](S s) { return s.drive.motorTorque + 0.0; });
+        add("extra.lapDriven", [](S s) { return s.drive.lapDriven; });
+        add("extra.lapCharged", [](S s) { return s.drive.lapCharged; });
+        add("extra.turboMotor", [](S s) { return s.drive.turboMotor + 0.0; });
+        add("extra.startsOff", [](S s) { return s.drive.startsOff; });
+        add("extra.flaps", [](S s) { return s.flaps.open; });
+        add("extra.flapsOpening", [](S s) { return s.flaps.opening; });
+        add("extra.flapsMay", [](S s) { return s.flaps.available; });
+        add("extra.flapsKept", [](S s) { return s.flaps.kept.has_value(); });
         add("extra.electric", [](S s) { return s.drive.electric; });
         for (std::size_t k = 0; k < 4; k++)
             add("extra.plankWear[" + std::to_string(k) + "]", [k](S s) { return s.skidWear[k]; });

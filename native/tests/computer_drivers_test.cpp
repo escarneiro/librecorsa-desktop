@@ -1189,6 +1189,118 @@ TEST_CASE("computer drivers: an autopilot with a field's dials drives as in the 
     CHECK(drives > 20);
 }
 
+TEST_CASE("computer drivers: a race's flaps open for who is close, from the leader's third lap, and not in "
+          "the wet") {
+    const Circuit circuit = circuitOf("pad");
+    const lcd::Track& track = *circuit.track;
+    std::vector<std::unique_ptr<lcd::DrivenCar>> cars;
+    constexpr std::size_t kCars = 7;
+    for (std::size_t i = 0; i < kCars; i++)
+        cars.push_back(std::make_unique<lcd::DrivenCar>(lcd::ownCar("lc25"), track, circuit.ground.get(),
+                                                        circuit.walls.get()));
+    lcd::DriverField field(track);
+    // Many of them, so that some are close
+    for (std::size_t i = 0; i + 1 < kCars; i++)
+        field.add(*cars[i], lcd::driverProfiles()[i], 95.0);
+    lcd::Weather dry(track.length(), lcd::Weather::Start{});
+    lcd::Weather::Told rained = dry.told();
+    rained.water = 2.0;
+    lcd::Weather wet(track.length(), rained);
+    lcd::Race race(field, track);
+    lcd::RaceSetup setup;
+    setup.laps = 40;
+    setup.fuel = false;
+    race.start(setup, 4, &dry, cars.back().get());
+    cars.back()->autopilotDrives = true;
+    cars.back()->autopilot().pace = 1.0;
+    const auto distance = [&](std::size_t car) {
+        return (car + 1 < kCars ? field.drivers()[car]->clock() : field.playerClock()).distance();
+    };
+    const auto leaderLaps = [&] {
+        double lead = 0.0;
+        for (std::size_t i = 0; i < kCars; i++)
+            lead = std::max(lead, distance(i));
+        return std::floor(lead / track.length());
+    };
+    std::vector<lcd::RaceCall::Note> notes;
+    int opened = 0;
+    std::array<std::uint64_t, kCars> earned{};
+    int tooSoon = 0;
+    int tooFar = 0;
+    int inTheWet = 0;
+    int wronglyBarred = 0;
+    double rainsFrom = 0.0;
+    double driesFrom = 0.0;
+    double freeFrom = 0.0;
+    for (int step = 0; step < 500 * 420 && freeFrom == 0.0; step++) {
+        // Rain for a lap, once somebody has used them
+        if (rainsFrom == 0.0 && opened > 0)
+            rainsFrom = leaderLaps() + 1.0;
+        const bool rains = rainsFrom > 0.0 && leaderLaps() >= rainsFrom && leaderLaps() < rainsFrom + 1.0;
+        if (rainsFrom > 0.0 && driesFrom == 0.0 && leaderLaps() >= rainsFrom + 1.0)
+            driesFrom = leaderLaps();
+        if (!race.holdsPlayer())
+            cars.back()->drive(0.002, {});
+        race.drive(0.002, rains ? &wet : &dry);
+        for (const lcd::RaceCall& call : field.calls())
+            if (call.note != lcd::RaceCall::Note::None) {
+                notes.push_back(call.note);
+                if (call.note == lcd::RaceCall::Note::FlapsFree)
+                    freeFrom = leaderLaps();
+            }
+        const bool locked = driesFrom > 0.0 && freeFrom == 0.0;
+        const bool calm = field.yellows().zones().empty() && !field.safetyCar().isOut();
+        for (std::size_t i = 0; i < kCars; i++) {
+            if (cars[i]->vehicle().flapRules.barred != (rains || locked) && (calm || rains || locked))
+                wronglyBarred++;
+            const lcd::Flaps& flaps = cars[i]->vehicle().state().flaps;
+            if (flaps.opening && leaderLaps() < 2.0)
+                tooSoon++;
+            if ((rains || locked) && flaps.available)
+                inTheWet++;
+            if (flaps.earned & ~earned[i]) {
+                double apart = track.length();
+                for (std::size_t other = 0; other < kCars; other++)
+                    if (const double d =
+                            std::fmod(distance(other) - distance(i) + 50.0 * track.length(), track.length());
+                        other != i && d > 0.0)
+                        apart = std::min(apart, d);
+                // By how fast it is now: about the second, never far from it
+                if (apart > 1.6 * std::max(5.0, cars[i]->place().forwards))
+                    tooFar++;
+                opened++;
+            }
+            earned[i] = flaps.earned;
+        }
+    }
+    CAPTURE(leaderLaps());
+    CHECK(tooSoon == 0);
+    CHECK(tooFar == 0);
+    // The step in which the rain begins still had the last one's word
+    CHECK(inTheWet <= static_cast<int>(kCars));
+    CHECK(opened > 0);
+    using Note = lcd::RaceCall::Note;
+    CHECK(notes == std::vector{Note::FlapsShut, Note::FlapsSoon, Note::FlapsFree});
+    CHECK(freeFrom == driesFrom + 2.0);
+    // The same at each change of the weather
+    CHECK(wronglyBarred <= 3 * static_cast<int>(kCars));
+
+    // The gaps are times at the same place
+    for (std::size_t i = 0; i < kCars; i++)
+        CHECK(field.splits().timeAt(i, 1000.0));
+
+    // The next race begins without the last one's rain
+    for (int step = 0; step < 10; step++)
+        race.drive(0.002, &wet);
+    CHECK(cars[0]->vehicle().flapRules.barred);
+    race.start(setup, 5, &dry, cars.back().get());
+    for (int step = 0; step < 500 * 12; step++)
+        race.drive(0.002, &dry);
+    CHECK(!race.holdsPlayer());
+    CHECK_FALSE(cars[0]->vehicle().flapRules.barred);
+    CHECK_FALSE(cars.back()->vehicle().flapRules.barred);
+}
+
 TEST_CASE("computer drivers: each start of a race begins the weather and the road's rubber again") {
     const Circuit circuit = circuitOf("pad");
     lcd::DriverField field(*circuit.track);

@@ -168,6 +168,12 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
         powerCapForSpeed_.emplace(*car_.engine.powerCapForSpeed);
     if (const std::optional<HybridData>& hybrid = car_.hybrid)
         motor_.emplace(Curve(hybrid->drive), Curve(hybrid->charge), Curve(hybrid->forGear));
+    if (motor_ && car_.hybrid->formula) {
+        for (const FormulaEnergy::Mode& mode : car_.hybrid->formula->modes)
+            motor_->forSpeed.emplace_back(mode.forSpeed);
+        if (car_.hybrid->formula->onTurbo)
+            motor_->exhaust.emplace(car_.hybrid->formula->onTurbo->forSpeed);
+    }
     chargeBattery();
     for (const CurvePoint& point : car_.engine.power)
         peakPower_ = js::max(peakPower_, point.y);
@@ -350,6 +356,13 @@ void Vehicle::clearMovement() {
         chargeBattery();
     if (std::isfinite(before.motorShare))
         state_.drive.motorShare = before.motorShare;
+    if (std::isfinite(before.lapDriven + before.lapCharged)) {
+        state_.drive.lapDriven = before.lapDriven;
+        state_.drive.lapCharged = before.lapCharged;
+    }
+    // What it last heard of them stands until the next step, as in the web version
+    state_.flaps = Flaps{.available = state_.flaps.available};
+    state_.lapPlace = std::numeric_limits<double>::quiet_NaN();
     state_.drive.engineSpeed = car_.engine.idle * kFromRpm;
     state_.drive.moreBoosts.resize(car_.engine.moreTurbos.size());
     state_.air = AirForces{};
@@ -372,6 +385,8 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     state_.position = {where.x, height + car_.chassis.gravityHeight + setup.rideHeight, where.z};
     clearMovement();
     state_.drive.paceBefore = speed * 3.6;
+    state_.drive.startsOff =
+        speed <= 0.1 && car_.hybrid && car_.hybrid->formula && car_.hybrid->formula->startsAt > 0.0;
     resetControls();
     if (!keepTyres || !tyresAreSane())
         resetTyres();
@@ -527,6 +542,7 @@ void Vehicle::step(const DriverInput& given) {
     const double asked = -input.steer * lock();
     askedRate_ = std::isfinite(lastAsked_) ? (asked - lastAsked_) / kVehicleStep : 0.0;
     lastAsked_ = asked;
+    followLap(input);
     shift(input);
     runControls(input);
     state_.walls.inStep = false;
@@ -567,6 +583,24 @@ void Vehicle::step(const DriverInput& given) {
     else if (count % 4 == 0)
         heat(4.0 * kVehicleStep);
     finishStep(before);
+}
+
+void Vehicle::startLapEnergy() {
+    state_.drive.lapDriven = 0.0;
+    state_.drive.lapCharged = 0.0;
+}
+
+void Vehicle::followLap(const DriverInput& input) {
+    const double before = state_.lapPlace;
+    const Vector3& at = state_.position;
+    if (findsLap && std::isfinite(at.x) && std::isfinite(at.z)) {
+        state_.lapPlace = findsLap({at.x, at.z});
+        if (before > 0.9 && state_.lapPlace < 0.1)
+            startLapEnergy();
+    }
+    if (const std::optional<FlapData>& data = car_.aero.flaps)
+        state_.flaps.move(*data, flapRules, before, state_.lapPlace, static_cast<bool>(findsLap),
+                          input.throttle, input.brake, surroundings.wetness, kVehicleStep);
 }
 
 void Vehicle::finishStep(const Vector3& before) {
