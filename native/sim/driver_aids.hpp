@@ -37,6 +37,9 @@ public:
     double traction() const { return traction_; }
     double brakes() const { return leastBraking_; }
 
+    /// How far the steering was turned at the last picture, of its lock
+    double steering = 0.0;
+
 private:
     void limitSpin(DriverInput& input, const Vehicle& vehicle, const AidDials& dials, double sideways);
     void limitLocking(DriverInput& input, const Vehicle& vehicle, const AidDials& dials, double along);

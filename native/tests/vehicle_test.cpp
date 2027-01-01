@@ -127,6 +127,10 @@ void setUp(Vehicle& v, const Json& drive) {
     setup.read("frontDuctSteps", v.setup.frontDuctSteps);
     setup.read("rearDuctSteps", v.setup.rearDuctSteps);
     setup.read("radiatorSteps", v.setup.radiatorSteps);
+    if (drive.contains("setup") && drive["setup"].contains("motorDrive")) {
+        v.setup.motorDrive = drive["setup"]["motorDrive"].get<double>();
+        v.setup.motorCharge = drive["setup"]["motorCharge"].get<double>();
+    }
     if (drive.contains("setup") && drive["setup"].contains("blankets"))
         v.setup.blankets = drive["setup"]["blankets"].get<bool>();
 
@@ -282,6 +286,8 @@ void follow(const Json& drive) {
     const double speed = drive.value("at", Json::object()).value("speed", 0.0);
     v.place(place, heading, speed);
     v.state().position.y += drive.value("lift", 0.0);
+    if (drive.contains("charge"))
+        v.state().drive.battery = drive.at("charge").get<double>() * car.hybrid.value().capacity;
 
     const Json& names = reference().at("fields");
     std::vector<const Read*> hashed;

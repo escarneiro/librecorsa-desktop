@@ -13,6 +13,7 @@ import path from "node:path";
 import * as THREE from "three";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { F12007_SIM_PROFILE } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { KA100_KART_SIM_PROFILE } from "../../src/lib/sim/kart/Ka100Sim";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
@@ -142,6 +143,24 @@ Object.assign(CARS.braked.config.awd!.centre, { overrunTorqueNm: 450 });
 /** With all that `simpler` takes away: a power cap, ram air, coolant, and what is left of a wake and of damage */
 CARS.amg = JSON.parse(JSON.stringify(AMG_GT3_SIM_PROFILE)) as CarSimProfile;
 CARS.lc = JSON.parse(JSON.stringify(LC_GT3_SIM_PROFILE)) as CarSimProfile;
+/** A hybrid whose plank wears. JSON has no infinity, which its energy for a lap is */
+const clone = (profile: CarSimProfile): CarSimProfile => {
+  const out = JSON.parse(JSON.stringify(profile)) as CarSimProfile;
+  Object.assign(out.config.ers, { deployPerLapJ: Infinity, harvestPerLapJ: Infinity });
+  return out;
+};
+CARS.lmdh = clone(LC_LMDH_SIM_PROFILE);
+/** Another one: nothing caps its power, its motor helps by the gear and from a speed on, and its brakes work by a pipe */
+CARS.hybrid = clone(LC_LMDH_SIM_PROFILE);
+{
+  const c = CARS.hybrid.config as unknown as Record<string, Loose>;
+  delete c.engine.outputPowerCap;
+  delete c.ers.mguDemandFilter;
+  delete c.ers.pitLaneElectric;
+  Object.assign(c.ers, { deployVsGear: [[1, 0.3], [3, 0.8], [6, 1]], torqueLut: [[0, 90], [4000, 160], [9000, 110]], coastLut: [[0, 150], [5000, 280], [9000, 200]], ERS_MAX_CHARGE: 400_000 });
+  Object.assign(c.hybridDials, { minDeploySpeedKmh: 80, socTarget: 0.8 });
+  c.brakes.brakeByWire = false as never;
+}
 /** The same on a car with a map of ride heights and a turbo, each of them larger than on any real one */
 CARS.mapped = structuredClone(CARS.r33);
 Object.assign(CARS.mapped.config.aero, {
@@ -150,7 +169,7 @@ Object.assign(CARS.mapped.config.aero, {
 });
 Object.assign(CARS.mapped.config.engine, { ramAirGainPerKPa: 0.03, outputPowerCap: { curve: [[2000, 90], [5000, 210], [6500, 260], [7500, 180], [8500, 20]] } });
 /** Not for the drives by chance, which would all change with them */
-const LATER = ["amg", "lc", "mapped", "loose", "three", "threeInLaw", "braked"];
+const LATER = ["lmdh", "hybrid", "amg", "lc", "mapped", "loose", "three", "threeInLaw", "braked"];
 /** In `test-content/`, so not in the file */
 const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
 
@@ -163,6 +182,8 @@ interface Setup {
   rideHeight?: number; frontToe?: number; rearToe?: number; brakeShareSteps?: number; frontDucts?: number; rearDucts?: number; engineBraking?: number;
   engineMap?: number; coastLock?: number; powerLock?: number; automaticClutch?: boolean; automaticGearbox?: boolean; blankets?: boolean; coldStart?: boolean; wastegate?: number;
   frontDuctSteps?: number; rearDuctSteps?: number; radiatorSteps?: number;
+  /** Of a hybrid's motor (kW) */
+  motorDrive?: number; motorCharge?: number;
 }
 type Point = [number, number, number];
 interface Layer {
@@ -184,6 +205,8 @@ interface Drive {
   at?: { s?: number; lateral?: number; turn?: number; speed?: number; x?: number; z?: number };
   /** Lifts the car after placing it (m) */
   lift?: number;
+  /** Of a hybrid's battery, when the drive begins */
+  charge?: number;
   fuel?: number;
   setup?: Setup;
   realism?: { tyreWear?: number; tyreHeat?: number; wet?: number };
@@ -562,6 +585,32 @@ DRIVES.push(
     return { ...d, car: (["amg", "lc", "mapped"] as const)[i % 3], setup: { ...d.setup, frontDuctSteps: from(-3, 4), rearDuctSteps: from(-3, 4), radiatorSteps: from(-9, 5) } };
   }),
 );
+/** The pits' road for 60 m, and then the circuit's */
+const PITS: Layer[] = [
+  { surface: "pitlane", faces: [[[-10, 0, -20], [-10, 0, 60], [10, 0, 60], [10, 0, -20]]] },
+  { surface: "road", faces: [[[-10, 0, 60], [-10, 0, 900], [10, 0, 900], [10, 0, 60]]] },
+];
+const WEAVE: Course = [[0, 0], [2, 0.1], [5, -0.15], [8, 0.1], [12, 0]];
+DRIVES.push(
+  { name: "a hybrid off the line and through the gears", car: "lmdh", seconds: 26, fuel: 40, inputs: { throttle: [[0, 1], [18, 1], [18.05, 0], [22, 0], [22.1, 1]], brake: [[0, 0], [18.1, 0], [18.3, 1], [21.5, 0.6], [22, 0]] } },
+  { name: "a hybrid's wheels spinning", car: "lmdh", seconds: 12, around: { grip: [0.5, 0.5, 0.4, 0.3] }, inputs: { throttle: [[0, 1], [9, 1], [9.05, 0.3], [11, 1]], steer: WEAVE } },
+  { name: "traction control on a hybrid", car: "lmdh", seconds: 14, at: { speed: 15 }, inputs: { throttle: [[0, 1]], steer: WEAVE, ignition: [[0, 1], [1, 1], [1.1, 0.9], [2, 0.7], [2.1, 1], [3, 0.5], [3.1, 0.1], [4, 0.1], [4.2, 0.85], [6, 0.95], [6.1, 0], [6.5, 0.8], [8, 0.78], [9, 1], [10, 0.6]] } },
+  { name: "a hybrid with a nearly empty battery", car: "lmdh", seconds: 20, charge: 0.01, at: { speed: 40 }, inputs: { throttle: [[0, 1], [9, 1], [9.1, 0], [12, 0], [12.1, 1]], brake: [[0, 0], [9.1, 0], [9.3, 0.5], [11.8, 0.5], [12, 0]], steer: WEAVE }, again: { at: 17, speed: 30, keepTyres: true } },
+  { name: "a hybrid brakes on a full battery", car: "lmdh", seconds: 10, charge: 0.999, at: { speed: 75 }, inputs: { brake: [[0, 0], [0.2, 0.06], [1, 0.2], [2, 1], [5, 1]], steer: [[0, 0.02]] } },
+  { name: "a hybrid brakes in the wet", car: "lmdh", seconds: 14, tyres: "wet", charge: 0.4, at: { speed: 65 }, around: { water: 0.5, wetness: 0.8 }, inputs: { throttle: [[0, 0], [7, 0], [7.1, 0.8]], brake: [[0, 0.1], [3, 0.5], [6.9, 0.2], [7, 0]], steer: WEAVE } },
+  { name: "out of the pits on the motor", car: "lmdh", seconds: 20, model: PITS, inputs: { throttle: [[0, 0], [0.5, 0.6], [4, 0.6], [4.5, 0.12], [9, 0.12], [10, 1]] } },
+  { name: "out of the pits on the motor, in a hurry", car: "lmdh", seconds: 9, model: PITS, inputs: { throttle: [[0, 1]] } },
+  { name: "the motor in the pits, and a stop", car: "lmdh", seconds: 14, model: PITS, charge: 0.103, inputs: { throttle: [[0, 0.3], [3, 0.3], [3.1, 0], [6, 0.5], [9, 1]], brake: [[0, 0], [3.2, 0], [3.4, 0.5], [5.8, 0.5], [5.9, 0]] }, again: { at: 12, speed: 3, keepTyres: true } },
+  { name: "a hybrid's own clutch pedal and gears", car: "lmdh", seconds: 10, setup: MANUAL, model: PITS, shifts: [[3, "up"], [5, "up"], [7, "neutral"], [8, "down"]], inputs: { clutch: [[0, 1], [0.4, 1], [2, 0], [2.9, 0], [3, 1], [3.3, 0], [7.9, 1], [8.5, 0]], throttle: [[0, 0.6], [1, 0.8], [6, 0.8], [6.1, 0], [8, 0.6]] } },
+  { name: "the motor's dials turned down", car: "lmdh", seconds: 12, charge: 0.6, at: { speed: 35 }, setup: { motorDrive: 0, motorCharge: 60 }, inputs: { throttle: [[0, 1], [6, 1], [6.1, 0], [9, 0.5]], brake: [[0, 0], [6.2, 0], [6.4, 0.7], [8.8, 0.7], [9, 0]], steer: WEAVE } },
+  { name: "a hybrid's plank on the road", car: "lmdh", seconds: 14, track: "hilly", at: { s: 300, speed: 60 }, fuel: 70, setup: { rideHeight: -0.018, motorDrive: 50, motorCharge: 200 }, inputs: { throttle: [[0, 1], [9, 0.5]], brake: [[0, 0], [10, 0], [10.2, 1]], steer: WEAVE } },
+  { name: "a hybrid dropped on its plank", car: "lmdh", seconds: 4, lift: 0.5, at: { speed: 30 }, inputs: { throttle: [[0, 0.5]], steer: [[0, 0.2]] }, again: { at: 3, speed: 10, keepTyres: false } },
+  { name: "another hybrid up and down the gears", car: "hybrid", seconds: 24, inputs: { throttle: [[0, 1], [12, 1], [12.1, 0], [16, 0], [16.1, 1]], brake: [[0, 0], [12.2, 0], [12.4, 0.8], [15.8, 0.8], [16, 0]], steer: WEAVE, ignition: [[0, 1], [17, 1], [17.1, 0.8], [19, 0.3], [19.1, 1]] } },
+  ...Array.from({ length: 24 }, (_, i): Drive => {
+    const d = randomDrive(300 + i);
+    return { ...d, car: i % 3 === 2 ? "hybrid" : "lmdh", charge: pick([1, 0.005, from(0, 1)]), setup: { ...d.setup, motorDrive: pick([0, 20, 40, 50]), motorCharge: pick([0, 60, 170, 200]) }, ...(i % 4 === 3 ? { track: undefined, model: PITS } : {}) };
+  }),
+);
 
 // ---- Driving them
 
@@ -598,7 +647,7 @@ const LEFT_OUT = [
   "vehicle.mapAero",
   "telemetry.clutch", "telemetry.downforceN", "telemetry.dragN", "telemetry.aeroHeight", "telemetry.AERO_BALANCE", "telemetry.LSD_LOCKING_TORQUE",
   "vehicle.stepIcePowerSumW", "vehicle.stepShaftPowerSumW", "vehicle.stepPowerSamples", "vehicle.ffbS", "vehicle.aiStepTick", "vehicle.rearKinKey", "vehicle.diffActivePhase", "vehicle.lastStepTimeS",
-  "vehicle.probeElapsedS", /* in the gauge's boost and the torque */ "vehicle.extraTurboBoosts", "vehicle.timeAccumulator", "vehicle.autoClutch", "vehicle.pitEvPrevKmh", "vehicle.wallContactStep", "vehicle.wallImpactStep", "input.",
+  "vehicle.probeElapsedS", /* in the gauge's boost and the torque */ "vehicle.extraTurboBoosts", /* of a hybrid, as `extra.` */ "vehicle.ersEnergyJ", "vehicle.mgukTorque", "vehicle.electricOnly", "vehicle.plankWearMm", "vehicle.pitEvFired", "vehicle.pitEvSteadyS", "vehicle.mguShareFiltered", "vehicle.ersOmegaStep", /* what a lap may use */ "vehicle.lapDeployJ", "vehicle.lapHarvestJ", "vehicle.lapBrakeHarvestJ", /* for telemetry */ "vehicle.plankLog", "vehicle.plankGroundRef", "vehicle.timeAccumulator", "vehicle.autoClutch", "vehicle.pitEvPrevKmh", "vehicle.wallContactStep", "vehicle.wallImpactStep", "input.",
 ];
 
 /** What is hashed, besides the wheels and what `run` adds. `tests/vehicle_fields.hpp` knows them all. */
@@ -673,6 +722,8 @@ function run(d: Drive) {
   v.engineBrakingScale = s.engineBraking ?? 1;
   v.engineMap = s.engineMap ?? 1;
   v.turboWastegateScale = s.wastegate ?? 1;
+  v.motorDeployKw = s.motorDrive ?? v.motorDeployKw;
+  v.regenKw = s.motorCharge ?? v.regenKw;
   v.coolingSteps = { brakeDuctFront: s.frontDuctSteps ?? 0, brakeDuctRear: s.rearDuctSteps ?? 0, radiator: s.radiatorSteps ?? 0 };
   if (s.coastLock !== undefined) v.diffEntryLevel = s.coastLock;
   if (s.powerLock !== undefined) v.diffExitLevel = s.powerLock;
@@ -707,6 +758,7 @@ function run(d: Drive) {
   v.refreshStaticGeometry();
   v.reset(place.x, place.z, place.heading, d.at?.speed ?? 0);
   v.position.y += d.lift ?? 0;
+  if (d.charge !== undefined) v.ersEnergyJ = d.charge * profile.config.ers.ERS_MAX_CHARGE;
 
   const strings: string[] = [];
   const reader = new StateReader(strings);
@@ -719,6 +771,11 @@ function run(d: Drive) {
   reader.value("extra.ownShiftS", () => own.manualShift.timerS);
   reader.value("extra.wallContact", () => v.telemetry.wallContact);
   reader.value("extra.wallImpactMs", () => v.telemetry.wallImpactMs);
+  const motor = v as unknown as { mgukTorque: number };
+  reader.value("extra.battery", () => (profile.hasErs ? v.ersEnergyJ : 0));
+  reader.value("extra.motorTorque", () => (profile.hasErs ? motor.mgukTorque + 0 : 0));
+  reader.value("extra.electric", () => v.electricOnly);
+  for (let k = 0; k < 4; k++) reader.value(`extra.plankWear[${k}]`, () => v.plankWearMm[k]);
   for (const w of v.wheels) {
     reader.value(`extra.${w.name}.kerbFeel`, () => kerbHitLevel(w.kerbHit, 4000));
     for (let k = 0; k < 16; k++) reader.value(`extra.${w.name}.around[${k}]`, () => w.circumferentialWear[k]);

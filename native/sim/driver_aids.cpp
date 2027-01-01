@@ -202,8 +202,14 @@ void DriverAids::limitSpin(DriverInput& input, const Vehicle& vehicle, const Aid
     }
     const double forSlide = slideGain > 0.0 ? slideGain * js::max(0.0, slide - slideFrom) : 0.0;
     const ElectronicsData::Tightening& tight = data.tightening;
-    const double cornering = js::max(
+    double cornering = js::max(
         tight.least, 1.0 - tight.gain * js::pow(std::abs(sideways) / kGravity, tight.exponent) - forSlide);
+    if (data.steered) {
+        const ChassisData& chassis = vehicle.car().chassis;
+        const double turned = std::abs(steering) * chassis.steeringLock * chassis.steeringRatio;
+        cornering = js::max(tight.least, cornering * (1.0 - (1.0 - data.steered->least) * lightness *
+                                                                js::min(1.0, turned / data.steered->full)));
+    }
 
     double wanted = setting * aim.scale * cornering;
     // The player's on a car that raced without traction control

@@ -1,6 +1,7 @@
 #include "core/jsmath.hpp"
 #include "sim/vehicle_parts.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace lcd {
@@ -111,6 +112,10 @@ void Vehicle::pushByWings(double time, const Air& air) {
     double frontDown = 0.0;
     const Opened open = opened();
     double drag = (aero.drag + open.drag) * air.drag;
+    const bool byParts =
+        std::ranges::any_of(aero.wings, [](const WingData& wing) { return wing.dragHeight.has_value(); });
+    const double bodyHeight = aero.dragHeight.value_or(0.0);
+    double moment = drag * bodyHeight;
     /// Moves `late` on towards `wanted` and gives what acts now
     const auto lagged = [&](double& late, double wanted) {
         late += (wanted - late) * follows;
@@ -140,7 +145,9 @@ void Vehicle::pushByWings(double time, const Air& air) {
                              : data.place == WingData::Place::Rear ? air.rear
                                                                    : 0.5 * (air.front + air.rear);
         const double force = air.pressure * lagged(out.wings[i], lift * data.area * share);
-        drag += wingDrag * data.area * air.drag;
+        const double part = wingDrag * data.area * air.drag;
+        drag += part;
+        moment += part * data.dragHeight.value_or(bodyHeight);
         frontDown += force * ((data.forwards + toRear_) / wheelbase);
         press(force, data.forwards);
     }
@@ -150,10 +157,11 @@ void Vehicle::pushByWings(double time, const Air& air) {
     press(frontBody, toFront_);
     press(rearBody, -toRear_);
 
-    const double dragForce =
-        0.5 * surroundings.airDensity * air.speed * air.speed * lagged(out.lateDrag, drag);
+    const double dragArea = lagged(out.lateDrag, drag);
+    const double dragForce = 0.5 * surroundings.airDensity * air.speed * air.speed * dragArea;
+    const double acting = lagged(out.lateDragMoment, moment);
     out.lagging = true;
-    dragAlong(air.flow, air.speed, dragForce);
+    dragAlong(air.flow, air.speed, dragForce, byParts && dragArea > 1e-6 ? acting / dragArea : bodyHeight);
     pushFromSide(air.flow);
     out.downforce = down;
     out.frontDownforce = frontDown;
@@ -192,16 +200,14 @@ void Vehicle::pushByMap(double time, const Air& air, const AeroMap& map) {
 
     addForce(axes_.up * -out.frontDownforce, onFloor(toFront_));
     addForce(axes_.up * -out.rearDownforce, onFloor(-toRear_));
-    dragAlong(air.flow, air.speed, out.drag);
+    dragAlong(air.flow, air.speed, out.drag, aero.dragHeight.value_or(0.0));
     pushFromSide(air.flow);
 }
 
 /// @param force against the car's way through the air
-void Vehicle::dragAlong(const Vector3& air, double speed, double force) {
+void Vehicle::dragAlong(const Vector3& air, double speed, double force, double height) {
     if (speed > 1e-3)
-        addForce(air * -(force / speed),
-                 rotated({0.0, car_.aero.dragHeight.value_or(0.0), 0.0}, state_.orientation) +
-                     state_.position);
+        addForce(air * -(force / speed), rotated({0.0, height, 0.0}, state_.orientation) + state_.position);
 }
 
 void Vehicle::pushFromSide(const Vector3& air) {

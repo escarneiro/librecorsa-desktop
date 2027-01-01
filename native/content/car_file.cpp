@@ -4,6 +4,7 @@
 #include "content/full_garage.hpp"
 #include "embedded/kAmgGt3.hpp"
 #include "embedded/kLcGt3.hpp"
+#include "embedded/kLcLmdh.hpp"
 #include "embedded/kScirocco.hpp"
 #include "embedded/kSkylineR32.hpp"
 #include "embedded/kSkylineR33.hpp"
@@ -520,13 +521,76 @@ EngineData engine(Fields& from) {
     out.limiterCut = from.number("limiterCutS");
     out.airShare = from.number("airDensitySensitivity", out.airShare);
     out.ramAir = from.number("ramAirGainPerKPa", out.ramAir);
-    out.powerCap = maybe(from, "outputPowerCap", [](Fields& cap) { return cap.curve("curve"); });
+    if (from.has("outputPowerCap")) {
+        Fields cap = from.inside("outputPowerCap");
+        out.powerCap = cap.curve("curve");
+        out.powerCapForSpeed = cap.maybeCurve("vsSpeedKmh");
+        cap.done();
+    }
     out.response = maybe(from, "torqueResponseS", [](Fields& response) {
         return EngineData::Response{response.number("rise"), response.number("fall")};
     });
     out.turbo = maybe(from, "turbo", turbo);
     if (from.has("extraTurbos"))
         out.moreTurbos = turbos(from, "extraTurbos");
+    return out;
+}
+
+/// A car's that has one
+/// @param set the car's `config`
+HybridData hybrid(Fields& set) {
+    HybridData out;
+    Fields from = set.inside("ers");
+    out.drive = from.curve("torqueLut");
+    out.charge = from.curve("coastLut");
+    if (from.has("deployVsGear"))
+        out.forGear = from.curve("deployVsGear");
+    out.mostDrive = from.number("ERS_MAX_DEPLOY");
+    out.mostCharge = from.number("maxHarvestW");
+    out.capacity = from.number("ERS_MAX_CHARGE");
+    out.driveEfficiency = from.number("deployEfficiency");
+    out.chargeEfficiency = from.number("harvestEfficiency");
+    if (!(out.capacity > 0.0 && out.driveEfficiency > 0.0))
+        throw std::runtime_error(from.where("ERS_MAX_CHARGE") +
+                                 " and deployEfficiency have to be more than 0");
+    // How much a lap may use, or lifting charges, is a Formula 1 car's. Without a limit it is missing, or
+    // null
+    for (const char* name : {"deployPerLapJ", "harvestPerLapJ"})
+        if (from.has(name) && !from.at(name).is_null())
+            throw std::runtime_error(from.where(name) + ": the desktop version can't do this yet");
+    for (const char* name : {"liftThrottle", "topGearLiftHarvestW"})
+        if (from.number(name, 0.0) != 0.0)
+            throw std::runtime_error(from.where(name) + ": the desktop version can't do this yet");
+    out.calm = maybe(from, "mguDemandFilter", [](Fields& filter) {
+        return HybridData::Calm{filter.number("maxHz"), filter.number("belowKmh")};
+    });
+    out.pitLane = maybe(from, "pitLaneElectric", [](Fields& lane) {
+        return HybridData::PitLane{lane.number("cruiseKmh"), lane.number("cruiseS"), lane.number("maxKmh"),
+                                   lane.number("minSoc")};
+    });
+    from.done();
+
+    if (!set.has("hybridDials"))
+        throw std::runtime_error("profile.hasErs: the desktop version can't do this yet");
+    Fields dials = set.inside("hybridDials");
+    const auto dial = [&dials](const char* steps, const char* usual) {
+        HybridData::Dial made{dials.numbers(steps), 0};
+        const double at = dials.number(usual);
+        if (!(at >= 0.0 && at < static_cast<double>(made.steps.size()) && at == std::floor(at)))
+            throw std::runtime_error(dials.where(usual) + " isn't one of its steps");
+        made.usual = static_cast<std::size_t>(at);
+        return made;
+    };
+    out.driveDial = dial("deployStepsKw", "defaultDeployIndex");
+    out.chargeDial = dial("regenStepsKw", "defaultRegenIndex");
+    out.leastSpeed = dials.number("minDeploySpeedKmh");
+    out.wantedCharge = dials.number("socTarget", out.wantedCharge);
+    dials.done();
+    // With the dials its modes change only these two, which here are all the same
+    for (const auto& [name, mode] : set.at("performanceModes").items())
+        if (mode.value("coastTorqueScale", 1.0) != 1.0 || mode.value("ebbOffset", 0.0) != 0.0)
+            throw std::runtime_error(set.where("performanceModes") + "." + name +
+                                     ": the desktop version can't do this yet");
     return out;
 }
 
@@ -656,6 +720,7 @@ WingData wing(Fields& from) {
                                                            {"mean", WingData::Height::Middle}});
     out.area = from.number("area");
     out.forwards = from.number("positionZ");
+    out.dragHeight = from.maybeNumber("dragY");
     out.angle = from.number("angleDeg");
     out.lift = from.curve("lutAOA_CL");
     out.drag = from.curve("lutAOA_CD");
@@ -718,6 +783,16 @@ AeroData aero(Fields& from) {
     out.rearHeight = from.number("rear_target_height");
     out.floorHeight = from.number("floorOffsetY");
     out.map = maybe(from, "rhMap", aeroMap);
+    out.skidBlocks = maybe(from, "plankPhysics", [](Fields& blocks) {
+        return AeroData::SkidBlocks{.rate = blocks.number("kLinearNm"),
+                                    .hardening = blocks.number("kExpNm"),
+                                    .growth = blocks.number("betaPerM"),
+                                    .damping = blocks.number("dampNsPerM"),
+                                    .friction = blocks.number("frictionMu"),
+                                    .thickness = blocks.number("initialWearMarginMm"),
+                                    .wear = blocks.number("wearMmPerMJ")};
+    });
+    from.leaveOut({"plankOutline"}); // Only for the web's telemetry
     out.plank = maybe(from, "plank", [](Fields& plank) {
         return AeroData::Plank{plank.number("y"), plank.number("frontZ"), plank.number("rearZ")};
     });
@@ -747,6 +822,11 @@ ElectronicsData electronics(Fields& from) {
         throw std::runtime_error(from.where("absLevels") + " and tcLevels need 12 numbers each");
     out.absRate = from.number("absRateHz");
     out.tractionRate = from.number("tcRateHz");
+    out.steered = maybe(from, "tcSteerTightening", [](Fields& steered) {
+        return ElectronicsData::Steered{steered.number("fullAtRimDeg"), steered.number("floor")};
+    });
+    if (out.steered && !(out.steered->full > 0.0))
+        throw std::runtime_error(from.where("tcSteerTightening") + ".fullAtRimDeg has to be more than 0");
     out.tightening = maybe(from, "tcLateralTightening", [](Fields& tight) {
                          return ElectronicsData::Tightening{tight.number("gain"), tight.number("exponent"),
                                                             tight.number("floor")};
@@ -1032,10 +1112,13 @@ CarData car(const Json& profile) {
     out.brakes = need(config, "brakes", brakes);
     out.aero = need(config, "aero", aero);
     tyres(out, config);
-    if (from.flag("hasErs") || from.flag("hasDrs"))
-        throw std::runtime_error("profile.hasErs, hasDrs: the desktop version can't do this yet");
-    // Those of a car without a hybrid drive do nothing: `changedCar` sees to it
-    config.leaveOut({"ers", "performanceModes"});
+    if (from.flag("hasDrs"))
+        throw std::runtime_error("profile.hasDrs: the desktop version can't do this yet");
+    if (from.flag("hasErs"))
+        out.hybrid = hybrid(config);
+    else
+        // Those of a car without a hybrid drive do nothing: `changedCar` sees to it
+        config.leaveOut({"ers", "performanceModes"});
     config.done();
 
     // The web's switch for the turbo in the engine's data
@@ -1045,12 +1128,27 @@ CarData car(const Json& profile) {
         out.engine.moreTurbos.clear();
     out.chassis.steeringRatio = from.number("steerRatio", out.chassis.steeringRatio);
     out.fuelPerSpeed = from.maybeNumber("fuelLPerS1000Rpm");
+    const bool ownFlow = from.has("fuelFlowKgS");
     out.fuelFlow = from.number("fuelFlowKgS", out.fuelFlow);
+    const auto byWork = maybe(from, "fuelFromEngineWork", [](Fields& work) {
+        return FuelByWork{work.number("brakeThermalEfficiency"),
+                          work.number("lowerHeatingValueMJPerKg") * 1e6, work.number("idleKgS")};
+    });
+    // A mod's own consumption goes before it
+    if (!out.fuelPerSpeed && !ownFlow)
+        out.fuelByWork = byWork;
+    if (from.has("staticToeDeg")) {
+        Fields toe = from.inside("staticToeDeg");
+        out.front.usualToe = toe.number("front");
+        out.rear.usualToe = toe.number("rear");
+        toe.done();
+    }
     // The web's `RAIL_FUEL_TRIM`, measured there
     out.fuelOnRails = out.model == "vw-scirocco-gtx"   ? 1.08
                       : out.model == "nissan-r33-jgtc" ? 0.97
                       : out.model == "nissan-r32-jtcc" ? 1.02
                       : out.model == "lc-gt3"          ? 1.05
+                      : out.model == "lc-lmdh"         ? 0.85
                                                        : 1.0;
     out.electronics = need(from, "electronics", electronics);
     out.electronics.slideDial = from.flag("tcSlipAngleDial", false);
@@ -1083,7 +1181,9 @@ CarData car(const Json& profile) {
     packages.done();
     from.leaveOut({"tcMinSpeedMs",
                    // For a race plan, which none of the cars here has
-                   "aiPlanRimSpeedDegS"});
+                   "aiPlanRimSpeedDegS",
+                   // For its sound
+                   "motorOnGearbox"});
     from.done();
     return out;
 }
@@ -1174,9 +1274,12 @@ struct OwnCar {
     std::string_view id;
     std::span<const unsigned char> file;
 };
-const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco}, OwnCar{"nissan-r33-jgtc", kSkylineR33},
-                          OwnCar{"nissan-r32-jtcc", kSkylineR32}, OwnCar{"amg-gt3", kAmgGt3},
-                          OwnCar{"lc-gt3", kLcGt3}};
+const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco},
+                          OwnCar{"nissan-r33-jgtc", kSkylineR33},
+                          OwnCar{"nissan-r32-jtcc", kSkylineR32},
+                          OwnCar{"amg-gt3", kAmgGt3},
+                          OwnCar{"lc-gt3", kLcGt3},
+                          OwnCar{"lc-lmdh", kLcLmdh}};
 
 Json ownProfile(std::string_view id) {
     const auto found = std::ranges::find(kOwnCars, id, &OwnCar::id);

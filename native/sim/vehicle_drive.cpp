@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 // From the throttle to the wheels' spin
 
@@ -37,6 +38,19 @@ constexpr double kCoolantHot = 112.0;
 /// How far ahead a power cap looks, in parts of a step: a whole one, but with the lighter physics too, as in
 /// the web
 constexpr double kPartsAhead = 4.0;
+
+/// The most of a hybrid's torque that its motor is taken to give, when traction control cuts the engine first
+constexpr double kMotorsPart = 0.25;
+
+/// The engine and a hybrid's motor under the cap `most`: one gives way to the other, and that one to the cap
+void giveWay(double& engine, double& motor, double most, bool motorFirst) {
+    if (!(engine + motor > most))
+        return;
+    if (motorFirst && motor > 0.0)
+        motor = js::max(0.0, js::min(motor, most - js::max(0.0, engine)));
+    engine = js::max(js::min(engine, 0.0), most - motor);
+    motor = js::min(motor, most - engine);
+}
 
 /// Of a differential's ramp
 double cotangent(double degrees) {
@@ -124,12 +138,12 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
     const double speed = js::max(50.0, out.engineSpeed);
     const double idle = car_.engine.idle * kFromRpm;
     const double dies = stallRpm(car_.engine.idle) * kFromRpm;
-    if (!ownClutch()) {
+    if (!ownClutch())
         out.engineSpeed = endStall(out.stall, out.engineSpeed, idle);
-        // Whatever has dragged it down, the starter gets it going again
-        if (out.engineSpeed < dies)
-            out.engineSpeed = idle;
-    }
+    runElectric(time);
+    // Whatever has dragged it down, the starter gets it going again
+    if (!ownClutch() && !out.electric && out.engineSpeed < dies)
+        out.engineSpeed = idle;
     double clutch = closeClutch(input, rpm);
     if (ownClutch())
         out.engineSpeed = stepStall(out.stall,
@@ -151,7 +165,7 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
             ? std::clamp(std::abs(out.engineSpeed - drivenSpin() * ratio()) / js::max(50.0, idle), 0.0, 1.0)
             : 0.0;
     const double efficiency = car_.gearbox.efficiency;
-    engineWork_ += js::max(0.0, engine.torque * engine.speed);
+    engineWork_ += js::max(0.0, engine.ownTorque * engine.speed);
     shaftWork_ += js::max(0.0, engine.torque * engine.speed * efficiency * clutch);
     parts_++;
     // Brakes by wire leave out what the engine does already
@@ -162,19 +176,148 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
     brake(time, input, byEngine);
     lockByBrakes(engine.torque > 0.0);
     turnWheels(time, engine, clutch, input, roadTorque);
+    useBattery(time);
     if (powerCap_)
         out.gained = out.engineSpeed - before;
 }
 
-double Vehicle::capped(double torque, double rpm, double speed) const {
-    if (!powerCap_)
-        return torque;
+double Vehicle::mostTorque(double rpm, double speed) const {
     // Where the engine will be at the end of the step, as it revs up with the wheels spinning
     const double gained = js::max(0.0, state_.drive.gained);
     const double ahead = (speed + gained * kPartsAhead) * kToRpm;
-    const double most = js::min(powerCap_->at(rpm), powerCap_->at(ahead)) * 1000.0;
-    const double cap = most / ((speed + gained) * car_.gearbox.efficiency);
-    return torque > cap ? js::max(js::min(torque, 0.0), cap) : torque;
+    const double share = powerCapForSpeed_ ? powerCapForSpeed_->at(length(state_.velocity) * 3.6) : 1.0;
+    const double most = js::min(powerCap_->at(rpm), powerCap_->at(ahead)) * share * 1000.0;
+    return most / ((speed + gained) * car_.gearbox.efficiency);
+}
+
+/// From a crawl out of the box the motor drives alone. The engine starts when the car has gone steadily for a
+/// while (at the pits' speed limit), or too fast, or the battery runs low, and runs until it is out of the
+/// pits.
+void Vehicle::runElectric(double time) {
+    if (!car_.hybrid || !car_.hybrid->pitLane)
+        return;
+    const HybridData::PitLane& data = *car_.hybrid->pitLane;
+    Drivetrain& out = state_.drive;
+    const bool inPits = std::ranges::count_if(state_.wheels, [](const VehicleWheel& wheel) {
+                            return wheel.ground.surface == Surface::PitLane;
+                        }) >= 2;
+    const double speed = length(state_.velocity) * 3.6;
+    const double charge = out.battery / js::max(1.0, car_.hybrid->capacity);
+    if (!inPits)
+        out.startedInPits = false;
+    if (out.electric) {
+        const double change = std::abs(speed - out.paceBefore) / 3.6 / js::max(1e-6, time);
+        out.steady = speed >= data.speed && change < 0.6 ? out.steady + time : 0.0;
+        if (out.steady >= data.seconds || speed > data.most || charge <= data.leastCharge)
+            out.startedInPits = true;
+    }
+    out.paceBefore = speed;
+    const bool before = out.electric;
+    out.electric = (before || speed < data.speed) && inPits && out.gear >= 0 && !ownClutch() &&
+                   !out.stall.stalled && !out.startedInPits && charge > data.leastCharge &&
+                   speed <= data.most;
+    if (out.electric)
+        return;
+    out.steady = 0.0;
+    if (before)
+        out.engineSpeed = js::max(out.engineSpeed, car_.engine.idle * kFromRpm);
+}
+
+/// A hybrid under a power cap cuts the engine's ignition first, by what the engine gives of the torque, and
+/// then its motor, which is the smoother one. Others have both cut alike.
+Vehicle::Shares Vehicle::shareCut(double time, const DriverInput& input, double cut, bool shifting) {
+    Shares out{1.0 - cut, 1.0 - cut};
+    if (!car_.hybrid)
+        return out;
+    Drivetrain& drive = state_.drive;
+    if (powerCap_ && !shifting && cut > 0.0) {
+        const double engine = js::max(0.0, drive.engineUncut);
+        const double motor = js::max(0.0, drive.motorUncut);
+        const double part = engine + motor > 1.0 ? js::min(kMotorsPart, motor / (engine + motor)) : 0.0;
+        out.engine = js::max(0.0, 1.0 - cut / (1.0 - part));
+        out.motor = cut <= 1.0 - part ? 1.0 : js::max(0.0, (1.0 - cut) / js::max(1e-6, part));
+    }
+    if (const std::optional<HybridData::Calm>& calm = car_.hybrid->calm) {
+        const bool slow = input.throttle > 0.1 && input.brake < 0.02 && !shifting && drive.shifting <= 0.0 &&
+                          length(state_.velocity) * 3.6 < calm->below &&
+                          drive.engineUncut + drive.motorUncut > 0.0;
+        drive.motorShare =
+            slow ? drive.motorShare + (out.motor - drive.motorShare) *
+                                          (1.0 - js::exp(-2.0 * std::numbers::pi * calm->rate * time))
+                 : out.motor;
+        out.motor = drive.motorShare;
+    }
+    return out;
+}
+
+double Vehicle::motorTorque(const DriverInput& input, double rpm, const Engine& engine, double clutch,
+                            double share, double missing) const {
+    const HybridData& data = *car_.hybrid;
+    const Drivetrain& drive = state_.drive;
+    if (!(clutch > 0.9 && drive.gear > 0 && !drive.stall.stalled))
+        return 0.0;
+    const double dial = setup.motorDrive.value_or(data.driveDial.start()) * 1000.0;
+    if (input.brake > 0.05) {
+        if (drive.battery / data.capacity >= 1.0)
+            return 0.0;
+        const double back = setup.motorCharge.value_or(data.chargeDial.start()) * 1000.0;
+        double power = -js::min(data.mostCharge, back) * js::min(1.0, input.brake * 3.0);
+        // So that wet rear wheels don't lock
+        if (const double wet = surroundings.wetness; wet > 0.0)
+            power *= js::max(0.35, (1.0 - 0.32 * wet) *
+                                       (1.0 - 0.18 * js::min(1.5, std::abs(state_.lateralG)) * wet));
+        // None from a car that has blown up, whose numbers aren't numbers
+        if (!(power < 0.0))
+            return 0.0;
+        double most = motor_->charge.at(rpm);
+        // Brakes by wire never let it brake its axle with more than the pedal asks for
+        if (const double gear = ratio(); car_.brakes.byWire && gear != 0.0) {
+            const double asked = 2.0 * input.brake * car_.brakes.most * (1.0 - frontShareOfBrakes(input));
+            most = js::min(most, js::max(0.0, asked / (std::abs(gear) * car_.gearbox.efficiency) -
+                                                  js::max(0.0, -engine.torque)));
+        }
+        return -js::min(-power / engine.speed, most);
+    }
+    const double speed = length(state_.velocity) * 3.6;
+    double power = 0.0;
+    if (drive.electric) {
+        if (!(input.throttle > 0.02 && drive.battery > 0.0))
+            return 0.0;
+        power = data.mostDrive * input.throttle;
+    } else {
+        if (!(input.throttle > 0.05 && speed >= data.leastSpeed && drive.battery > 0.0 && dial > 0.0))
+            return 0.0;
+        power = js::min(data.mostDrive, dial) * motor_->forGear.at(drive.gear) * input.throttle;
+    }
+    const double most = motor_->drive.at(rpm);
+    double torque = power > 0.0 ? js::min(power / engine.speed, most) * share : 0.0;
+    // It makes up for what the turbos haven't got yet
+    if (missing > 0.0) {
+        const double fills = js::min(data.mostDrive, dial) * motor_->forGear.at(drive.gear);
+        torque = js::max(torque, js::min(js::min(most, fills / engine.speed) * share, torque + missing));
+    }
+    return torque > 0.0 ? torque * (limiterShare(rpm) * damage.power) : torque;
+}
+
+/// By what the motor did in this part of the step
+void Vehicle::useBattery(double time) {
+    if (!car_.hybrid)
+        return;
+    const HybridData& data = *car_.hybrid;
+    Drivetrain& out = state_.drive;
+    const double power = out.motorTorque * out.engineSpeed;
+    if (power > 0.0) {
+        const double wanted = (power / data.driveEfficiency) * time;
+        double share = 1.0;
+        if (wanted > out.battery) {
+            share = js::max(0.0, out.battery) / wanted;
+            out.motorTorque *= share;
+            out.motorUncut *= share;
+        }
+        out.battery = js::max(0.0, out.battery - ((power * share) / data.driveEfficiency) * time);
+    } else if (power < 0.0) {
+        out.battery = js::min(data.capacity, out.battery + -power * data.chargeEfficiency * time);
+    }
 }
 
 /// Flat out at 80 m/s on a mild day the radiator as it is holds it 80 K above the air
@@ -205,6 +348,9 @@ double Vehicle::closeClutch(const DriverInput& input, double rpm) const {
     const std::optional<double>& neutral = car_.gearbox.upNeutral;
     if (drive.gear == 0 || (neutral && drive.sinceUp < *neutral))
         return 0.0;
+    // The motor turns with the gearbox
+    if (drive.electric)
+        return 1.0;
     if (!ownClutch())
         return js::min(closeClutchByItself(input, rpm), std::clamp(1.0 - input.clutch, 0.0, 1.0));
 
@@ -288,27 +434,31 @@ double Vehicle::wastegate() const {
     return std::clamp(setup.wastegate, kLeastWastegate, 1.0);
 }
 
-double Vehicle::torqueForBoost(double rpm, double plate) const {
+Vehicle::Boosted Vehicle::torqueForBoost(double rpm, double plate) const {
     const std::optional<TurboData>& turbo = car_.engine.turbo;
     if (!turbo)
-        return 1.0;
+        return {};
     // The first one's law is that of them all
     const bool inLaw = turbo->throttleInLaw;
     double steady = 0.0;
     double made = 0.0;
+    double asked = 0.0;
     const auto add = [&](const TurboData& one, double boost) {
         const double most = one.most * wastegate();
         const double full = one.steadyBoost(rpm);
         steady += full;
         // One that still turns faster than the throttle asks for gives no more
-        made += js::min(boost, js::min(most, inLaw ? one.askedBoost(rpm, plate) : full * plate));
+        const double wanted = js::min(most, inLaw ? one.askedBoost(rpm, plate) : full * plate);
+        asked += wanted;
+        made += js::min(boost, wanted);
     };
     add(*turbo, state_.drive.boost);
     for (std::size_t i = 0; i < car_.engine.moreTurbos.size(); i++)
         add(car_.engine.moreTurbos[i], state_.drive.moreBoosts[i]);
+    const double lost = js::max(0.0, asked - made);
     if (inLaw)
-        return (1.0 + made) / (1.0 + steady);
-    return js::min(1.0, (1.0 + made) / (1.0 + steady * plate));
+        return {(1.0 + made) / (1.0 + steady), lost / (1.0 + steady)};
+    return {js::min(1.0, (1.0 + made) / (1.0 + steady * plate)), lost / (1.0 + steady * plate)};
 }
 
 /// Moves the turbos' boost on towards what the engine's air asks for
@@ -318,9 +468,10 @@ void Vehicle::spool(double time) {
     Drivetrain& out = state_.drive;
     const double rpm = engineRpm();
     const auto move = [&](const TurboData& turbo, double& boost) {
-        double wanted = js::min(turbo.most * wastegate(), turbo.askedBoost(rpm, out.plate));
+        double wanted =
+            out.electric ? 0.0 : js::min(turbo.most * wastegate(), turbo.askedBoost(rpm, out.plate));
         if (const std::optional<TurboData::AntiLag>& keep = turbo.antiLag;
-            keep && out.gear > 0 && rpm > keep->leastRpm && out.plate < keep->belowPlate)
+            keep && !out.electric && out.gear > 0 && rpm > keep->leastRpm && out.plate < keep->belowPlate)
             wanted = js::max(wanted, keep->boost);
         // The more exhaust there is, the faster it spools up
         const double lag = wanted > boost ? (turbo.spoolUp * turbo.spoolRpm) / js::max(rpm, car_.engine.idle)
@@ -370,16 +521,26 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
     const double most = (limiterShare(rpm) * labouring * forGear * power_.at(rpm) * map * air * ram *
                          coolantShare() * 1000.0) /
                         speed;
-    const double burning = plate * most * (1.0 - cut);
+    const Shares left = shareCut(time, input, cut, upCut);
+    const double full = plate * most;
+    const double burning = full * left.engine;
     const double stopping = stalled ? std::clamp(out.engineSpeed / 30.0, 0.0, 1.0) : 1.0;
     // Past the limiter nothing burns, whatever the throttle
     const double past = std::clamp((rpm - gearbox.limiter) / (kLimiterBand * gearbox.limiter), 0.0, 1.0);
-    double torque = burning * torqueForBoost(rpm, plate) -
-                    js::max(1.0 - plate, past) * overrun_.at(rpm) * setup.engineBraking * stopping;
-    if (out.shifting > 0.0 && torque > 0.0 && !down)
-        torque *= gearbox.shiftTorque;
-    if (torque > 0.0)
-        torque *= damage.power;
+    const Boosted boosted = torqueForBoost(rpm, plate);
+    const double drag = js::max(1.0 - plate, past) * overrun_.at(rpm) * setup.engineBraking * stopping;
+    double missing = burning * boosted.missing;
+    const auto made = [&](double burns) {
+        double torque = burns * boosted.share - drag;
+        if (out.shifting > 0.0 && torque > 0.0 && !down)
+            torque *= gearbox.shiftTorque;
+        if (torque > 0.0)
+            torque *= damage.power;
+        return torque;
+    };
+    double torque = made(burning);
+    if (out.shifting > 0.0 && burning * boosted.share - drag > 0.0 && !down)
+        missing *= gearbox.shiftTorque;
 
     if (out.gear != 0 && down) {
         const double byWheels = std::abs(drivenSpin() * ratio()) * kToRpm;
@@ -391,21 +552,47 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
             clutch = js::min(
                 clutch, out.sinceDown < from ? 0.0 : (out.sinceDown - from) / js::max(1e-6, until - from));
     }
-    return {.torque = capped(torque, rpm, speed), .speed = speed};
+    double motor = 0.0;
+    double uncut = 0.0;
+    double motorUncut = 0.0;
+    if (car_.hybrid) {
+        uncut = made(full);
+        if (out.electric)
+            torque = uncut = missing = 0.0;
+        motor = motorTorque(input, rpm, {.torque = torque, .speed = speed}, clutch, left.motor, missing);
+        motorUncut = left.motor > 0.05 ? js::max(0.0, motor) / left.motor : out.motorUncut;
+    }
+    if (powerCap_) {
+        const double cap = mostTorque(rpm, speed);
+        const bool saves = car_.hybrid && out.battery / car_.hybrid->capacity < car_.hybrid->wantedCharge;
+        giveWay(torque, motor, cap, saves);
+        // As if nothing were cut, the engine gives way: the motor fills in again what the cut takes from it
+        giveWay(uncut, motorUncut, cap, false);
+    }
+    if (car_.hybrid) {
+        out.motorTorque = motor;
+        out.engineUncut = uncut;
+        out.motorUncut = motorUncut;
+    }
+    return {.torque = car_.hybrid ? torque + motor : torque, .ownTorque = torque, .speed = speed};
 }
 
-void Vehicle::brake(double time, const DriverInput& input, double engineBraking) {
+double Vehicle::frontShareOfBrakes(const DriverInput& input) const {
     const BrakeData& data = car_.brakes;
     const double set = clamp(data.frontShare + data.shareStep * setup.brakeShareSteps,
                              js::min(0.3, data.frontShare), js::max(0.88, data.frontShare));
     BrakeMigration migration = data.migration;
     migration.most = setup.brakeMigration.value_or(data.migration.most);
     // Electronics that share out the brakes take the driver's steps on top
-    const double front =
-        controlled_.brakeShare
-            ? std::clamp(*controlled_.brakeShare + data.shareStep * setup.brakeShareSteps, 0.0, 1.0)
-        : data.byWire || migration.most > 0.0 ? frontBrakeShare(set, input.brake, migration)
-                                              : set;
+    return controlled_.brakeShare
+               ? std::clamp(*controlled_.brakeShare + data.shareStep * setup.brakeShareSteps, 0.0, 1.0)
+           : data.byWire || migration.most > 0.0 ? frontBrakeShare(set, input.brake, migration)
+                                                 : set;
+}
+
+void Vehicle::brake(double time, const DriverInput& input, double engineBraking) {
+    const BrakeData& data = car_.brakes;
+    const double front = frontShareOfBrakes(input);
     state_.drive.brakeShare = front;
     for (std::size_t i = 0; i < state_.wheels.size(); i++) {
         VehicleWheel& wheel = state_.wheels[i];

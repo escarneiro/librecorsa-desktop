@@ -88,6 +88,11 @@ void Vehicle::rideOnRails(const RailStep& to, double time) {
         clamp(js::max(idle, drivenSpin() * ratio()), idle, limiterOnRails() * kFromRpm);
 }
 
+double Vehicle::powerOnRails(double throttle) const {
+    const double limiter = js::max(car_.engine.idle + 500.0, car_.gearbox.limiter);
+    return clamp(throttle, 0.0, 1.0) * peakPower_ * (0.35 + 0.65 * clamp(engineRpm() / limiter, 0.0, 1.0));
+}
+
 double Vehicle::shareOnRails(double speed, double gaining, double sideways, double slope) const {
     if (speed < 0.5)
         return 0.0;

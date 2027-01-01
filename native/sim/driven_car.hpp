@@ -305,6 +305,7 @@ private:
     void burnFuel(double throttle);
     /// kg/s at full throttle, now
     double fuelFlow() const;
+    void burn(double mass);
     bool burns() const { return burnsFuel || raceFuel_.has_value(); }
     std::size_t engineMap() const;
     /// The garage's load, for a start

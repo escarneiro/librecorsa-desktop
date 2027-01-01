@@ -276,6 +276,7 @@ void DrivenCar::refuel(double mass) {
 void DrivenCar::fillUp() {
     raceFuel_.reset();
     refuel(startingFuel(base_.garage, chassis_));
+    vehicle_.chargeBattery();
 }
 
 void DrivenCar::setRaceFuel(const RaceFuel& race) {
@@ -309,8 +310,8 @@ void DrivenCar::setChassis(const ChassisSetup& setup) {
     car.rear.camber = vehicle_.car().rear.camber;
     vehicle_.changeCar(car);
     // On top of what the car's data has (`AxleData::toe`)
-    live.frontToe = (0.0 + s[F::ToeFrontDeg]) * kRadians;
-    live.rearToe = (0.0 + s[F::ToeRearDeg]) * kRadians;
+    live.frontToe = (car.front.usualToe + s[F::ToeFrontDeg]) * kRadians;
+    live.rearToe = (car.rear.usualToe + s[F::ToeRearDeg]) * kRadians;
     // Never past the engine's whole overrun (1 / the coast torque scale of the RAC mode, which is 1 on every car
     // the desktop version takes)
     live.engineBraking = js::min(pctScale(s[F::EngineBrakingPct]), 1.0);
@@ -452,6 +453,12 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
         setup.brakeMigration = clamp(*value / 100.0, 0.0, 0.06);
     if (const auto value = at(D::EngineMap))
         setup.engineMap = level(*value, 1, 5);
+    if (car.hybrid) {
+        if (const auto value = at(D::MotorDeployKw))
+            setup.motorDrive = car.hybrid->driveDial.nearest(*value);
+        if (const auto value = at(D::RegenKw))
+            setup.motorCharge = car.hybrid->chargeDial.nearest(*value);
+    }
 }
 
 GarageTuner DrivenCar::tuner() const {
@@ -473,6 +480,10 @@ GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetu
     put(D::BrakeBiasPct, js::fixed(share * 100.0, 1));
     put(D::BrakeMigrationPct, js::fixed(setup.brakeMigration.value_or(brakes.migration.most) * 100.0, 1));
     put(D::EngineMap, setup.engineMap);
+    if (const std::optional<HybridData>& hybrid = car.hybrid) {
+        put(D::MotorDeployKw, setup.motorDrive.value_or(hybrid->driveDial.start()));
+        put(D::RegenKw, setup.motorCharge.value_or(hybrid->chargeDial.start()));
+    }
     return out;
 }
 
@@ -857,7 +868,22 @@ void DrivenCar::stepOnce(DriverInput input) {
         burnFuel(checked(input).throttle);
 }
 
+void DrivenCar::burn(double mass) {
+    if (!(mass > 0.0))
+        return;
+    fuel_ = js::max(0.0, fuel_ - mass);
+    vehicle_.setFuel(fuel_);
+}
+
 void DrivenCar::burnFuel(double throttle) {
+    if (const std::optional<FuelByWork>& byWork = vehicle_.car().fuelByWork; byWork && fuel_ > 0.0) {
+        const Drivetrain& drive = vehicle_.state().drive;
+        if (!drive.stall.stalled && !drive.electric &&
+            vehicle_.engineRpm() > 0.5 * vehicle_.car().engine.idle)
+            burn(js::max(byWork->idling, drive.enginePower / (byWork->efficiency * byWork->heat)) *
+                 kVehicleStep);
+        return;
+    }
     if (!(throttle > 0.01) || !(fuel_ > 0.0))
         return;
     fuel_ = js::max(0.0, fuel_ - fuelFlow() * kFuelForMap[engineMap()] * throttle * kVehicleStep);
@@ -874,6 +900,12 @@ std::size_t DrivenCar::engineMap() const {
 }
 
 void DrivenCar::burnOnRails(double throttle, double seconds) {
+    if (const std::optional<FuelByWork>& byWork = vehicle_.car().fuelByWork; byWork && fuel_ > 0.0) {
+        burn(base_.fuelOnRails *
+             js::max(byWork->idling, vehicle_.powerOnRails(throttle) / (byWork->efficiency * byWork->heat)) *
+             seconds);
+        return;
+    }
     if (!(throttle > 0.01) || !(fuel_ > 0.0))
         return;
     fuel_ = js::max(0.0, fuel_ - base_.fuelOnRails * fuelFlow() * kFuelForMap[engineMap()] * throttle * seconds);
@@ -904,6 +936,7 @@ void DrivenCar::recoverIfStuck(double seconds) {
 }
 
 void DrivenCar::findPlace() {
+    electronics_.steering = steering_;
     const VehicleState& car = vehicle_.state();
     const Vector3 up = rotated(kUp, car.orientation);
     place_.position = car.position + up * -vehicle_.car().chassis.gravityHeight;

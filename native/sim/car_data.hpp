@@ -20,7 +20,7 @@
 /// `content/car_file.hpp` fills it. Metres, kg, N, Nm and seconds; y is up, and forwards is positive. Engine
 /// speeds are rpm, as in the files.
 ///
-/// For later, with the first car that has it: hybrid and electric drive, DRS, a plank that wears.
+/// For later, with the first car that has it: a Formula 1 car's hybrid drive, electric drive, DRS.
 namespace lcd {
 
 struct FuelTank {
@@ -137,6 +137,9 @@ struct AxleData {
     double camber = 0.0;
     /// Of each wheel at rest, on top of what the links give (rad): positive with the fronts inwards
     double toe = 0.0;
+    /// The same, in the web's way: in degrees, and the garage's own goes on top before they are turned into
+    /// rad
+    double usualToe = 0.0;
     /// With each metre the wheel goes up (degrees). Only for the steering's gyroscopic torque: what the wheel
     /// does comes from `links`.
     double camberGain = 0.0;
@@ -211,6 +214,8 @@ struct EngineData {
     double ramAir = 0.0;
     /// The most power that the rules leave the driven shafts, by the engine's speed (rpm against kW)
     std::optional<CurvePoints> powerCap = std::nullopt;
+    /// Times that, by the car's speed (km/h)
+    std::optional<CurvePoints> powerCapForSpeed = std::nullopt;
     /// How long the air takes to follow the throttle. Missing: it does at once.
     struct Response {
         double rise = 0.0;
@@ -220,6 +225,52 @@ struct EngineData {
     std::optional<TurboData> turbo = std::nullopt;
     /// Each spools up by itself and adds its boost. Only on an engine with `turbo`
     std::vector<TurboData> moreTurbos;
+};
+
+/// An electric motor on the crankshaft's side of the gearbox, with its battery. The driver dials how much it
+/// helps the engine and how much it brakes.
+struct HybridData {
+    /// rpm against the most Nm that it drives with, and brakes with
+    CurvePoints drive;
+    CurvePoints charge;
+    /// Gear against share of its power
+    CurvePoints forGear{{0.0, 1.0}, {1.0, 1.0}};
+    // W
+    double mostDrive = 0.0;
+    double mostCharge = 0.0;
+    /// What the battery holds (J)
+    double capacity = 0.0;
+    // Of the power, what comes through each way
+    double driveEfficiency = 1.0;
+    double chargeEfficiency = 1.0;
+    /// What is asked of it may not change quicker than this (times a second) below that speed (km/h)
+    struct Calm {
+        double rate = 0.0;
+        double below = 0.0;
+    };
+    std::optional<Calm> calm = std::nullopt;
+    /// Out of the pits without the engine, which starts after `seconds` at `speed` or more, above `most`
+    /// (km/h), or with this share of the battery left
+    struct PitLane {
+        double speed = 0.0;
+        double seconds = 0.0;
+        double most = 0.0;
+        double leastCharge = 0.0;
+    };
+    std::optional<PitLane> pitLane = std::nullopt;
+    /// Steps of a dial (kW), and which of them it starts at
+    struct Dial {
+        std::vector<double> steps;
+        std::size_t usual = 0;
+        double start() const { return steps[usual]; }
+        double nearest(double value) const;
+    };
+    Dial driveDial;
+    Dial chargeDial;
+    /// From which it helps (km/h)
+    double leastSpeed = 0.0;
+    /// Under this share of the battery the motor, not the engine, gives way to the power cap
+    double wantedCharge = 0.5;
 };
 
 struct GearboxData {
@@ -367,6 +418,8 @@ struct WingData {
     double area = 0.0;
     /// From the centre of mass
     double forwards = 0.0;
+    /// Where its drag acts, over the centre of mass. Missing on them all: with the body's
+    std::optional<double> dragHeight = std::nullopt;
     /// Degrees
     double angle = 0.0;
     // Degrees against coefficients. Lift is downwards.
@@ -441,6 +494,20 @@ struct AeroData {
         double rear = 0.0;
     };
     std::optional<Plank> plank = std::nullopt;
+    /// Blocks at the plank's corners that get harder the further they are pressed in, and wear off as they
+    /// scrape
+    struct SkidBlocks {
+        double rate = 0.0;
+        double hardening = 0.0;
+        /// 1/m
+        double growth = 0.0;
+        double damping = 0.0;
+        double friction = 0.0;
+        /// How much of them can wear off (mm), and how much does for each MJ
+        double thickness = 0.0;
+        double wear = 0.0;
+    };
+    std::optional<SkidBlocks> skidBlocks = std::nullopt;
     /// Times what another car's wake takes off the drag
     double tow = 1.0;
     /// What is left of another car's wake and of damage: times how much each takes off, or adds to the drag
@@ -499,6 +566,12 @@ struct ElectronicsData {
         double least = 0.42;
     };
     Tightening tightening;
+    /// And with the steering wheel turned: down to `least` of it at `full` degrees
+    struct Steered {
+        double full = 0.0;
+        double least = 1.0;
+    };
+    std::optional<Steered> steered = std::nullopt;
     /// And as the driven wheels slide on a dry road: this much for each peak slip angle past `from`
     struct Slide {
         double gain = 0.0;
@@ -648,6 +721,15 @@ struct CarControls {
     ControlTables turningBrake;
 };
 
+/// Burnt by the engine's work
+struct FuelByWork {
+    /// Of the fuel's heat (J/kg), what becomes work
+    double efficiency = 1.0;
+    double heat = 0.0;
+    /// The least while it runs (kg/s)
+    double idling = 0.0;
+};
+
 struct CarData {
     std::string name;
     /// The model it drives as: a mod's is its base car's
@@ -660,6 +742,7 @@ struct CarData {
     AxleData front;
     AxleData rear;
     EngineData engine;
+    std::optional<HybridData> hybrid = std::nullopt;
     GearboxData gearbox;
     /// To choose from in the garage, the first the gearbox's own. Empty: only the final drive changes
     std::vector<GearSet> gearSets;
@@ -678,6 +761,8 @@ struct CarData {
     std::optional<double> fuelPerSpeed = std::nullopt;
     /// kg/s
     double fuelFlow = 0.0278;
+    /// In place of both
+    std::optional<FuelByWork> fuelByWork = std::nullopt;
     /// Of what a car on rails would burn, what it does on its own wheels (`driveFuelLap`)
     double fuelOnRails = 1.0;
     /// In the tank at the start (kg)

@@ -19,6 +19,7 @@ import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { VW_SCIROCCO_SIM_PROFILE } from "../../src/lib/sim/road/VwSciroccoSim";
 
 const CARS = {
@@ -27,13 +28,17 @@ const CARS = {
   "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE,
   "amg-gt3": AMG_GT3_SIM_PROFILE,
   "lc-gt3": LC_GT3_SIM_PROFILE,
+  "lc-lmdh": LC_LMDH_SIM_PROFILE,
 };
+
+/** An energy that a lap has no limit for: the native version takes it as missing */
+const isUnlimited = (key: string, value: unknown) => value === Infinity && (key === "deployPerLapJ" || key === "harvestPerLapJ");
 
 /** JSON has no word for some values, and would drop or change them without saying so */
 function check(value: unknown, where: string): void {
   if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) throw new Error(`${where} is ${value}`);
   if (value === null || typeof value === "function") throw new Error(`${where} can't be in a file`);
-  if (typeof value === "object") for (const [key, inside] of Object.entries(value as object)) check(inside, `${where}.${key}`);
+  if (typeof value === "object") for (const [key, inside] of Object.entries(value as object)) if (!isUnlimited(key, inside)) check(inside, `${where}.${key}`);
 }
 
 const id = process.argv[2] as keyof typeof CARS;
@@ -60,7 +65,7 @@ const car = {
 };
 check(car, id);
 // Points and short lists on one line
-const text = JSON.stringify(car, null, 1).replace(/\[[^\][{}]*\]/g, (list) => list.replace(/\s+/g, " "));
+const text = JSON.stringify(car, (key, value) => (isUnlimited(key, value) ? undefined : value), 1).replace(/\[[^\][{}]*\]/g, (list) => list.replace(/\s+/g, " "));
 const file = path.resolve(__dirname, `../content/cars/${id}.json`);
 writeFileSync(file, `${text}\n`);
 console.log(file);

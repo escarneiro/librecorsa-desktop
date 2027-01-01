@@ -76,6 +76,7 @@ const lcd::CarData& carOf(const std::string& name) {
         {"nissan-r32-jtcc", lcd::ownCar("nissan-r32-jtcc")},
         {"amg-gt3", lcd::ownCar("amg-gt3")},
         {"lc-gt3", lcd::ownCar("lc-gt3")},
+        {"lc-lmdh", lcd::ownCar("lc-lmdh")},
         {"odd", lcd::wholeCar(reference().at("cars").at("odd").dump())},
         {"bonneville",
          withLightsOf("vw-scirocco-gtx",

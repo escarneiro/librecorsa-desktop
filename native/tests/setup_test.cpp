@@ -349,7 +349,7 @@ TEST_CASE("each assist preset shows the aids that the car can have on it") {
         CHECK(pages == one.at("pages"));
         cases++;
     }
-    CHECK(cases == 15);
+    CHECK(cases == 18);
 }
 
 TEST_CASE("a bar that comes off is off at a click of 0 or less") {
@@ -434,6 +434,8 @@ TEST_CASE("the setup sheet is the web version's") {
         REQUIRE(reference().at("gt3Sheets").at(id).size() == 120);
         checkSheet(lcd::ownCar(id), reference().at("gt3Sheets").at(id));
     }
+    REQUIRE(reference().at("lmdhSheets").size() == 120);
+    checkSheet(lcd::ownCar("lc-lmdh"), reference().at("lmdhSheets"));
 }
 
 namespace {
@@ -549,7 +551,7 @@ const std::map<std::string, Reading>& readings() {
         };
         using D = lcd::TunerDial;
         for (const D dial : {D::TractionLevel, D::TractionCutLevel, D::AbsLevel, D::BrakeBiasPct,
-                             D::BrakeMigrationPct, D::EngineMap}) {
+                             D::BrakeMigrationPct, D::EngineMap, D::MotorDeployKw, D::RegenKw}) {
             const auto i = static_cast<std::size_t>(dial);
             out["tuner." + std::string(lcd::kTunerDialNames[i])] = [i](Car c) { return c.tuner()[i].value_or(NAN); };
         }
@@ -577,6 +579,7 @@ const lcd::CarData& carOf(const std::string& name) {
         {"nissan-r32-jtcc", lcd::ownCar("nissan-r32-jtcc")},
         {"amg-gt3", lcd::ownCar("amg-gt3")},
         {"lc-gt3", lcd::ownCar("lc-gt3")},
+        {"lc-lmdh", lcd::ownCar("lc-lmdh")},
         {"flat", lcd::wholeCar(reference().at("flat").dump())},
         {"winged", lcd::wholeCar(reference().at("winged").dump())},
         {"odd", lcd::wholeCar(reference().at("odd").dump())},
@@ -668,6 +671,7 @@ TEST_CASE("wing clicks and aero packages turn the wings as in the web version") 
     CHECK(checkSetups(reference().at("r33Cars")) == 100);
     CHECK(checkSetups(reference().at("r32Cars")) == 50);
     CHECK(checkSetups(reference().at("gt3Cars")) == 100);
+    CHECK(checkSetups(reference().at("lmdhCars")) == 50);
     // The web's cars so far have one step for both wings
     lcd::CarData car = carOf("nissan-r33-jgtc");
     car.garage.frontWingClick = 0.5;
@@ -710,7 +714,7 @@ TEST_CASE("gear sets change the whole gearbox, and only a car with the dial for 
 TEST_CASE("a car's own tyres and dials are a new car's") {
     const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
     for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville", "nissan-r33-jgtc",
-                                   "nissan-r32-jtcc", "amg-gt3", "lc-gt3"}) {
+                                   "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh"}) {
         CAPTURE(name);
         const lcd::CarData data = carOf(name);
         const lcd::DrivenCar car(data, pad);

@@ -51,6 +51,7 @@ public:
     MeshGround(const std::vector<GroundLayer>& layers, const SurfaceTable& surfaces, bool fitted = false);
 
     bool at(GroundPoint place, double from, GroundHit& hit) override;
+    bool atOnce() const override { return true; }
     unsigned atEach(std::span<const GroundPoint> places, double from, std::span<GroundHit> hits,
                     std::size_t full) override;
     /// What the kerbs stand on

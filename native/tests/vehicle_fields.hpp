@@ -251,6 +251,11 @@ inline const Fields& fields() {
         add("vehicle.wallContactNow", [](S s) { return s.walls.now; });
         add("vehicle.wallContactPeakMs", [](S s) { return s.walls.hardest; });
         add("extra.steeringMean", [](S s) { return s.steering.mean + 0.0; });
+        add("extra.battery", [](S s) { return s.drive.battery; });
+        add("extra.motorTorque", [](S s) { return s.drive.motorTorque + 0.0; });
+        add("extra.electric", [](S s) { return s.drive.electric; });
+        for (std::size_t k = 0; k < 4; k++)
+            add("extra.plankWear[" + std::to_string(k) + "]", [k](S s) { return s.skidWear[k]; });
         add("extra.stalled", [](S s) { return s.drive.stall.stalled; });
         add("extra.ownShift", [](S s) { return s.drive.own.direction; });
         add("extra.ownShiftGear", [](S s) { return s.drive.own.gear; });
