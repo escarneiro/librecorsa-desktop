@@ -1,4 +1,5 @@
 add_executable(lcd_tests
+    exact_math_test.cpp
     frame_pacer_test.cpp
     jsmath_test.cpp
     main.cpp
@@ -7,7 +8,9 @@ add_executable(lcd_tests
     vector_test.cpp)
 # SYSTEM: our warnings are not for other people's code
 target_include_directories(lcd_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
-target_link_libraries(lcd_tests PRIVATE lcd_core)
+find_package(nlohmann_json REQUIRED CONFIG)
+target_link_libraries(lcd_tests PRIVATE lcd_core nlohmann_json::nlohmann_json)
+target_compile_definitions(lcd_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
 
 add_test(NAME unit COMMAND lcd_tests)
 

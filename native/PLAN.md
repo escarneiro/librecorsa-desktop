@@ -16,9 +16,9 @@ commit message.
 | Order | Step | Why there |
 | --: | :-- | :-- |
 | **1** | Publish `native-0.3.0` (P.4) | Built and tried (1 January 2027); waits for the user's word |
-| 2 | **14.1** V4: whether, and which revision. The trial is ready to be driven | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
+| 2 | **14.3** and on: physics V4 (decided 1 January) | The web's players and boards are on it; the shipped cars are done once, on it |
 | 3 | **C.6** Downloads | Needs the server |
-| 4 | **14.2** and on, if chosen; then **11.12** to **11.15** | The web's boards take only V4 laps since 25 December |
+| 4 | **11.12** to **11.15**, once V4 drives | The web's boards take only V4 laps since 25 December |
 | 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
 
 ## 2. Done
@@ -173,8 +173,8 @@ place of under a fifth.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **14.1** Decide: the newest revision driven again beside ours, with the Porsche and a GT3; what an own port costs and what the owner expects of the engine in the next months. Out of it: yes or no, one frozen revision, and whether V3 stays beside it | S | The user has driven both and decided |
-| [ ] | **14.2** Reference drives of the frozen revision, recorded from the Rust by our own tool | S | Two runs are the same to the last bit |
+| [x] | **14.1** Decided by the user (1 January 2027): V4 is ported, at its revision 10 (upstream `bac648e5e`, worktree `.work/upstream-v4`). V3 stays beside it until V4 drives every car, for laps kept before and rooms with older copies (14.9) | S | The user has driven both and decided |
+| [x] | **14.2** Reference drives of the frozen revision, recorded from the Rust by our own tool (`tools/v4-reference`, a Rust crate that builds in upstream's worktree; the cars' files by `tools/v4-cars-reference.ts`): 8 cars × 4 drives of 8 s on a made-up road, a hash of the whole state each step and its row each second; V4's maths functions, which CORE-MATH gives to the last bit (`core/exact_math`) | S | Two runs are the same to the last bit |
 | [ ] | **14.3** The ground: surfaces, contact patch, asphalt's heat, rubber (`lc-track`) | L | To the last bit |
 | [ ] | **14.4** The tyre: brush and belt, heat, wear, flat spots (`v4/brush_v4.rs`, `belt.rs`, `thermal_v4.rs`) | L | To the last bit |
 | [ ] | **14.5** The car: suspension, inerters, air, drivetrain, brakes, the floor on the road, aids | L | To the last bit; to be split |

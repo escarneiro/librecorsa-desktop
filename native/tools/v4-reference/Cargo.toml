@@ -1,0 +1,24 @@
+# The reference of milestone 14: upstream's physics V4 run as the game runs it, recorded for the port's tests. A tool,
+# like the TypeScript ones beside it; no Rust goes into the program. It builds in upstream's worktree at revision 10
+# (`bac648e5e`), where these paths lead to its crates:
+#   cargo run --release --offline --manifest-path native/tools/v4-reference/Cargo.toml -- drives native/tests/v4_cars_reference.json > native/tests/v4_drives_reference.json
+#   cargo run --release --offline --manifest-path native/tools/v4-reference/Cargo.toml -- math > native/tests/v4_math_reference.json
+[package]
+name = "v4-reference"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+lc-math = { path = "../../../crates/lc-math" }
+lc-track = { path = "../../../crates/lc-track" }
+lc-sim = { path = "../../../crates/lc-sim" }
+lc-ai = { path = "../../../crates/lc-ai", default-features = false }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[profile.release]
+opt-level = 3
+debug = 1
