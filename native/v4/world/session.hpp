@@ -4,6 +4,7 @@
 #include "v4/car_state.hpp"
 #include "v4/road.hpp"
 #include "v4/world/circuit.hpp"
+#include "v4/world/driver_aids.hpp"
 
 #include <array>
 #include <optional>
@@ -80,6 +81,8 @@ struct LiveControls {
     /// The car's dials onto `v`: the mode, then the bias, then the map, then the differential's where the car
     /// has them in the cockpit
     void applyTo(VehiclePhysics& v, bool cockpitDiff) const;
+    /// The TC, TC2, TC slip-angle and ABS levels onto a driver layer
+    void applyToAids(DriverAidsConfig& c) const;
 };
 struct LiveControls::Read {
     LiveControls now;

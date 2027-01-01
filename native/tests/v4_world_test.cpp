@@ -106,6 +106,11 @@ std::vector<double> slotRow(const v4::CarSlot& s) {
                            b(s.control->needsMarshal)});
     else
         o.insert(o.end(), {-1.0, 0.0, 0.0});
+    if (s.aids)
+        o.insert(o.end(), {s.aids->activity().tcCut, s.aids->activity().absCut});
+    else
+        o.insert(o.end(), {-1.0, -1.0});
+    o.push_back(s.lastSteer);
     const v4::WakeSampleV4& w = s.vehicle.v4Wake;
     o.insert(o.end(), {w.dragMultiplier, w.frontDownforceMultiplier, w.rearDownforceMultiplier,
                        w.coolingAirflowMultiplier, w.wakeIntensity, w.sprayIntensity});
@@ -150,6 +155,8 @@ void call(v4::World& world, const Json& c) {
         world.setFuelUse(place(2), c[3].get<bool>());
     else if (name == "raceFuel")
         world.setRaceFuel(place(2), std::pair<double, bool>{f(3), c[4].get<bool>()});
+    else if (name == "aids")
+        world.setDriverAidsJson(place(2), text(3));
     else if (name == "live")
         world.setLiveControlsJson(place(2), text(3));
     else if (name == "aero")
@@ -219,6 +226,17 @@ Scene run(const Json& cars, const Json& walls, const Json& s, std::uint64_t step
             in.throttle = (*piece)[1].get<double>();
             in.brake = (*piece)[2].get<double>();
             in.steer = (*piece)[3].get<double>();
+            if (piece->size() > 4) {
+                const auto n = [&](std::size_t i) { return (*piece)[i].get<double>(); };
+                v4::DriverDevices d;
+                d.steer = n(3);
+                d.padSteer = n(4);
+                d.kbSteer = n(5);
+                d.steerLeft = n(6);
+                d.steerRight = n(7);
+                d.rim = n(8) != 0.0;
+                world.setDriverDevices(p[0].get<std::size_t>(), d);
+            }
         }
         world.step(vin);
         keep(step, rowsOf(world));

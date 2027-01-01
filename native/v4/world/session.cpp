@@ -403,4 +403,15 @@ SimRealismFlags simRealismFromJson(const std::string& json) {
     return f;
 }
 
+void LiveControls::applyToAids(DriverAidsConfig& c) const {
+    if (tcLevel)
+        c.tcLevel = *tcLevel;
+    if (tc2Level)
+        c.tc2Level = *tc2Level;
+    if (tcSlipAngleLevel)
+        c.tcSlipAngleLevel = *tcSlipAngleLevel;
+    if (absLevel)
+        c.absLevel = *absLevel;
+}
+
 } // namespace lcd::v4

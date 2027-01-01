@@ -2,7 +2,9 @@
 //! world's calls at set steps and each car's inputs in pieces, all written into the reference so that the port's test
 //! replays the very same. Each step every car's state row (`row`, then what the world keeps beside the car) goes into one
 //! running FNV-1a hash, kept every 10 steps; every car's rows every half second; the contact incidents at the end. No
-//! computer driver, no driver layer, no AI track: those are steps of their own.
+//! computer driver and no AI track: those are steps of their own. The player's driver layer (`aids`) steers where a scene
+//! gives it: a piece longer than four numbers also carries the player's devices (pad, keys, left, right, rim).
+use lc_ai::driver_aids::DriverDevices;
 use lc_ai::energy_rules::EnergyButtons;
 use lc_ai::{CarSlot, Ground, MAX_GRID_CARS, SimWorld};
 use lc_sim::vehicle::VehicleInputs;
@@ -126,7 +128,45 @@ fn scenes() -> Value {
             [1, "startRace", 12345, 1], [500, "buttons", 0, true, false], [520, "buttons", 0, false, false],
             [800, "control", 1, "{\"aidsLocked\":true}"], [1000, "buttons", 1, false, true], [1500, "buttons", 1, false, false],
             [1200, "live", 2, "{\"ersMode\":\"PSH\"}"]],
-         "inputs": [[0, [[0, 1.0, 0.0, 0.0]]], [1, [[0, 1.0, 0.0, 0.01], [1500, 1.0, 0.0, 0.0]]], [2, [[0, 1.0, 0.0, 0.0], [2000, 0.0, 0.8, 0.0]]]]}
+         "inputs": [[0, [[0, 1.0, 0.0, 0.0]]], [1, [[0, 1.0, 0.0, 0.01], [1500, 1.0, 0.0, 0.0]]], [2, [[0, 1.0, 0.0, 0.0], [2000, 0.0, 0.8, 0.0]]]]},
+        {"name": "keys through the assist", "cars": [["lc-gt3", 0, 0.0, 0.0, 0.0, 35.0]],
+         "calls": [[0, "aids", 0, "{\"version\":1,\"levels\":{\"tc\":3,\"tc2\":4,\"abs\":3},\"steering\":{\"keyboard\":{\"rise_scale\":1.1},\"keyboard_steer\":{\"low_speed_rate\":1.2,\"high_speed_rate\":0.8,\"return_rate\":1.0}},\"car\":{\"pad_lateral_mu\":1.6}}"], [1350, "water", 1.5]],
+         "inputs": [[0, [[0, 0.7, 0.0, 0.0], [150, 0.7, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0], [300, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                         [450, 0.7, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0], [650, 0.5, 0.0, 0.0, 0.03, 0.0, 0.0, 0.0, 0.0], [900, 0.0, 1.0, 0.0],
+                         [1400, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0], [1520, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [2300, 0.0, 0.8, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0],
+                         [2400, 0.0, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]]]},
+        {"name": "a pad with its free wheel", "cars": [["amg-gt3", 0, 0.0, 0.0, 0.0, 30.0]],
+         "calls": [[0, "aids", 0, "{\"enabled\":true,\"tc_level\":5,\"tc2_level\":6,\"abs_level\":4,\"auto_shift\":true,\"auto_clutch\":true,\"pad_tuning\":{\"self_steer_strength\":0.6,\"pad_free_wheel\":0.7,\"pad_yaw_steady\":0.6,\"pad_return_ratio\":1.4},\"keyboard_tuning\":{\"sensitivity\":1.2}}"]],
+         "inputs": [[0, [[0, 0.8, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0], [200, 1.0, 0.0, 0.0, -0.6, 0.0, 0.0, 0.0, 0.0], [400, 1.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0],
+                         [600, 0.3, 0.0, 0.0, -0.2, 0.0, 0.0, 0.0, 0.0], [800, 0.0, 0.9, 0.0, 0.4, 0.0, 0.0, 0.0, 0.0], [1300, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                         [1700, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0], [1850, 1.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0], [2100, 0.2, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]]]},
+        {"name": "a pad on V4's own, wet", "cars": [["lc-lmdh", 0, 0.0, 0.0, 0.0, 30.0]],
+         "calls": [[0, "water", 0.8], [0, "aids", 0, "{\"levels\":{\"tc\":2,\"abs\":6},\"car\":{\"endurance_abs_maps\":true,\"tc_slip_angle_dial\":true},\"steering\":{\"controller\":{\"steering_rate\":1.2}}}"],
+                   [1000, "live", 0, "{\"tcSlipAngleLevel\":7,\"absLevel\":4}"]],
+         "inputs": [[0, [[0, 1.0, 0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.0], [300, 1.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.0, 0.0], [600, 0.0, 1.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0],
+                         [1200, 1.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0, 0.0], [1600, 0.6, 0.0, 0.0, -0.3, 0.0, 0.0, 0.0, 0.0], [2200, 0.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]]]},
+        {"name": "a wheel's rim and the add-on aids", "cars": [["lc25", 0, 0.0, 0.0, 0.0, 0.0]],
+         "calls": [[1, "aids", 0, "{\"enabled\":true,\"tc_level\":8,\"tc_slip_angle_dial\":true,\"tc_slip_angle_level\":4,\"is_non_factory_tc\":true,\"is_non_factory_abs\":true,\"abs_level\":2,\"rim_lock_deg\":360}"],
+                   [1000, "live", 0, "{\"tcLevel\":2,\"absLevel\":9}"]],
+         "inputs": [[0, [[0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], [800, 1.0, 0.0, 0.15, 0.0, 0.0, 0.0, 0.0, 1.0], [1100, 1.0, 0.0, -0.1, 0.0, 0.0, 0.0, 0.0, 1.0],
+                         [1500, 0.0, 1.0, 0.05, 0.0, 0.0, 0.0, 0.0, 1.0], [2200, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]]]},
+        {"name": "a road car's TC and a downshift by drive", "cars": [["vw-scirocco-gtx", 0, 0.0, 0.0, 0.0, 5.0]],
+         "calls": [[0, "water", 2.0], [0, "aids", 0, "{\"levels\":{\"tc\":9,\"abs\":2},\"auto_shift\":true,\"car\":{\"factory_abs\":false,\"electronics\":{\"tc_style\":\"road\",\"tc_dry_rear_slide\":{\"gain\":0.3,\"from\":0.5},\"tc_steer_tightening\":{\"full_at_rim_deg\":120,\"floor\":0.6}}}}"]],
+         "inputs": [[0, [[0, 1.0, 0.0, 0.0], [1200, 0.0, 0.0, 0.0], [1500, 0.02, 0.0, 0.05], [1800, 1.0, 0.0, 0.0], [2400, 0.0, 1.0, 0.0]]]]},
+        {"name": "keys left unset, a table of TC levels", "cars": [["nissan-r33-jgtc", 0, 0.0, 0.0, 0.0, 25.0]],
+         "calls": [[0, "aids", 0, "{\"enabled\":true,\"tc_level\":1,\"abs_level\":1,\"tc_levels\":[0.3,0.25,0.2,0.18,0.16,0.14,0.12,0.1,0.09,0.08,0.07,0.06],\"keyboard_tuning\":{\"damping_strength\":0.7},\"keyboard_steer\":{\"base_rise_s\":0.3,\"base_return_s\":0.1,\"curve\":{\"low_speed_rate\":1.3,\"high_speed_rate\":0.7,\"return_rate\":1.2}},\"tc_lateral_tightening\":{\"gain\":0.2},\"abs_rear_slip_angle_guard\":{\"gain\":1.2},\"control\":{\"tc_floor\":0.2,\"tc_wet_slide\":{\"gain\":0.3}}}"],
+                   [2500, "aids", 0, "{\"enabled\":false}"]],
+         "inputs": [[0, [[0, 0.9, 0.0, 0.0], [200, 0.9, 0.0, 0.0, 0.0, -1.0, 1.0, 0.0, 0.0], [330, 0.9, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0], [520, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                         [700, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0], [820, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [1400, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                         [2600, 0.5, 0.0, 0.1]]]]},
+        {"name": "a pad catching a slide", "cars": [["amg-gt3", 0, 4.0, 0.0, 0.0, 14.0]],
+         "calls": [[0, "aids", 0, "{\"enabled\":true,\"tc_level\":0,\"abs_level\":0,\"pad_tuning\":{\"pad_free_wheel\":1.0,\"self_steer_strength\":0.8}}"]],
+         "inputs": [[0, [[0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0], [250, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], [450, 1.0, 0.0, 0.0, 0.4, 0.0, 0.0, 0.0, 0.0],
+                         [650, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0], [850, 0.6, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0, 0.0], [1100, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]]]},
+        {"name": "a pad in a long corner", "cars": [["lc-gt3", 0, -5.0, 0.0, 0.0, 20.0]],
+         "calls": [[0, "aids", 0, "{\"levels\":{\"tc\":4,\"abs\":3}}"]],
+         "inputs": [[0, [[0, 0.5, 0.0, 0.0, 0.8, 0.0, 0.0, 0.0, 0.0], [300, 0.55, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0], [900, 0.5, 0.0, 0.0, -0.9, 0.0, 0.0, 0.0, 0.0],
+                         [1500, 0.5, 0.0, 0.0, 0.85, 0.0, 0.0, 0.0, 0.0], [2100, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]]]}
     ])
 }
 
@@ -153,6 +193,7 @@ fn call(world: &mut SimWorld, c: &[Value]) {
         "weather" => world.set_weather_json(place(&c[2]), text(&c[3])).expect("weather"),
         "fuelUse" => world.set_fuel_use(place(&c[2]), c[3].as_bool().expect("on")).expect("fuel use"),
         "raceFuel" => world.set_race_fuel(place(&c[2]), Some((f(3), c[4].as_bool().expect("own")))).expect("race fuel"),
+        "aids" => world.set_driver_aids(place(&c[2]), text(&c[3])).expect("aids"),
         "live" => world.set_live_controls_json(place(&c[2]), text(&c[3])).expect("live"),
         "aero" => world.set_aero_json(place(&c[2]), text(&c[3])).expect("aero"),
         "overtaking" => world.set_overtaking_rules(place(&c[2]), text(&c[3])).expect("overtaking"),
@@ -181,6 +222,8 @@ fn slot_row(s: &CarSlot) -> Vec<f64> {
     o.extend([b(e.earned), b(e.active), f64::from(e.activations), b(e.in_use), b(e.boost_latched), b(e.auto_now), b(e.motor_push)]);
     #[allow(clippy::cast_precision_loss)]
     o.extend(s.control.as_ref().map_or([-1.0, 0.0, 0.0], |c| [f64::from(c.mode as u8), f64::from(c.spins), b(c.needs_marshal)]));
+    o.extend(s.aids.as_ref().map_or([-1.0, -1.0], |a| [a.activity().tc_cut, a.activity().abs_cut]));
+    o.push(s.last_steer);
     let w = &s.vehicle.v4_wake;
     o.extend([w.drag_multiplier, w.front_downforce_multiplier, w.rear_downforce_multiplier, w.cooling_airflow_multiplier, w.wake_intensity, w.spray_intensity]);
     o
@@ -243,6 +286,10 @@ fn scene(cars: &Value, s: &Value, w: &Walls, every_row: bool) -> Value {
             #[allow(clippy::cast_precision_loss)]
             let piece = pieces.iter().rev().find(|p| p[0] <= (step - 1) as f64).expect("a piece from step 0");
             vin[*place] = VehicleInputs { throttle: piece[1], brake: piece[2], steer: piece[3], ..VehicleInputs::default() };
+            if piece.len() > 4 {
+                let devices = DriverDevices { steer: piece[3], pad_steer: piece[4], kb_steer: piece[5], steer_left: piece[6], steer_right: piece[7], rim: piece[8] != 0.0 };
+                world.set_driver_devices(*place, devices).expect("devices");
+            }
         }
         world.step_500hz(&vin);
         let now = rows(&mut world);

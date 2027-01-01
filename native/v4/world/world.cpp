@@ -240,6 +240,8 @@ bool CarSlot::recoverIfLost(const VehicleEnv& env) {
     sanePose = {vehicle.position.x, vehicle.position.y, vehicle.position.z, vehicle.ez.x, vehicle.ez.z};
     if (control)
         control->reset();
+    if (aids)
+        aids->reset(vehicle);
     lastSteer = 0.0;
     wallHit.reset();
     trackLimits = TrackLimitLatch{};
@@ -385,6 +387,9 @@ void World::spawnCar(std::size_t carIdx, std::uint32_t vehicleCode, double x, do
     slot.fuelFlow = own ? *own : reg->fuel;
     slot.burnsFuel = fuelUse_[idx];
     slot.energy = energy;
+    // The place's driver layer, from rest
+    if (driverAids_[idx])
+        slot.aids.emplace(*driverAids_[idx], slot.vehicle);
     // The wake trails go by slot: a new car starts with none, and one put in between moves the later ones
     // along
     const auto at = std::lower_bound(slots_.begin(), slots_.end(), slot.carIndex,
@@ -428,6 +433,8 @@ void World::startRace(std::uint32_t fieldSeed, std::uint32_t raceCount) {
         s.trackLimits = TrackLimitLatch{};
         if (s.control)
             s.control->reset();
+        if (s.aids)
+            s.aids->reset(s.vehicle);
         s.energy.raceStarted(s.vehicle);
     }
     incidentCount_ = 0;
@@ -575,6 +582,16 @@ void World::stepAlone(CarSlot& slot, const VehicleInputs& input, const VehicleEn
             vin.brake = out.inputs.brake;
             vin.steer = out.inputs.analogSteer;
         }
+    } else if (slot.aids) {
+        // The player's own hands: through the driver layer
+        DriverDevices devices;
+        if (slot.devices)
+            devices = *slot.devices;
+        else
+            devices.steer = vin.steer;
+        vin = slot.aids->command(vehicle, vin, devices, slot.lastSteer, kFixedDt);
+        slot.aids->driveDownshift(vehicle, vin, kFixedDt);
+        slot.aids->beforeStep(vehicle);
     }
     slot.lastSteer = std::isfinite(vin.steer) ? vin.steer : 0.0;
     // The pit limiter has the last word on the pedals
@@ -595,6 +612,8 @@ void World::stepAlone(CarSlot& slot, const VehicleInputs& input, const VehicleEn
         if (burnt > 0.0)
             vehicle.setFuelMass(js::max(0.0, fuel - burnt));
     }
+    if (!slot.control && slot.aids)
+        slot.aids->afterStep(vehicle, kFixedDt);
     std::optional<CarSlot::WallHit> hit;
     vehicle.drainEvents([&](const VehicleEvent& ev) {
         if (ev.kind == VehicleEvent::Kind::WallImpact)
@@ -969,10 +988,33 @@ void World::setLiveControlsJson(std::size_t carIdx, const std::string& json) {
     const std::size_t idx = gridPlace(carIdx);
     const LiveControls::Read read = LiveControls::fromJson(json, live_[idx]);
     live_[idx] = read.after;
+    if (driverAids_[idx])
+        read.now.applyToAids(*driverAids_[idx]);
     if (CarSlot* s = slotAt(idx)) {
         const bool cockpitDiff = s->garage && s->garage->tables && s->garage->tables->cockpitDiff;
         read.now.applyTo(s->vehicle, cockpitDiff);
+        if (s->aids)
+            read.now.applyToAids(s->aids->config);
     }
+}
+
+void World::setDriverAidsJson(std::size_t carIdx, const std::string& json) {
+    const std::size_t idx = gridPlace(carIdx);
+    std::optional<DriverAidsConfig> config = DriverAidsConfig::fromJson(json);
+    if (!config->enabled)
+        config.reset();
+    if (CarSlot* s = slotAt(idx)) {
+        s->aids.reset();
+        if (config)
+            s->aids.emplace(*config, s->vehicle);
+    }
+    driverAids_[idx] = config;
+}
+
+void World::setDriverDevices(std::size_t carIdx, const DriverDevices& devices) {
+    const std::size_t idx = gridPlace(carIdx);
+    if (CarSlot* s = slotAt(idx))
+        s->devices = devices;
 }
 
 void World::setDamageLevel(std::size_t carIdx, const std::string& name) {

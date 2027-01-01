@@ -8,6 +8,7 @@
 #include "v4/world/circuit.hpp"
 #include "v4/world/control.hpp"
 #include "v4/world/damage.hpp"
+#include "v4/world/driver_aids.hpp"
 #include "v4/world/energy_rules.hpp"
 #include "v4/world/fuel.hpp"
 #include "v4/world/obb.hpp"
@@ -32,12 +33,14 @@ class Ground;
 // Last, the road: rubber, marbles and heat where each car went. A step gives the same numbers in whatever
 // order the cars of its second phase are taken.
 //
+// A car without those hands goes through its place's driver layer where one is set (`setDriverAidsJson`):
+// the player's steering assist, rim, TC and ABS.
+//
 // Every car but the grid's first has a computer driver's hands (`AiCarControl`): a knock takes the pedals and
 // the wheel from what drives it for a reaction time, a spin puts both feet in. Not here yet: the computer's
-// plans and drivers (14.8.4, 14.8.5: until then a controlled car drives on its given inputs), the player's
-// driver layer (14.8.3), the pit lane, snapshots and the other players' cars (14.8.6), the lap clock and the
-// circuit as the computer reads it (the AI track, 14.8.4): without it a car's place along the lap is the
-// distance it has driven.
+// plans and drivers (14.8.4, 14.8.5: until then a controlled car drives on its given inputs), the pit lane,
+// snapshots and the other players' cars (14.8.6), the lap clock and the circuit as the computer reads it (the
+// AI track, 14.8.4): without it a car's place along the lap is the distance it has driven.
 namespace lcd::v4 {
 
 inline constexpr std::size_t kMaxGridCars = 20;
@@ -120,6 +123,10 @@ struct CarSlot {
     CarDamage damage;
     /// A computer driver's hands when the car stops doing what it is asked (every car but the grid's first)
     std::optional<AiCarControl> control;
+    /// The player's driver layer, when its place has one switched on
+    std::optional<DriverAids> aids;
+    /// The player's steering devices (none: the inputs' steer as an analog device)
+    std::optional<DriverDevices> devices;
     /// On the computer's lighter levers (two 1 kHz substeps) unless the world runs every car in full
     bool aiLite = false;
     std::array<char, 4> carCode{};
@@ -230,6 +237,11 @@ public:
     void setRaceControlJson(std::size_t carIdx, const std::string& json);
     void setEnergyButtons(std::size_t carIdx, EnergyButtons buttons);
     void setLiveControlsJson(std::size_t carIdx, const std::string& json);
+    /// The place's driver layer (`DriverAidsConfig::fromJson`), its car's from rest; one switched off takes
+    /// it away. A bad JSON throws and leaves the layer before
+    void setDriverAidsJson(std::size_t carIdx, const std::string& json);
+    /// The steering devices of the place's next steps, for its driver layer
+    void setDriverDevices(std::size_t carIdx, const DriverDevices& devices);
     void setDamageLevel(std::size_t carIdx, const std::string& level);
     void setEngineWear(std::size_t carIdx, bool on);
 
@@ -293,6 +305,7 @@ private:
     std::array<DamageLevel, kMaxGridCars> damageLevels_;
     std::array<bool, kMaxGridCars> engineWear_{};
     std::array<LiveControls, kMaxGridCars> live_{};
+    std::array<std::optional<DriverAidsConfig>, kMaxGridCars> driverAids_{};
     std::vector<PairTouch> pairTouch_ = std::vector<PairTouch>(kMaxGridCars * kMaxGridCars);
 };
 

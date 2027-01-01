@@ -26,6 +26,7 @@ add_library(lcd_v4 STATIC
     vehicle_link.cpp
     world/circuit.cpp
     world/control.cpp
+    world/driver_aids.cpp
     world/damage.cpp
     world/obb.cpp
     world/session.cpp
