@@ -52,6 +52,8 @@ struct RaceState {
     double now = 0.0;
     /// In a room: passing a detection point now would let the player open the flaps
     bool earnsFlaps = false;
+    /// And this one the overtake mode of 2026
+    bool earnsOvertake = false;
     /// On the way to a rolling start's green flag
     std::optional<Formation> formation{};
     /// The player holds the car at the lights by the clutch

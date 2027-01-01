@@ -2,13 +2,15 @@
 
 #include "core/js_text.hpp"
 #include "core/jsmath.hpp"
+
 #include "sim/car_setup.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 #include <regex>
-#include <utility>
 #include <string>
+#include <utility>
 
 namespace lcd {
 
@@ -209,8 +211,21 @@ SetupState clampedToSheet(const std::vector<SetupGroup>& sheet, const SetupState
                     : clamped;
             out = withRowValue(row, out, safe);
         }
-    // The differential's dials are the garage's mechanical setting on every car with a sheet here (the web's GT3
-    // sheet): none is ever set by a row of it, so none is kept
+    // The differential's dials go together: where the sheet has one, the car has those without a row in its
+    // cockpit. On any other car they are the garage's mechanical setting, and none is kept
+    const auto has = [&sheet](TunerDial dial) {
+        return std::ranges::any_of(sheet, [dial](const SetupGroup& group) {
+            return std::ranges::any_of(group.rows, [dial](const SetupRow& row) {
+                return row.kind == Kind::Tuner && row.field == static_cast<std::size_t>(dial);
+            });
+        });
+    };
+    if (has(TunerDial::DiffEntry))
+        for (const TunerDial dial : {TunerDial::DiffEntry, TunerDial::DiffMid, TunerDial::DiffExit}) {
+            const auto i = static_cast<std::size_t>(dial);
+            if (!out.tuner[i] && state.tuner[i] && std::isfinite(*state.tuner[i]))
+                out.tuner[i] = js::min(12.0, js::max(1.0, js::round(*state.tuner[i])));
+        }
     return out;
 }
 

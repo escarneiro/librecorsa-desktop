@@ -370,9 +370,12 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
             // Nothing may ask a race that is gone
             car_.vehicle().flapRules.earned = nullptr;
             car_.vehicle().flapRules.barred = false;
+            car_.raceAids = {};
         }
         const bool over = own_ ? own_->now().over || own_->now().out
                                : race != nullptr && race->phase() == RaceState::Phase::Finished;
+        // What its battery may take is another
+        car_.againstTime = session_ != nullptr || qualifying_.has_value();
         coolDown_.update(car_, track_, over, over && (own_ ? own_->now().out : race->playerIsOut()),
                          kVehicleStep);
         const bool held = own_ ? !own_->started() : race != nullptr && race->holdsPlayer();

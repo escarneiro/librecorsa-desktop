@@ -43,12 +43,18 @@ struct FlapRules {
     std::function<bool(const DrsZone&)> earned;
     /// Race control keeps them shut
     bool barred = false;
+    /// For `FlapData::onStraights`: race control's word on the road's grip. Only the front ones open then,
+    /// and later
+    bool lowGrip = false;
 
-    void setZones(std::span<const DrsZone> all);
+    /// @param straights where they open too, with `FlapData::onStraights`
+    void setZones(std::span<const DrsZone> all, std::span<const LapWindow> straights = {});
+    std::span<const LapWindow> straights() const { return straights_; }
     const std::vector<LapWindow>& windows() const { return windows_; }
 
 private:
     std::vector<LapWindow> windows_;
+    std::vector<LapWindow> straights_;
 };
 
 /// Of one car, at one moment

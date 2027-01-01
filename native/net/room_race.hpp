@@ -267,7 +267,9 @@ private:
     bool onOpeningLap(double distance) const;
     std::vector<Racer> field() const;
     /// The player would, at a detection point
-    bool earnsFlaps() const;
+    /// How long the car ahead on the road was here before (s)
+    std::optional<double> gapOnRoad() const;
+    bool earnsFlaps(std::optional<double> gap) const;
     void judgeBlue(const std::vector<Racer>& field);
     void judgeFormation(const std::vector<Racer>& ordered);
     void reportFinish();

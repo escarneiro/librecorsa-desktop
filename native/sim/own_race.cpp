@@ -41,6 +41,9 @@ void OwnRace::judgeFlaps(DrivenCar& car) const {
     FlapRules& rules = car.vehicle().flapRules;
     rules.barred = false;
     rules.earned = nullptr;
+    // No flag takes the overtake mode away in a room, as in the web
+    car.raceAids = {.racing = races(),
+                    .earns = [earns = now_.race != nullptr && now_.race->earnsOvertake] { return earns; }};
     if (races())
         rules.earned = [earns = now_.race != nullptr && now_.race->earnsFlaps](const DrsZone&) {
             return earns;

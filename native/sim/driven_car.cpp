@@ -118,7 +118,16 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
             return *nearInStep_ / track_.length();
         };
         vehicle_.flapRules.lapLength = track.length();
-        vehicle_.flapRules.setZones(track.data().drsZones);
+        const bool onStraights = car.aero.flaps && car.aero.flaps->onStraights;
+        const bool of2026 = car.hybrid && car.hybrid->formula && car.hybrid->formula->of2026;
+        const std::vector<LapWindow> straights =
+            onStraights || of2026 ? straightsOf(track) : std::vector<LapWindow>{};
+        vehicle_.flapRules.setZones(track.data().drsZones,
+                                    onStraights ? std::span(straights) : std::span<const LapWindow>{});
+        if (of2026) {
+            vehicle_.energy.circuit = std::make_shared<const EnergyCircuit>(energyCircuit(track, straights));
+            vehicle_.energy.braking = std::make_shared<const BrakingAhead>(track);
+        }
     }
     if (track.data().pitLane)
         pitLane_ = PitLane::build(*track.data().pitLane, track, track.data().pitBoxes);
@@ -143,6 +152,7 @@ void DrivenCar::toGrid(std::size_t slot, bool race) {
     }
     settle();
     vehicle_.setup.coldStart = false;
+    vehicle_.startFromRest();
     timer_.start(place_.s, race);
 }
 
@@ -179,6 +189,7 @@ void DrivenCar::toFlyingStart() {
     const StartPlace at = startPlace(track_, edges_ ? ground_ : nullptr, walls_, s, car);
     put(at.at, at.heading, s, car.speed, false);
     settle();
+    runUpFrom_ = s;
     timer_.start(place_.s, false);
 }
 
@@ -284,6 +295,7 @@ void DrivenCar::refuel(double mass) {
 }
 
 void DrivenCar::fillUp() {
+    runUpFrom_.reset();
     raceFuel_.reset();
     refuel(startingFuel(base_.garage, chassis_));
     vehicle_.chargeBattery();
@@ -474,7 +486,7 @@ void tune(const CarData& car, AidLevels& aids, VehicleSetup& setup, const Garage
         setup.brakeMigration = clamp(*value / 100.0, 0.0, 0.06);
     if (const auto value = at(D::EngineMap))
         setup.engineMap = level(*value, 1, 5);
-    if (car.differential.dialsUntil) {
+    if (car.differential.dials) {
         if (const auto value = at(D::DiffEntry))
             setup.coastLock = level(*value, 1, 12);
         if (const auto value = at(D::DiffMid))
@@ -510,7 +522,7 @@ GarageTuner tunerOf(const CarData& car, const AidLevels& aids, const VehicleSetu
     put(D::BrakeBiasPct, js::fixed(share * 100.0, 1));
     put(D::BrakeMigrationPct, js::fixed(setup.brakeMigration.value_or(brakes.migration.most) * 100.0, 1));
     put(D::EngineMap, setup.engineMap);
-    if (const DifferentialData& plates = car.differential; plates.dialsUntil) {
+    if (const DifferentialData& plates = car.differential; plates.dials) {
         put(D::DiffEntry, setup.coastLock.value_or(plates.in));
         put(D::DiffMid, setup.midLock.value_or(plates.middle));
         put(D::DiffExit, setup.powerLock.value_or(plates.out));
@@ -549,7 +561,9 @@ void DrivenCar::settle(bool inPits) {
     lastWheel_.reset();
     shifts_ = {};
     boost_ = 0.0;
-    pushes_ = false;
+    pushes_ = overtakes_ = overtakesByItself_ = false;
+    overtake_.reset();
+    overtakeLap_ = 0;
     electronics_.reset(vehicle_);
     autopilot_.reset();
     along_ = 0.0;
@@ -574,6 +588,7 @@ void DrivenCar::settle(bool inPits) {
 
 void DrivenCar::setWeather(const Weather& weather) {
     weather_ = weather;
+    lowGrip_ = false;
     feel(*weather_);
     followWetGuide(false);
 }
@@ -620,6 +635,11 @@ void DrivenCar::layRubber(Weather& weather, double seconds) const {
 }
 
 void DrivenCar::feel(const Weather& weather) {
+    // Water on the line (mm) for race control to call the road slippery, and to take that back
+    constexpr double kSlippery = 0.2;
+    constexpr double kCleared = 0.08;
+    const double onLine = weather.lineWater();
+    lowGrip_ = lowGrip_ ? !(onLine < kCleared) : onLine > kSlippery;
     Surroundings& around = vehicle_.surroundings;
     around.air = weather.air();
     around.wind = weather.wind();
@@ -738,7 +758,8 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
         autopilotIdle_ += driven;
     }
 
-    choosePower(input.push, driven);
+    choosePower(input, driven);
+    const double lapPlace = vehicle_.state().lapPlace;
 
     shifts_.flaps = shifts_.flaps || input.flaps;
     shifts_.up = shifts_.up || input.shiftUp;
@@ -808,6 +829,12 @@ void DrivenCar::drive(double seconds, const PlayerInput& input) {
     else if (steps > 0)
         lastWheel_ = *to;
 
+    if (const std::optional<FlapData>& flaps = vehicle_.car().aero.flaps; flaps && flaps->onStraights)
+        if (const EnergyCircuit* circuit = vehicle_.energy.circuit.get();
+            circuit != nullptr && circuit->detection)
+            overtake_.pass(lapPlace, vehicle_.state().lapPlace, *circuit->detection / track_.length(),
+                           *circuit->activation / track_.length(), raceAids);
+
     timer_.pass(driven * 1000.0);
     if (recoverIfLost())
         return;
@@ -829,24 +856,122 @@ bool DrivenCar::startBoost() {
     /// J
     constexpr double kLeast = 200'000.0;
     constexpr double kLasts = 8.0;
-    if (!vehicle_.car().hybrid || !(vehicle_.state().drive.battery > kLeast) || boostRests_ > 0.0)
+    const std::optional<HybridData>& hybrid = vehicle_.car().hybrid;
+    // Under the rules of 2026 it lasts as long as the driver wants
+    if (hybrid && hybrid->formula && hybrid->formula->of2026)
+        return vehicle_.canBoost();
+    if (!hybrid || !(vehicle_.state().drive.battery > kLeast) || boostRests_ > 0.0)
         return false;
     boost_ = kLasts;
     return true;
 }
 
-void DrivenCar::choosePower(bool held, double seconds) {
+void DrivenCar::choosePower(const PlayerInput& input, double seconds) {
     constexpr double kRests = 4.0;
+    /// Of the battery, to fight with
+    constexpr double kLeast = 0.2;
     boostRests_ = js::max(0.0, boostRests_ - seconds);
     if (boost_ > 0.0 && seconds > 0.0) {
         boost_ = js::max(0.0, boost_ - seconds);
         if (boost_ == 0.0)
             boostRests_ = kRests;
     }
+    const std::optional<FlapData>& flaps = vehicle_.car().aero.flaps;
+    vehicle_.flapRules.lowGrip = flaps && flaps->onStraights && lowGrip_;
     const std::optional<HybridData>& hybrid = vehicle_.car().hybrid;
+    if (!hybrid) {
+        pushes_ = false;
+        vehicle_.setup.energyMode = energyMode_;
+        return;
+    }
     const Drivetrain& drive = vehicle_.state().drive;
-    pushes_ = hybrid && (held || boost_ > 0.0) && (drive.battery > 0.0 || drive.turboMotor > 0.0);
-    vehicle_.setup.energyMode = pushes_ ? EnergyMode::Push : energyMode_;
+    const double charge = drive.battery / js::max(1.0, hybrid->capacity);
+    if (hybrid->formula && hybrid->formula->of2026) {
+        chooseEnergy(input, charge);
+        return;
+    }
+    const bool can = drive.battery > 0.0 || drive.turboMotor > 0.0;
+    pushes_ = (input.push || boost_ > 0.0) && can;
+    EnergyMode mode = pushes_ ? EnergyMode::Push : energyMode_;
+    if (autopilotDrives && batteryUse) {
+        const bool attacks = *batteryUse == BatteryUse::Attacks && charge > kLeast;
+        if (const std::vector<double>& steps = hybrid->driveDial.steps; !steps.empty())
+            vehicle_.setup.motorDrive = attacks                            ? steps.back()
+                                        : *batteryUse == BatteryUse::Saves ? steps.front()
+                                                                           : steps[(steps.size() - 1) / 2];
+        else if (!pushes_ && attacks && can)
+            mode = EnergyMode::Push;
+        else if (!pushes_ && *batteryUse == BatteryUse::Saves)
+            mode = EnergyMode::Charge;
+    }
+    vehicle_.setup.energyMode = mode;
+}
+
+void DrivenCar::chooseEnergy(const PlayerInput& input, double charge) {
+    /// Of overtaking's power, where it comes on by itself
+    constexpr double kByItself = 0.75;
+    constexpr double kFlatOut = 0.98;
+    const double throttle = std::isfinite(input.throttle) ? clamp(input.throttle, 0.0, 1.0) : 0.0;
+    const std::optional<FlapData>& flaps = vehicle_.car().aero.flaps;
+    const bool rules = flaps && flaps->onStraights;
+    const bool racing = raceAids.racing;
+    const bool slippery = rules && lowGrip_;
+    const VehicleState& car = vehicle_.state();
+    EnergyOrders& orders = vehicle_.energy;
+    const double s = car.lapPlace * track_.length();
+    const bool worthIt = orders.circuit && std::isfinite(s) &&
+                         std::ranges::any_of(orders.circuit->overtaking,
+                                             [s](const LapStretch& where) { return isIn(where, s); });
+    const bool may = !rules || overtake_.mayBeUsed(raceAids);
+    const bool mayRace = rules && racing && may && !slippery;
+    const bool pilotOvertakes = autopilotDrives && mayRace && worthIt;
+
+    // A good driver spends what the battery has to spare on the straights, and everybody in a fight
+    const bool attacks = batteryUse == BatteryUse::Attacks;
+    const double mastery = clamp((autopilot_.skill - 70.0) / 30.0, 0.0, 1.0);
+    if (autopilotDrives && rules && racing && !slippery && batteryUse != BatteryUse::Saves &&
+        (mastery > 0.15 || attacks) && vehicle_.canBoost()) {
+        constexpr double kLeast = 0.22;
+        const double from = attacks ? 0.42 : 0.58 - 0.14 * mastery;
+        const double speed = vehicle_.speed();
+        const bool straight = autopilot_.throttle() > 0.92 && std::abs(steering_) < 0.14 && speed > 30.0 &&
+                              speed < 95.0 && autopilot_.cap > speed + 5.0;
+        if (!spends_ && straight && charge >= from)
+            spends_ = true;
+        else if (spends_ && (!straight || charge < kLeast))
+            spends_ = false;
+    } else {
+        spends_ = false;
+    }
+
+    // Each lap the driver chooses anew
+    if (overtake_.laps() != overtakeLap_) {
+        overtakeLap_ = overtake_.laps();
+        overtakes_ = false;
+    }
+    if (input.overtake && racing && may && !slippery)
+        overtakes_ = !overtakes_;
+    if (!may || slippery)
+        overtakes_ = false;
+    overtakesByItself_ =
+        mayRace && !overtakes_ && !autopilotDrives && automaticOvertake && worthIt && throttle >= kFlatOut;
+
+    orders.moreCharge =
+        rules && !slippery && overtake_.chargesMore(raceAids) ? EnergyLimits::kOvertakeCharge : 0.0;
+    orders.session = racing        ? EnergySession::Race
+                     : againstTime ? EnergySession::TimeTrial
+                                   : EnergySession::Practice;
+    orders.runUpFrom = timer_.times().outLap ? runUpFrom_ : std::nullopt;
+    orders.lowGrip = slippery;
+    orders.boosts = (input.push || pilotOvertakes || spends_) && vehicle_.canBoost();
+    const bool overtaking = overtakes_ || pilotOvertakes || overtakesByItself_;
+    orders.overtakes = rules && !slippery && (!racing || overtaking);
+    orders.overtakeShare = overtakesByItself_ ? kByItself : 1.0;
+    pushes_ = orders.boosts || (racing && overtaking);
+    constexpr double kNearlyEmpty = 0.35;
+    vehicle_.setup.energyMode = !(autopilotDrives && batteryUse == BatteryUse::Saves) ? energyMode_
+                                : charge <= kNearlyEmpty ? EnergyMode::Charge
+                                                         : EnergyMode::LiftAndCoast;
 }
 
 DriverInput DrivenCar::playerInput(const PlayerInput& input, std::optional<double> direct) {
@@ -947,7 +1072,7 @@ void DrivenCar::burnFuel(double throttle) {
         const Drivetrain& drive = vehicle_.state().drive;
         if (!drive.stall.stalled && !drive.electric &&
             vehicle_.engineRpm() > 0.5 * vehicle_.car().engine.idle)
-            burn(js::max(byWork->idling, drive.enginePower / (byWork->efficiency * byWork->heat)) *
+            burn(js::max(byWork->idling, drive.enginePower / (byWork->efficiency * byWork->heat * 1e6)) *
                  kVehicleStep);
         return;
     }
@@ -971,7 +1096,8 @@ std::size_t DrivenCar::engineMap() const {
 void DrivenCar::burnOnRails(double throttle, double seconds) {
     if (const std::optional<FuelByWork>& byWork = vehicle_.car().fuelByWork; byWork && fuel_ > 0.0) {
         burn(base_.fuelOnRails *
-             js::max(byWork->idling, vehicle_.powerOnRails(throttle) / (byWork->efficiency * byWork->heat)) *
+             js::max(byWork->idling,
+                     vehicle_.powerOnRails(throttle) / (byWork->efficiency * byWork->heat * 1e6)) *
              seconds);
         return;
     }

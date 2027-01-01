@@ -169,8 +169,12 @@ Vehicle::Vehicle(CarData car, Ground& ground, std::size_t compound)
     if (const std::optional<HybridData>& hybrid = car_.hybrid)
         motor_.emplace(Curve(hybrid->drive), Curve(hybrid->charge), Curve(hybrid->forGear));
     if (motor_ && car_.hybrid->formula) {
-        for (const FormulaEnergy::Mode& mode : car_.hybrid->formula->modes)
+        for (const FormulaEnergy::Mode& mode : car_.hybrid->formula->modes) {
             motor_->forSpeed.emplace_back(mode.forSpeed);
+            auto& managed = motor_->managed.emplace_back();
+            if (mode.managed)
+                managed.emplace(Curve(mode.managed->driveAbove), Curve(mode.managed->chargeBelow));
+        }
         if (car_.hybrid->formula->onTurbo)
             motor_->exhaust.emplace(car_.hybrid->formula->onTurbo->forSpeed);
     }
@@ -387,6 +391,7 @@ void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTy
     state_.drive.paceBefore = speed * 3.6;
     state_.drive.startsOff =
         speed <= 0.1 && car_.hybrid && car_.hybrid->formula && car_.hybrid->formula->startsAt > 0.0;
+    fromLine_ = false;
     resetControls();
     if (!keepTyres || !tyresAreSane())
         resetTyres();
@@ -585,7 +590,14 @@ void Vehicle::step(const DriverInput& given) {
     finishStep(before);
 }
 
-void Vehicle::startLapEnergy() {
+void Vehicle::startLapEnergy(bool atLine) {
+    // Only a whole lap shows what braking gives
+    if (atLine && fromLine_) {
+        lastBraking_ = lapBraking_;
+        knowsBraking_ = true;
+    }
+    fromLine_ = atLine;
+    lapBraking_.fill(0.0);
     state_.drive.lapDriven = 0.0;
     state_.drive.lapCharged = 0.0;
 }
@@ -595,8 +607,17 @@ void Vehicle::followLap(const DriverInput& input) {
     const Vector3& at = state_.position;
     if (findsLap && std::isfinite(at.x) && std::isfinite(at.z)) {
         state_.lapPlace = findsLap({at.x, at.z});
-        if (before > 0.9 && state_.lapPlace < 0.1)
-            startLapEnergy();
+        const bool line = before > 0.9 && state_.lapPlace < 0.1;
+        if (isOf2026() && std::isfinite(before) && std::isfinite(state_.lapPlace)) {
+            bool& fills = state_.drive.fillsAtLine;
+            fills = fills || (energy.runUpFrom && state_.lapPlace * flapRules.lapLength >= *energy.runUpFrom);
+            if (line && fills) {
+                chargeBattery();
+                fills = false;
+            }
+        }
+        if (line)
+            startLapEnergy(true);
     }
     if (const std::optional<FlapData>& data = car_.aero.flaps)
         state_.flaps.move(*data, flapRules, before, state_.lapPlace, static_cast<bool>(findsLap),

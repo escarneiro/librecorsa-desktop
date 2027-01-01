@@ -369,25 +369,27 @@ std::vector<Racer> RoomRace::field() const {
     return out;
 }
 
-bool RoomRace::earnsFlaps() const {
+std::optional<double> RoomRace::gapOnRoad() const {
     // Slower than this a gap is counted as if at this speed (m/s)
     constexpr double kSlowest = 5.0;
     // Who has said nothing for so long isn't there (s)
     constexpr double kSilent = 30.0;
     std::vector<CarOnRoad> others;
-    double lead = laps_.distance();
-    for (const Rival& rival : rivals_) {
-        if (rival.racer.out)
-            continue;
-        lead = js::max(lead, rival.racer.distance);
-        if (!rival.racer.finishedAt && clock_.now - rival.heardAt <= kSilent)
+    for (const Rival& rival : rivals_)
+        if (!rival.racer.out && !rival.racer.finishedAt && clock_.now - rival.heardAt <= kSilent)
             others.push_back({.car = rival.racer.car, .distance = rival.racer.distance});
-    }
     const std::optional<CarAhead> ahead = carAheadOnRoad(laps_.distance(), others, lap_);
-    std::optional<double> gap;
-    if (ahead)
-        gap = splits_.gap(clock_.now, ahead->car, ahead->passedHere)
-                  .value_or(ahead->apart / js::max(kSlowest, me_.speed));
+    if (!ahead)
+        return std::nullopt;
+    return splits_.gap(clock_.now, ahead->car, ahead->passedHere)
+        .value_or(ahead->apart / js::max(kSlowest, me_.speed));
+}
+
+bool RoomRace::earnsFlaps(std::optional<double> gap) const {
+    double lead = laps_.distance();
+    for (const Rival& rival : rivals_)
+        if (!rival.racer.out)
+            lead = js::max(lead, rival.racer.distance);
     return lcd::earnsFlaps(gap, std::max(0, static_cast<int>(std::floor(lead / lap_))));
 }
 
@@ -418,7 +420,11 @@ const RaceState& RoomRace::drive(const Own& own) {
     if (clock_.phase == Clock::Phase::Grid)
         state_.gridFor = clock_.toLights;
     state_.now = clock_.now;
-    state_.earnsFlaps = racing && !watches_ && !laps_.finishedAt() && earnsFlaps();
+    if (racing && !watches_ && !laps_.finishedAt()) {
+        const std::optional<double> gap = gapOnRoad();
+        state_.earnsFlaps = earnsFlaps(gap);
+        state_.earnsOvertake = isNearEnough(gap);
+    }
     if (start_.qualifying)
         for (const QualifyingTime& time : *start_.qualifying)
             if (const Rival* const it = rival(time.peer); it != nullptr || time.peer == own_.peer)

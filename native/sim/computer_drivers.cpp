@@ -27,8 +27,6 @@ const std::array kDrivers{
     DriverProfile{"KIB", 0xdc4468, 0.947, 0.8, -0.08},
 };
 
-/// How alike a usual driver's laps are, from 0 to 1, in the class of closed cars
-constexpr double kSteadiness = 0.88;
 /// The spread that `SkillLevel::mistakes` is for
 constexpr double kUsualSpread = 0.15;
 /// Nobody goes faster than this share of the car's limits
@@ -145,8 +143,10 @@ RoadCar seenOf(const DrivenCar& car, const Track& track) {
             .line = drivenLine(car.vehicle().car())};
 }
 
-double brakesOf(const DrivenCar& car) {
+double brakesOf(const DrivenCar& car, const RaceClass& race) {
     const std::optional<MeasuredLimits>& limits = car.vehicle().car().autopilot.paceLimits;
+    if (race.sameForAll)
+        return race.braking;
     return limits ? hardestBraking(*limits, js::max(15.0, car.place().forwards)) : kUsualBraking;
 }
 
@@ -206,6 +206,13 @@ void ComputerDriver::setSkill(double skill) {
     retune();
 }
 
+void ComputerDriver::setClass(const RaceClass& to) {
+    if (class_ == &to)
+        return;
+    class_ = &to;
+    retune();
+}
+
 double ComputerDriver::lineHere() const {
     return lineOffset(circuit_.track.sampleAt(car_.place().s), drivenLine(car_.vehicle().car()));
 }
@@ -214,6 +221,7 @@ void ComputerDriver::ready(std::uint32_t seed, int race, bool standing, DamageLe
                            std::size_t box) {
     Autopilot& driver = car_.autopilot();
     driver.cap = std::numeric_limits<double>::infinity();
+    car_.batteryUse.reset();
     const std::uint32_t own = seedOf(profile_.code);
     dice_ = Dice(seed ^ own);
     late_.assign(circuit_.corners.size(), 0.0F);
@@ -258,7 +266,7 @@ void ComputerDriver::planStops() {
 }
 
 void ComputerDriver::newLap() {
-    const double spread = 1.0 - clamp(kSteadiness + profile_.steadiness, 0.0, 1.0);
+    const double spread = 1.0 - clamp(class_->steadiness + profile_.steadiness, 0.0, 1.0);
     pace_ = basePace_ * (1.0 + clamp(dice_.around() * level_.lapSpread * spread, -0.03, 0.03));
     for (float& late : late_)
         late = static_cast<float>(js::max(0.0, dice_.around() * level_.brakeSpread * spread));
@@ -298,7 +306,7 @@ void ComputerDriver::retune() {
                                js::max(0.0, level_.brakeReserve + learnt.brakeReserve + late + locking),
                            .corners = level_.corners * learnt.corners * hot};
     };
-    car_.autopilot().speeds = targetSpeeds(own.speeds(), circuit_.track, change, braking_);
+    car_.autopilot().speeds = targetSpeeds(own.speeds(), circuit_.track, change, braking_, class_->crests);
 }
 
 void ComputerDriver::feel(Weather& weather, std::optional<CompoundSlot> called, double seconds) {
@@ -411,6 +419,8 @@ RoadCar ComputerDriver::seen() const {
     out.finished = clock_.finishedAt().has_value();
     out.lost = hands_.lost();
     out.grip = gripLeft(damage_);
+    if (const std::optional<HybridData>& hybrid = car_.vehicle().car().hybrid)
+        out.charge = car_.vehicle().state().drive.battery / hybrid->capacity;
     out.racing = hands_.racing();
     out.aside = aside_;
     out.goal = goal_;
@@ -426,14 +436,16 @@ RoadDriver ComputerDriver::mind(const Weather* weather) const {
             .covering = level_.covering,
             .manner = car_.vehicle().car().manner,
             .inWeather = weather != nullptr ? paceIn(*weather, car_, circuit_.track) : 1.0,
-            .braking = brakesOf(car_),
+            .braking = brakesOf(car_, *class_),
             .lostToTow = car_.vehicle().brakingLostToTow()};
 }
 
 void ComputerDriver::follow(const Course& course, double inWeather, double seconds, double now) {
     if (course.mayErr && !slip_ && now >= calmUntil_ && course.nerves.pressure > 0.15) {
         UnderPressure nerves = course.nerves;
-        nerves.steadiness = clamp(kSteadiness + profile_.steadiness, 0.0, 1.0);
+        nerves.steadiness = clamp(class_->steadiness + profile_.steadiness, 0.0, 1.0);
+        if (class_ == &kFormulaClass || drivenLine(car_.vehicle().car()) == RacingLine::F1)
+            nerves.costs = 0.65;
         slip_ = slipUnder(nerves, seconds, now, dice_);
         if (slip_) {
             calmUntil_ = now + kCalm;
@@ -468,6 +480,7 @@ void ComputerDriver::follow(const Course& course, double inWeather, double secon
     const double far = js::max(0.0, std::abs(aside_) - course.reach);
     Autopilot& driver = car_.autopilot();
     driver.offset = aside_;
+    car_.batteryUse = course.battery;
     driver.pace = js::min(kMostPace, planned * course.push * course.cutBack) *
                   ((1.0 - 0.012 * std::abs(aside_)) * (1.0 - 0.015 * far)) * inWake * course.lift *
                   course.yields * slipping;
@@ -762,7 +775,11 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
         stops->calls.reset(seed + static_cast<std::uint32_t>(races_) * 0x9e37u);
         stops->nextLook = 0.0;
     }
+    if (player != nullptr || !drivers_.empty())
+        class_ = &raceClassOf((player != nullptr ? *player : drivers_.front()->car()).vehicle().car());
+    plan_.setClass(*class_);
     for (const auto& driver : drivers_) {
+        driver->setClass(*class_);
         driver->ready(seed, races_, standing, damage, stops ? &*stops : nullptr,
                       stops ? boxOf(*stops->lane, paces_.size() + 1, drivers_.size() + (player != nullptr ? 1 : 0))
                             : 0);
@@ -801,8 +818,10 @@ void DriverField::start(std::uint32_t seed, bool standing, DamageLevel damage, W
     raceOn_ = true;
     const auto judges = [this](DrivenCar& car, std::size_t number) {
         car.vehicle().flapRules.barred = false;
-        if (car.vehicle().car().aero.flaps)
-            car.vehicle().flapRules.earned = [this, number](const DrsZone&) { return mayOpenFlaps(number); };
+        if (!car.vehicle().car().aero.flaps)
+            return;
+        car.vehicle().flapRules.earned = [this, number](const DrsZone&) { return mayOpenFlaps(number); };
+        car.raceAids.earns = [this, number] { return mayOpenFlaps(number); };
     };
     for (std::size_t i = 0; i < drivers_.size(); i++)
         judges(drivers_[i]->car(), i);
@@ -841,7 +860,10 @@ bool DriverField::mayOpenFlaps(std::size_t car) const {
     constexpr double kSlowest = 5.0;
     if (!racesOn(car))
         return true;
-    if (wetFlaps_.isShut())
+    const DrivenCar& me = car < drivers_.size() ? drivers_[car]->car() : *player_;
+    const std::optional<FlapData>& flaps = me.vehicle().car().aero.flaps;
+    const bool of2026 = flaps && flaps->onStraights;
+    if (!of2026 && wetFlaps_.isShut())
         return false;
     std::vector<CarOnRoad> others;
     for (std::size_t i = 0; i < paces_.size(); i++)
@@ -850,27 +872,28 @@ bool DriverField::mayOpenFlaps(std::size_t car) const {
     const double distance = clockOf(car).distance();
     const std::optional<CarAhead> ahead = carAheadOnRoad(distance, others, circuit_.track.length());
     std::optional<double> gap;
-    if (ahead) {
-        const DrivenCar& own = car < drivers_.size() ? drivers_[car]->car() : *player_;
+    if (ahead)
         gap = splits_.gap(now_, ahead->car, ahead->passedHere)
-                  .value_or(ahead->apart / js::max(kSlowest, own.place().forwards));
-    }
-    return earnsFlaps(gap, leaderLaps());
+                  .value_or(ahead->apart / js::max(kSlowest, me.place().forwards));
+    return of2026 ? isNearEnough(gap) : earnsFlaps(gap, leaderLaps());
 }
 
 void DriverField::barFlaps(DrivenCar& car, std::size_t number) const {
     if (!car.vehicle().car().aero.flaps)
         return;
-    car.vehicle().flapRules.barred =
-        racesOn(number) &&
-        (rolling_ || (raceOn_ && (wetFlaps_.isShut() || safetyCar_.isOut() ||
-                                  plan_.yellows().at(car.place().s, number) != Yellow::None)));
+    const bool wet = !car.vehicle().car().aero.flaps->onStraights && wetFlaps_.isShut();
+    car.raceAids.racing = racesOn(number);
+    car.raceAids.shut =
+        rolling_ ||
+        (raceOn_ && (wet || safetyCar_.isOut() || plan_.yellows().at(car.place().s, number) != Yellow::None));
+    car.vehicle().flapRules.barred = car.raceAids.racing && car.raceAids.shut;
 }
 
 void DriverField::barFlaps(const Weather* weather) {
     using Call = WetLockout::Call;
     // Only said where it concerns the player
-    if (raceOn_ && !rolling_ && !shared && player_ != nullptr && player_->vehicle().car().aero.flaps) {
+    if (raceOn_ && !rolling_ && !shared && player_ != nullptr && player_->vehicle().car().aero.flaps &&
+        !player_->vehicle().car().aero.flaps->onStraights) {
         const std::optional<Call> call =
             wetFlaps_.update(dryForFlaps(weather != nullptr ? wetness(weather->water()) : 0.0), leaderLaps());
         if (call)
@@ -1223,7 +1246,7 @@ void DriverField::guidePlayer(const Weather* weather, double seconds) {
                           .caution = drivers_.empty() ? 0.0 : drivers_.front()->skillCaution(),
                           .manner = player_->vehicle().car().manner,
                           .inWeather = inWeather,
-                          .braking = brakesOf(*player_),
+                          .braking = brakesOf(*player_, *class_),
                           .lostToTow = player_->vehicle().brakingLostToTow(),
                           .forPlayer = true};
     const std::size_t place = drivers_.size();

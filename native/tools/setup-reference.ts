@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { F12026CarSim, type CarSimProfile } from "../../src/lib/sim/f12026-car/F12026CarSim";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
+import { LC26_SIM_PROFILE } from "../../src/lib/sim/f12026-car/Lc26Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
 import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
 import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
@@ -121,7 +122,7 @@ function someTuner(): GarageTuner {
 const tunerValues = (t: GarageTuner) => TUNER_DIALS.map((d) => (t as Record<string, number | undefined>)[d] ?? null);
 
 /** A car's sheet over made-up setups */
-function sheets(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" | "nissan-r32-jtcc" | "amg-gt3" | "lc-gt3" | "lc-lmdh" | "lc25" = MODEL, count = 250) {
+function sheets(model: "vw-scirocco-gtx" | "nissan-r33-jgtc" | "nissan-r32-jtcc" | "amg-gt3" | "lc-gt3" | "lc-lmdh" | "lc25" | "lc26" = MODEL, count = 250) {
   const out = [];
   for (let i = 0; i < count; i++) {
     const own = someTyreSetup();
@@ -264,7 +265,7 @@ function readings(sim: F12026CarSim): Record<string, number> {
   const tuner = sim.getLiveTunerState();
   for (const dial of ["tcLevel", "tc2Level", "absLevel", "brakeBiasPct", "brakeMigrationPct", "engineMap", "motorDeployKw", "regenKw", "diffEntry", "diffMid", "diffExit"] as const)
     // A differential without these dials tells of them too
-    out[`tuner.${dial}`] = (dial.startsWith("diff") && !v.config.differential.threePhase ? undefined : tuner[dial]) ?? NaN;
+    out[`tuner.${dial}`] = (dial.startsWith("diff") && !sim.profile.cockpitDiff ? undefined : tuner[dial]) ?? NaN;
   tyreValues(t).forEach((x, i) => (out[`tyres.${TYRE_FIELDS[i]}`] = x));
   v.wheels.forEach((w, i) => {
     Object.assign(out, { [`wheel${i}.staticHubDist`]: w.staticHubDist, [`wheel${i}.springPreload`]: w.springPreload, [`wheel${i}.mount`]: w.hardpoint.x, [`wheel${i}.coldPressure`]: w.coldPressurePsi, [`wheel${i}.pressure`]: w.pressurePsi });
@@ -480,8 +481,10 @@ console.log(JSON.stringify({
   lmdhCars: listed(cars({ "lc-lmdh": LC_LMDH_SIM_PROFILE }, true)),
   lc25Sheets: sheets("lc25", 120),
   lc25Cars: listed(cars({ lc25: LC25_SIM_PROFILE }, true)),
+  lc26Sheets: sheets("lc26", 120),
+  lc26Cars: listed(cars({ lc26: LC26_SIM_PROFILE }, true)),
   // Which rows each preset shows, by the sheet's pages
-  presetRows: [MODEL, "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-lmdh", "lc25", "f1-2007"].flatMap((car) =>
+  presetRows: [MODEL, "nissan-r33-jgtc", "nissan-r32-jtcc", "amg-gt3", "lc-lmdh", "lc25", "lc26", "f1-2007"].flatMap((car) =>
     ASSIST_PRESETS.map((preset) => ({
       car,
       preset,

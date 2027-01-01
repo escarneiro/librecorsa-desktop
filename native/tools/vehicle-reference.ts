@@ -14,6 +14,8 @@ import * as THREE from "three";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
 import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
+import { LC26_SIM_PROFILE } from "../../src/lib/sim/f12026-car/Lc26Sim";
+import type { F1EnergyCircuit } from "../../src/lib/sim/f1-energy-circuits";
 import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
 import { F12007_SIM_PROFILE } from "../../src/lib/sim/f1-2007/F12007Sim";
 import { KA100_KART_SIM_PROFILE } from "../../src/lib/sim/kart/Ka100Sim";
@@ -185,6 +187,8 @@ CARS.formula = structuredClone(CARS.lc25);
   Object.assign(c.aero.rhMap.activeAero, { dClAFront: -0.3 });
   delete CARS.formula.cockpitDiff;
 }
+/** A Formula 1 car of 2026: more of the motor, under rules for where it may help, and flaps on both wings */
+CARS.lc26 = JSON.parse(JSON.stringify(LC26_SIM_PROFILE)) as CarSimProfile;
 /** A flap on wings that each work by themselves, and brakes' plates that lock otherwise than the overrun's */
 CARS.winged = structuredClone(CARS.amg);
 {
@@ -195,7 +199,7 @@ CARS.winged = structuredClone(CARS.amg);
   Object.assign(c.differential, { coastBraking: 0.6 });
 }
 /** Not for the drives by chance, which would all change with them */
-const LATER = ["lc25", "formula", "winged", "lmdh", "hybrid", "amg", "lc", "mapped", "loose", "three", "threeInLaw", "braked"];
+const LATER = ["lc25", "lc26", "formula", "winged", "lmdh", "hybrid", "amg", "lc", "mapped", "loose", "three", "threeInLaw", "braked"];
 /** In `test-content/`, so not in the file */
 const BONNEVILLE = JSON.parse(JSON.stringify(bonnevilleProfile())) as CarSimProfile;
 
@@ -225,6 +229,22 @@ interface Lap {
   missed?: number[];
   /** Race control keeps the flaps shut, seconds from and to */
   barred?: [number, number];
+  /** Straights, for flaps that need nothing earned */
+  straights?: [number, number][];
+}
+/** What a car of 2026 is told. Times in seconds, from and to */
+interface Energy {
+  circuit?: F1EnergyCircuit;
+  /** Where the lap's braking begins (m) */
+  braking?: number[];
+  session?: "race" | "practice" | "timeTrial";
+  boosts?: [number, number][];
+  overtakes?: [number, number][];
+  share?: number;
+  lowGrip?: [number, number];
+  more?: [number, number];
+  runUp?: number;
+  standing?: boolean;
 }
 type Point = [number, number, number];
 interface Layer {
@@ -260,6 +280,7 @@ interface Drive {
   lap?: Lap;
   /** Of a Formula 1 car's battery, from a time on */
   modes?: [number, Mode][];
+  energy?: Energy;
   /** When the driver presses the flaps' button */
   flaps?: number[];
   roughness?: string;
@@ -686,6 +707,50 @@ DRIVES.push(
   }),
 );
 
+const LONG: Lap = { length: 2400, from: 1900, zones: [[0.85, 0.95, 0.15], [0.3, 0.35, 0.5]], straights: [[0.93, 0.12], [0.55, 0.7]] };
+const RULES: F1EnergyCircuit = {
+  source: "derived", recharge: { race: 1_500_000, practice: 2_500_000, timeTrial: 1_200_000 }, overtakeExtraJ: 500_000, curves: "base",
+  alt1: [{ fromM: 2200, toM: 300 }], bigCut: [{ fromM: 800, toM: 1300, maxW: 350_000, timeTrialOnly: false }, { fromM: 100, toM: 400, maxW: 250_000, timeTrialOnly: true }],
+  reset: [{ fromM: 1000, toM: 1100, timeTrialOnly: false }, { fromM: 1900, toM: 2300, timeTrialOnly: true }], cutRateWps: 50_000, detectionM: 1200, activationM: 1300, overtakeZones: [],
+};
+const MONACO: F1EnergyCircuit = { ...RULES, curves: "rev1", alt1: [], cutRateWps: 100_000 };
+const BRAKES = [600, 1500, 2350];
+const STOPS: Drive["inputs"] = { throttle: [[0, 1], [9, 1], [9.1, 0], [11, 0], [11.1, 0.5], [12, 1], [20, 1], [20.1, 0], [22, 0], [22.1, 1], [30, 1]], brake: [[0, 0], [9.1, 0], [9.2, 1], [11, 0.3], [11.1, 0], [20.1, 0], [20.3, 0.9], [21.8, 0.4], [22, 0]] };
+DRIVES.push(
+  { name: "a car of 2026 off the line", car: "lc26", seconds: 20, fuel: 60, lap: LONG, energy: { circuit: RULES, braking: BRAKES, session: "race", standing: true, boosts: [[0.5, 6]] }, flaps: [2, 9, 14], inputs: { throttle: [[0, 1], [15, 1], [15.05, 0]], brake: [[0, 0.4], [0.1, 0], [15.1, 0], [15.3, 1]] } },
+  { name: "a car of 2026 without a circuit", car: "lc26", seconds: 16, charge: 0.6, at: { speed: 40 }, inputs: { throttle: [[0, 0.5], [3, 0.75], [5, 1], [12, 0], [13, 0.03]], brake: [[0, 0], [14, 0], [14.1, 1]], steer: WEAVE } },
+  ...(["race", "practice", "timeTrial"] as const).map((session, i): Drive => ({
+    name: `a ${session} under the rules of 2026`, car: "lc26", seconds: 34, fuel: 20, charge: [0.9, 0.5, 1][i], at: { speed: 60 }, lap: LONG, flaps: [0.5, 5, 12, 16, 24], inputs: STOPS,
+    energy: { circuit: i === 1 ? MONACO : RULES, braking: BRAKES, session, boosts: [[3, 4], [14, 19], [26, 27]], overtakes: i === 0 ? [[15, 18], [25, 33]] : [[0, 99]], ...(i === 2 ? { runUp: 1950 } : {}), ...(i === 0 ? { more: [12, 25] } : {}) },
+  })),
+  { name: "the modes of 2026", car: "lc26", seconds: 30, charge: 0.7, at: { speed: 70 }, lap: LONG, modes: [[0, "PSH"], [6, "BAL"], [12, "LIC"], [18, "CHR"], [24, "RAC"]], energy: { circuit: RULES, braking: BRAKES, session: "race" }, inputs: { throttle: [[0, 1], [3, 0.7], [4, 0.3], [5, 0.3], [5.1, 1], [14, 1], [14.5, 0], [16, 0], [16.1, 0.5], [18, 0.5], [18.1, 1], [28, 1], [28.1, 0]], steer: WEAVE } },
+  { name: "low grip under the rules of 2026", car: "lc26", seconds: 30, tyres: "intermediate", charge: 0.8, at: { speed: 65 }, lap: LONG, flaps: [0.5, 6, 12, 18, 24], around: { water: 0.3, wetness: 0.5 }, energy: { circuit: RULES, braking: BRAKES, session: "practice", lowGrip: [0, 22], boosts: [[2, 5], [7, 9], [16, 20]] }, inputs: STOPS },
+  { name: "overtaking with less of its power", car: "lc26", seconds: 20, charge: 1, at: { speed: 70 }, lap: LONG, energy: { circuit: RULES, braking: BRAKES, session: "race", overtakes: [[1, 9], [12, 20]], share: 0.75 }, inputs: { throttle: [[0, 1]] } },
+  { name: "a nearly empty battery in 2026", car: "lc26", seconds: 24, charge: 0.006, at: { speed: 50 }, lap: LONG, energy: { circuit: RULES, braking: BRAKES, session: "race", boosts: [[1, 20]] }, inputs: { throttle: [[0, 1], [6, 0.6], [6.1, 0], [9, 0], [9.1, 1]] }, again: { at: 14, speed: 70, keepTyres: true } },
+  ...Array.from({ length: 36 }, (_, i): Drive => {
+    const d = randomDrive(500 + i);
+    const length = from(150, 900);
+    const place = () => Math.round(from(0, length));
+    const span = (): [number, number] => { const a = from(0, 5); return [a, a + from(0.3, 3)]; };
+    const stretch = () => ({ fromM: place(), toM: place() });
+    const zone = (): [number, number] => { const start = from(0, 1); return [start, (start + from(0.05, 0.4)) % 1]; };
+    return {
+      ...d, car: "lc26", setup: { ...d.setup, midLock: from(0, 14) }, charge: pick([1, 0.006, from(0, 1), from(0, 1)]),
+      modes: Array.from({ length: 4 }, (_, k): [number, Mode] => [k * 1.5, pick(["PSH", "RAC", "RAC", "BAL", "LIC", "CHR"] as const)]),
+      lap: { length, from: place(), zones: [[from(0, 1), ...zone()]], straights: [zone(), zone()], barred: maybe(0.2, () => [2, 3] as [number, number]) },
+      flaps: Array.from({ length: 6 }, (_, k) => round(k + from(0, 0.9))),
+      energy: {
+        session: pick(["race", "practice", "timeTrial"] as const), braking: [place(), place()], boosts: [span(), span()], overtakes: maybe(0.6, () => [span(), span()]), share: pick([1, 0.75]),
+        lowGrip: maybe(0.25, span), more: maybe(0.3, span), runUp: maybe(0.3, place), standing: pick([true, false, false]),
+        circuit: maybe(0.85, () => ({
+          ...RULES, recharge: { race: from(1e5, 2e6), practice: from(1e5, 2e6), timeTrial: from(1e5, 2e6) }, curves: pick(["base", "rev1"] as const), cutRateWps: pick([50_000, 100_000]),
+          alt1: [stretch()], bigCut: [{ ...stretch(), maxW: pick([250_000, 350_000]), timeTrialOnly: pick([true, false]) }], reset: [stretch(), stretch()].map((w) => ({ ...w, timeTrialOnly: pick([true, false]) })),
+        })),
+      },
+    };
+  }),
+);
+
 // ---- Driving them
 
 const TRACKS = { hilly: "native/tests/hilly_track.json", pad: "test-content/tracks/test_pad/track_data.json" };
@@ -716,6 +781,10 @@ const swapped = (v: number[]): [number, number, number, number] => [v[1], v[0], 
 
 /** Fields that change and that the native version keeps in another way, or doesn't have */
 const LEFT_OUT = [
+  // A car's orders under the rules of 2026, which the drive gives
+  "vehicle.ersBoost", "vehicle.ersOvertake", "vehicle.extraRechargeJ", "vehicle.ersLowGrip", "vehicle.flapsLowGrip",
+  // As `extra.`
+  "vehicle.ersRunUpFillArmed",
   "vehicle.modelPosition.", "vehicle.prevVelocity.", "vehicle.wallPrev", "vehicle.lastCmdSteerRad", "vehicle.cmdSteerRateRadS", "vehicle.lastIceDriveNm", "vehicle.lastMotorDriveNm", "vehicle.iceArbPlate",
   // Compared as `aeroFrontN` and the others
   "vehicle.mapAero",
@@ -747,6 +816,11 @@ const hex = (x: number) => (x >>> 0).toString(16).padStart(8, "0");
 const traced = process.argv.includes("--traces") ? process.argv.slice(process.argv.indexOf("--traces") + 1) : null;
 const placesDir = path.join(ROOT, "native/traces/reference");
 if (traced) mkdirSync(placesDir, { recursive: true });
+
+/** From 60 places of the lap, how far it is to the next braking (m) */
+function brakingTable(braking: number[], length: number): Float32Array {
+  return Float32Array.from({ length: 60 }, (_, i) => Math.min(...braking.map((at) => (at - (i * length) / 60 + 2 * length) % length)));
+}
 
 function run(d: Drive) {
   const keep = traced !== null && (traced.length === 0 || traced.includes(d.name));
@@ -784,6 +858,7 @@ function run(d: Drive) {
     ground, config: structuredClone(profile.config), bodyPlan: profile.bodyPlan, airDensity: d.around?.density ?? 1.225, ambientC: d.around?.air ?? 27, trackTempC: d.around?.road ?? 41,
     ...(lap && {
       drsZones: lap.zones.map(([detection, from, to], i) => ({ id: String(i), detection, start: from, end: to })), lapLengthM: lap.length,
+      straightZones: lap.straights?.map(([start, end]) => ({ start, end })),
       locateProgress: (_: number, z: number) => ((((z - start + lap.from) / lap.length) % 1) + 1) % 1,
       drsEligibleAtDetection: (zone: { id: string }) => !(lap.missed?.includes(Number(zone.id)) ?? false),
       flapsBarred: () => lap.barred !== undefined && now >= lap.barred[0] && now < lap.barred[1],
@@ -791,7 +866,24 @@ function run(d: Drive) {
     onEvent: (e) => { if (e.type === "WALL_IMPACT") impacts.push([e.speedMs, e.localX, e.localZ]); },
   });
   v.turbocharged = profile.turbo;
-  v.drsFlaps = "rear";
+  const of2026 = profile.defaultOvertakingRules === undefined && profile.hasDrs;
+  v.drsFlaps = of2026 ? "front-rear" : "rear";
+  v.drsGatedByDetection = !of2026;
+  if (of2026) v.flapsLowGrip = false;
+  const e = d.energy ?? {};
+  const during = (spans: [number, number][] | undefined, t: number) => spans?.some(([a, b]) => t >= a && t < b) ?? false;
+  v.ersCircuit = e.circuit ?? null;
+  v.ersSession = e.session ?? "practice";
+  v.ersOvertakeShare = e.share ?? 1;
+  v.ersRunUpFromM = e.runUp ?? null;
+  if (e.braking && lap) {
+    const table = brakingTable(e.braking, lap.length);
+    v.ersBrakeAheadAt = (s) => {
+      const x = ((((s % lap.length) + lap.length) % lap.length) / lap.length) * table.length;
+      const i = Math.min(table.length - 1, Math.floor(x));
+      return Math.max(0, table[i] - (x - i) * (lap.length / table.length));
+    };
+  }
   v.drsFitted = profile.hasDrs;
   if (d.walls) {
     const corners = d.walls.map(([ax, az, bx, bz, low, high]) => [ax + place.x, az + place.z, bx + place.x, bz + place.z, low + height, high + height]).flatMap(([ax, az, bx, bz, low, high]) => [ax, low, az, bx, low, bz, bx, high, bz, ax, low, az, bx, high, bz, ax, high, az]);
@@ -848,6 +940,8 @@ function run(d: Drive) {
   v.position.y += d.lift ?? 0;
   if (d.charge !== undefined) v.ersEnergyJ = d.charge * profile.config.ers.ERS_MAX_CHARGE;
 
+  if (e.standing) v.armStandingStart();
+
   const strings: string[] = [];
   const reader = new StateReader(strings);
   // Objects, once there is something in them
@@ -869,6 +963,8 @@ function run(d: Drive) {
   reader.value("extra.lapCharged", () => (formula ? v.lapHarvestJ : 0));
   reader.value("extra.turboMotor", () => (formula ? v.mguHPowerW + 0 : 0));
   reader.value("extra.startsOff", () => formula && hidden.standingStartLockout);
+  reader.value("extra.limited", () => v.ersClipping);
+  reader.value("extra.fillsAtLine", () => (v as unknown as { ersRunUpFillArmed: boolean }).ersRunUpFillArmed);
   reader.value("extra.flaps", () => v.drsBlend);
   reader.value("extra.flapsOpening", () => v.drsOpen);
   reader.value("extra.flapsMay", () => profile.hasDrs && v.telemetry.drsAvailable);
@@ -892,6 +988,12 @@ function run(d: Drive) {
     if (k > 0) {
       const t = (k - 1) * TICK_S;
       now = t;
+      const lowGrip = during(e.lowGrip && [e.lowGrip], t);
+      if (of2026) v.flapsLowGrip = lowGrip;
+      v.ersLowGrip = lowGrip;
+      v.ersBoost = during(e.boosts, t) && v.ersCanBoost;
+      v.ersOvertake = during(e.overtakes, t);
+      v.extraRechargeJ = during(e.more && [e.more], t) ? 500_000 : 0;
       for (const [from, mode] of d.modes ?? []) if (t >= from) v.setPerformanceMode(mode);
       if (d.again && k - 1 === Math.round(d.again.at / TICK_S)) v.reset(place.x, place.z, place.heading, d.again.speed, d.again.keepTyres);
       if (d.automaticFrom !== undefined && t >= d.automaticFrom) v.autoClutch = true;
@@ -911,16 +1013,19 @@ function run(d: Drive) {
         h2 ^= h2 >>> 13;
       }
     }
-    for (const { name, i } of others) if (!Object.is(row[i], first[i])) throw new Error(`${d.name}: ${name} changes and isn't compared`);
+    const unknown = others.filter(({ i }) => !Object.is(row[i], first![i])).map(({ name }) => name);
+    if (unknown.length > 0) throw new Error(`${d.name}: ${unknown.join(", ")} changes and isn't compared`);
     if (k % CHUNK === 0 || k === steps) hashes.push(hex(h1) + hex(h2));
   }
   if (keep) writeTrace(path.join(placesDir, `${d.name.replaceAll(/[^a-z0-9]+/gi, "-")}.lctrace`), packTrace({ scenario: d.name, description: "", ground: d.track ?? "flat", car: d.car, tickS: TICK_S, physicsVersion: 0, node: process.versions.node, v8: process.versions.v8 } as never, reader.columns, rows, strings));
   const w = v.wheels;
   console.error(`${d.name}: ${(v.speedMs * 3.6).toFixed(0)} km/h, gear ${v.gear}, ${impacts.length} impacts, wear ${Math.max(...w.map((x) => x.wear)).toFixed(3)}, flat ${Math.max(...w.map((x) => x.flatSpotSeverity)).toFixed(2)}`);
-  return { drive: { ...d, place: { ...place, height } }, impacts, hashes, fields: hashed.map((f) => f.name) };
+  return { drive: { ...d, place: { ...place, height }, ...(e.braking && lap ? { brakingAhead: Array.from(brakingTable(e.braking, lap.length)) } : {}) }, impacts, hashes, fields: hashed.map((f) => f.name) };
 }
 
-const results = DRIVES.map(run);
+// PART=2/6: the second of six runs side by side, each with every sixth drive; ONLY: the drives of the cars so named
+const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
+const results = DRIVES.filter((d, i) => i % parts === part - 1 && (!process.env.ONLY || d.car === process.env.ONLY)).map(run);
 const all = results[0].fields;
 for (const r of results) if (r.fields.join() !== all.join()) throw new Error(`${r.drive.name} has other fields: ${r.fields.filter((f) => !all.includes(f))} ${all.filter((f) => !r.fields.includes(f))}`);
 console.log(JSON.stringify({ chunk: CHUNK, fields: all, cars: CARS, drives: results.map(({ drive, impacts, hashes }) => ({ ...drive, impacts, hashes })) }));

@@ -7,11 +7,16 @@
 
 namespace lcd {
 
-bool earnsFlaps(std::optional<double> gap, int leaderLaps) {
-    // Laps of the leader before anybody may, and the gap that earns it (s)
-    constexpr int kFirstLaps = 2;
+bool isNearEnough(std::optional<double> gap) {
+    /// s
     constexpr double kGap = 1.0;
-    return leaderLaps >= kFirstLaps && gap && *gap <= kGap;
+    return gap && *gap <= kGap;
+}
+
+bool earnsFlaps(std::optional<double> gap, int leaderLaps) {
+    /// Of the leader, before anybody may
+    constexpr int kFirstLaps = 2;
+    return leaderLaps >= kFirstLaps && isNearEnough(gap);
 }
 
 std::optional<CarAhead> carAheadOnRoad(double distance, std::span<const CarOnRoad> others, double lapLength) {

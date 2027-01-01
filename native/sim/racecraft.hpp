@@ -96,6 +96,22 @@ double coverAt(const Cover& of);
 /// Far enough before the attacker, which closes so fast
 bool canStillCover(double gap, double closing);
 
+/// What a driver does with a hybrid's battery in a race
+enum class BatteryUse { Saves, Even, Attacks };
+struct BatteryChoice {
+    /// 0 to 1
+    double charge = 1.0;
+    /// To pass the car ahead, or to keep one behind
+    bool fights = false;
+    /// Nobody is near
+    bool alone = false;
+    bool flagged = false;
+    BatteryUse before = BatteryUse::Even;
+    /// Since it last changed (s)
+    double since = 0.0;
+};
+BatteryUse batteryUse(const BatteryChoice& of);
+
 /// Of a rival behind on the same lap, 0 to 1
 double pressureFrom(double gap, double closing);
 
@@ -128,6 +144,8 @@ struct UnderPressure {
     bool cornerNear = false;
     bool braking = false;
     bool leavingCorner = false;
+    /// How much an error costs: less with a Formula 1 car's downforce
+    double costs = 1.0;
 };
 /// Whether the driver slips in these seconds
 std::optional<Slip> slipUnder(const UnderPressure& of, double seconds, double now, Dice& dice);

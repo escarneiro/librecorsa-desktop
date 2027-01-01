@@ -257,6 +257,8 @@ inline const Fields& fields() {
         add("extra.lapCharged", [](S s) { return s.drive.lapCharged; });
         add("extra.turboMotor", [](S s) { return s.drive.turboMotor + 0.0; });
         add("extra.startsOff", [](S s) { return s.drive.startsOff; });
+        add("extra.limited", [](S s) { return s.drive.control.limited; });
+        add("extra.fillsAtLine", [](S s) { return s.drive.fillsAtLine; });
         add("extra.flaps", [](S s) { return s.flaps.open; });
         add("extra.flapsOpening", [](S s) { return s.flaps.opening; });
         add("extra.flapsMay", [](S s) { return s.flaps.available; });

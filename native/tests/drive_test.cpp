@@ -378,6 +378,7 @@ TEST_CASE("everything in a car but its glass throws a shadow") {
     CHECK(lcd::contactFootprint("lc-gt3") == std::array{2.7, 5.6});
     CHECK(lcd::contactFootprint("lc-lmdh") == std::array{2.6, 5.9});
     CHECK(lcd::contactFootprint("lc25") == std::array{2.6, 6.4});
+    CHECK(lcd::contactFootprint("lc26") == std::array{2.6, 6.4});
 }
 
 TEST_CASE("a model without a car's parts stays as it is") {

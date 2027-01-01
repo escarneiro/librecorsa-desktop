@@ -194,8 +194,9 @@ void Vehicle::drive(double time, const DriverInput& input, const PerWheel& roadT
         useFormulaBattery(time);
     else
         useBattery(time);
+    gained_ = out.engineSpeed - before;
     if (powerCap_)
-        out.gained = out.engineSpeed - before;
+        out.gained = gained_;
 }
 
 double Vehicle::mostTorque(double rpm, double speed) const {
@@ -485,9 +486,9 @@ void Vehicle::spool(double time) {
         return;
     Drivetrain& out = state_.drive;
     const double rpm = engineRpm();
+    const double plate = js::max(out.plate, out.chargingPlate);
     const auto move = [&](const TurboData& turbo, double& boost) {
-        double wanted =
-            out.electric ? 0.0 : js::min(turbo.most * wastegate(), turbo.askedBoost(rpm, out.plate));
+        double wanted = out.electric ? 0.0 : js::min(turbo.most * wastegate(), turbo.askedBoost(rpm, plate));
         if (const std::optional<TurboData::AntiLag>& keep = turbo.antiLag;
             keep && !out.electric && out.gear > 0 && rpm > keep->leastRpm && out.plate < keep->belowPlate)
             wanted = js::max(wanted, keep->boost);
@@ -586,7 +587,21 @@ Vehicle::Engine Vehicle::runEngine(double time, const DriverInput& input, double
         const Engine now{.torque = torque, .speed = speed};
         if (mode) {
             burnExhaust(rpm, plate, clutch, upCut);
-            motor = formulaTorque(input, rpm, now, clutch, left.motor, missing);
+            Burning burns{.time = time,
+                          .rpm = rpm,
+                          .speed = speed,
+                          .clutch = clutch,
+                          .plate = plate,
+                          .most = most,
+                          .engineShare = left.engine,
+                          .motorShare = left.motor,
+                          .missing = missing,
+                          .upCut = upCut,
+                          .torque = torque,
+                          .uncut = uncut};
+            motor = formulaTorque(input, burns);
+            torque = burns.torque;
+            uncut = burns.uncut;
         } else {
             motor = motorTorque(input, rpm, now, clutch, left.motor, missing);
         }

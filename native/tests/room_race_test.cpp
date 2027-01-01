@@ -315,6 +315,7 @@ void write(Written& out, const lcd::RaceState& state, const std::vector<net::Roo
         out.add(side ? side->gap : kNone, side ? number(side->grew) : kNone);
     out.add(!state.blue ? 0 : state.blue->warned ? 2 : 1);
     out.add(yes(state.earnsFlaps));
+    out.add(yes(state.earnsOvertake));
     for (const lcd::RaceCall& call : state.calls) {
         using Kind = lcd::RaceCall::Kind;
         using Flag = lcd::RaceCall::Flag;

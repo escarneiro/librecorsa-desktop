@@ -19,11 +19,21 @@ constexpr double kMostWait = 12.0;
 constexpr double kMostDriven = 0.05;
 /// Of a lap, that rounding may leave between two windows
 constexpr double kTouching = 1e-9;
+/// On a slippery road each stretch begins so much later (m)
+constexpr double kLater = 50.0;
 /// For `Flaps::earned`
 constexpr std::size_t kMostZones = 64;
 
 double wrapped(double x) {
     return std::fmod(std::fmod(x, 1.0) + 1.0, 1.0);
+}
+
+/// @param later the window begins by so much of the lap later, or is gone when it is no longer than that
+bool isInsideLater(const LapWindow& window, double at, double later) {
+    if (later <= 0.0)
+        return isInside(window, at);
+    return wrapped(window.end - window.start) > later &&
+           isInside({wrapped(window.start + later), window.end}, at);
 }
 
 } // namespace
@@ -95,11 +105,13 @@ bool dryForFlaps(double wetness) {
     return !(wetness >= kTooWet);
 }
 
-void FlapRules::setZones(std::span<const DrsZone> all) {
+void FlapRules::setZones(std::span<const DrsZone> all, std::span<const LapWindow> straights) {
+    straights_.assign(straights.begin(), straights.end());
     zones.assign(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(all.size(), kMostZones)));
     std::vector<LapWindow> each;
     for (const DrsZone& zone : zones)
         each.push_back({zone.start, zone.end});
+    each.insert(each.end(), straights_.begin(), straights_.end());
     windows_ = joined(each);
 }
 
@@ -126,25 +138,31 @@ void Flaps::move(const FlapData& data, const FlapRules& rules, double from, doub
             else
                 earned &= ~bit;
         }
+        const double later =
+            data.onStraights && rules.lowGrip && rules.lapLength > 0.0 ? kLater / rules.lapLength : 0.0;
         std::optional<std::size_t> here;
         for (std::size_t i = 0; i < rules.zones.size() && !here && std::isfinite(to); i++)
-            if (isInside({rules.zones[i].start, rules.zones[i].end}, to))
+            if (isInsideLater({rules.zones[i].start, rules.zones[i].end}, to, later))
                 here = i;
         // Zones may share a detection point: only the one behind is used up
         if (zone && here != zone)
             earned &= ~(std::uint64_t{1} << *zone);
         zone = here;
-        inZone = here.has_value();
-        may = here && (earned >> *here & 1) != 0;
+        const bool straight = !here && data.onStraights && std::isfinite(to) &&
+                              std::ranges::any_of(rules.straights(), [&](const LapWindow& window) {
+                                  return isInsideLater(window, to, later);
+                              });
+        inZone = here || straight;
+        may = straight || (here && (data.onStraights || (earned >> *here & 1) != 0));
     }
-    const bool free = dryForFlaps(wetness) && !rules.barred;
+    const bool free = (data.onStraights || dryForFlaps(wetness)) && !rules.barred;
     available = inZone && may && free;
     const bool braking = brake > 0.05;
     const bool can = available && !braking && !(throttle < data.leastThrottle);
     // They won't open there this time, whatever the driver does: a zone on it was passed without earning it
     const auto lost = [&](const LapWindow& window) {
-        if (!free)
-            return true;
+        if (!free || data.onStraights)
+            return !free;
         for (std::size_t i = 0; i < rules.zones.size(); i++) {
             const DrsZone& one = rules.zones[i];
             const double middle = std::fmod(one.start + wrapped(one.end - one.start) / 2.0, 1.0);

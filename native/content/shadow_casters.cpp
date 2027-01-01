@@ -153,7 +153,7 @@ std::array<double, 2> contactFootprint(std::string_view vehicle) {
         return {2.7, 5.6};
     if (vehicle == "lc-lmdh")
         return {2.6, 5.9};
-    if (vehicle == "lc25")
+    if (vehicle == "lc25" || vehicle == "lc26")
         return {2.6, 6.4};
     return {2.5, 5.1};
 }

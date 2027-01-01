@@ -18,6 +18,9 @@ import { Quaternion, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { AMG_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/AmgGt3Sim";
 import { LC_GT3_SIM_PROFILE } from "../../src/lib/sim/gt3/LcGt3Sim";
+import { LC_LMDH_SIM_PROFILE } from "../../src/lib/sim/proto/LcLmdhSim";
+import { LC25_SIM_PROFILE } from "../../src/lib/sim/f12025-car/Lc25Sim";
+import { LC26_SIM_PROFILE } from "../../src/lib/sim/f12026-car/Lc26Sim";
 import { NISSAN_R32_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR32Sim";
 import { NISSAN_R33_SIM_PROFILE } from "../../src/lib/sim/classic/NissanR33Sim";
 import { type CarSimProfile, F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
@@ -52,8 +55,8 @@ import type { ControlInputs } from "../../src/types/f1";
 const CHUNK = 250;
 const PARTS = 10;
 const DT = 0.002;
-const CARS: Record<string, CarSimProfile> = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE, "amg-gt3": AMG_GT3_SIM_PROFILE, "lc-gt3": LC_GT3_SIM_PROFILE };
-const [VW, R33, R32, AMG, LC] = Object.keys(CARS);
+const CARS: Record<string, CarSimProfile> = { "vw-scirocco-gtx": VW_SCIROCCO_SIM_PROFILE, "nissan-r33-jgtc": NISSAN_R33_SIM_PROFILE, "nissan-r32-jtcc": NISSAN_R32_SIM_PROFILE, "amg-gt3": AMG_GT3_SIM_PROFILE, "lc-gt3": LC_GT3_SIM_PROFILE, "lc-lmdh": LC_LMDH_SIM_PROFILE, lc25: LC25_SIM_PROFILE, lc26: LC26_SIM_PROFILE };
+const [VW, R33, R32, AMG, LC, LMDH, F25, F26] = Object.keys(CARS);
 const EMPTY = { throttle: 0, brake: 0, analogSteer: 0, steerLeft: 0, steerRight: 0, clutch: 0, clutchBound: false } as unknown as ControlInputs;
 
 // As `Hash` in tests/computer_drivers_test.cpp
@@ -82,6 +85,7 @@ function lookAt(sim: F12026CarSim, hash: Hash): void {
   for (const w of v.wheels) for (const name of ["omega", "fz", "surfaceTempC"] as const) hash.add(w[name]);
   for (const w of v.wheels) hash.add(w.brakeDisc.surfaceTempC);
   for (const y of [v.gear, v.engineOmega, sim.sMeters, sim.lateralOffsetM, sim.vxMs, sim.vyMs, sim.yawRateRadS, sim.steerAngleNorm, sim.telemetry.currentLapTimeMs, Number(sim.telemetry.offTrack)]) hash.add(y);
+  if (CARS[sim.vehicleId].hasErs) for (const y of [v.ersEnergyJ, v.drsBlend, Number((sim as unknown as { overtakeInUse: boolean }).overtakeInUse)]) hash.add(y);
 }
 
 // --- The Test Pad's made-up model (pad-model.ts). Its lines swing out onto its kerbs: from, to (m), how far to the right (m)
@@ -614,6 +618,16 @@ const ROOMS: Rooms[] = [
 ];
 
 const RACES: Race[] = [
+  // The hybrids, their flaps and the class of Formula 1 cars
+  { name: "hybrids: of 2026, two laps", car: F26, where: "pad", seconds: 110, rate: 60, skill: 92, seed: 711, racers: grid([0, 1, 2, 3, 4]), player: { car: F26, drives: [[0, null]] }, raced: { laps: 2, fuel: true, place: "middle" } },
+  { name: "hybrids: of 2026 on a model, with hits", car: F26, where: "padModel", seconds: 110, rate: 100, skill: 85, seed: 712, damage: "full", racers: grid([5, 1, 7, 3]), player: { car: F26, drives: [[0, [0, 40]], [30, [-2, 50]], [60, null]] }, shoves: [[24, 1, 0, 0, 35], [40, 2, 2.5, -10, 0]], raced: { laps: 3, place: "front" } },
+  { name: "hybrids: of 2026 rolling, in light rain", car: F26, where: "pad", seconds: 80, rate: 100, skill: 80, seed: 713, weather: "light_rain", racers: grid([5, 1, 7]), player: { car: F26, drives: [[0, null]] }, raced: { laps: 2, place: "back", start: { rolling: true } } },
+  { name: "hybrids: of 2025, four laps", car: F25, where: "pad", seconds: 190, rate: 60, skill: 95, seed: 714, racers: grid([0, 1, 2, 3]), player: { car: F25, drives: [[0, null]] }, raced: { laps: 4, place: "back" } },
+  { name: "hybrids: of 2025 as the road dries", car: F25, where: "padModel", seconds: 120, rate: 60, skill: 75, seed: 715, weather: "drying", damage: "full", racers: grid([8, 2, 6]), shoves: [[30, 0, 0, 0, 40]], raced: { laps: 3 } },
+  { name: "hybrids: prototypes, with hits", car: LMDH, where: "padModel", seconds: 120, rate: 100, skill: 90, seed: 716, damage: "full", racers: grid([0, 4, 6, 9]), player: { car: LMDH, drives: [[0, [0, 34]], [30, null]] }, shoves: [[24, 1, 0, 0, 35]], raced: { laps: 3, fuel: true, place: "middle" } },
+  { name: "hybrids: prototypes, a stop each", car: LMDH, where: "pits", seconds: 210, rate: 60, skill: 88, seed: 717, racers: grid([0, 4, 6]), raced: { laps: 4, stops: 1 } },
+  { name: "hybrids: GT3 cars around one of 2026", car: AMG, where: "pad", seconds: 90, rate: 60, skill: 90, seed: 718, racers: [{ driver: 0 }, { driver: 1, car: F25 }, { driver: 2, car: LC }], player: { car: F26, drives: [[0, null]] }, raced: { laps: 2, place: "back" } },
+  { name: "hybrids: one of each around a GT3 car", car: LMDH, where: "pad", seconds: 90, rate: 60, skill: 70, seed: 719, racers: [{ driver: 0 }, { driver: 1, car: F25 }, { driver: 2, car: F26 }], player: { car: AMG, drives: [[0, null]] }, raced: { laps: 2, place: "front" } },
   // The GT3 cars, alone and against each other
   { name: "gt3: two laps with fuel and hits", car: AMG, where: "padModel", seconds: 130, rate: 100, skill: 92, seed: 701, damage: "full", racers: [{ driver: 0 }, { driver: 1, car: LC }, { driver: 2 }, { driver: 3, car: LC }], player: { car: LC, drives: [[0, [0, 34]], [30, [-2, 38]], [60, null]] }, shoves: [[24, 1, 0, 0, 35], [40, 2, 2.5, -10, 0]], raced: { laps: 2, fuel: true, place: "middle" } },
   { name: "gt3: a stop each", car: LC, where: "pits", seconds: 240, rate: 60, skill: 88, seed: 702, racers: [{ driver: 0 }, { driver: 4, car: AMG }, { driver: 6 }], raced: { laps: 4, stops: 1 } },
@@ -764,6 +778,8 @@ function race(r: Race) {
   const drivers = r.racers.map((x) => [...AI_DRIVERS, ...AI_RESERVE_DRIVERS][x.driver]);
   const sims = r.racers.map((x) => new F12026CarSim(track, null, CARS[x.car ?? r.car], { aiLite: true }).createAiPeerCar());
   if (r.player) sims.push(first);
+  // As the game does with each car
+  for (const sim of [first, ...sims]) if (sim.vehicleId === F26) sim.setOvertakingRules("straight-mode-2026");
   for (const sim of sims) {
     putOn(sim, r.where);
     if (!grounds[r.where]) continue;
@@ -771,7 +787,18 @@ function race(r: Race) {
     for (const wheel of sim.vehicle.wheels) wheel.rotationRad = 0;
     sim.resetToStartGrid();
   }
-  const field = new AiOpponentField(track, first, drivers, undefined, { spectate: !r.player, peers: sims.slice(0, drivers.length), classId: "gt3", seed: r.seed, skill: r.skill, damage: r.damage ?? "reduced", gridOrder: "pace" });
+  const field = new AiOpponentField(track, first, drivers, undefined, { spectate: !r.player, peers: sims.slice(0, drivers.length), classId: r.name.startsWith("hybrids") ? undefined : "gt3", seed: r.seed, skill: r.skill, damage: r.damage ?? "reduced", gridOrder: "pace" });
+  // As the game does with the player's car
+  if (r.player && first.overtakingRules)
+    first.raceControl = {
+      get racing() {
+        return field.raceRulesActive;
+      },
+      get aidsLocked() {
+        return field.aidsLockedFor(first);
+      },
+      earnedAtDetection: () => field.detectionEarnedFor(first),
+    };
   const env = (field as unknown as { environment: import("../../src/lib/sim/track-environment").TrackEnvironment }).environment;
   env.setConditions({ weather: r.weather ?? "clear", timeOfDay: "midday", timeScale: 1, seed: r.weatherSeed ?? 3 });
   env.setSimRealism({ tyreWearScale: 1, thermalGripScale: 1, wetSeverity: 1, fuelUse: false, coldGarageStart: true });

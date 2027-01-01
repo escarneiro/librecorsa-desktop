@@ -6,10 +6,12 @@
 #include "sim/driver_aids.hpp"
 #include "sim/lap_timer.hpp"
 #include "sim/live_guide.hpp"
+#include "sim/overtake.hpp"
 #include "sim/own_pace.hpp"
 #include "sim/pit_lane.hpp"
 #include "sim/race_fuel.hpp"
 #include "sim/race_start.hpp"
+#include "sim/racecraft.hpp"
 #include "sim/steering_assist.hpp"
 #include "sim/track_ground.hpp"
 #include "sim/vehicle.hpp"
@@ -50,6 +52,8 @@ struct PlayerInput {
     bool flaps = false;
     /// The motor gives all it has, while held
     bool push = false;
+    /// The overtake mode of 2026, in a race: on, or off again. Pressed in this frame
+    bool overtake = false;
 };
 
 /// Where the car is on the circuit, and how it moves there
@@ -257,6 +261,10 @@ public:
     double boostLeft() const { return boost_; }
     /// It does now
     bool pushes() const { return pushes_; }
+    const OvertakeMode& overtakeMode() const { return overtake_; }
+    /// It is on by the driver's choice; or by itself (`automaticOvertake`)
+    bool overtakes() const { return overtakes_; }
+    bool overtakesByItself() const { return overtakesByItself_; }
     /// This lap doesn't count
     void spoilLap() { timer_.spoil(); }
 
@@ -287,6 +295,16 @@ public:
     /// Held on the grid under the lights with its engine running, until its driver lets the clutch out
     /// (`GridHold`). The autopilot waits
     bool heldOnGrid = false;
+
+    /// What race control says of its flaps and its overtake mode
+    RaceAids raceAids;
+    /// Flat out on a straight that is made for it, the overtake mode of 2026 comes on by itself, with less of
+    /// its power
+    bool automaticOvertake = true;
+    /// A session of laps against time, for the energy rules of 2026
+    bool againstTime = false;
+    /// What the autopilot does with the battery in a race. None: as the driver has it
+    std::optional<BatteryUse> batteryUse;
 
     /// Race control judges the car once it is back on the track (`TrackLimits`): being off costs no lap by
     /// itself
@@ -328,7 +346,9 @@ private:
     bool turnsGently() const;
     void recoverIfStuck(double seconds);
     /// The mode that the motor works in
-    void choosePower(bool held, double seconds);
+    void choosePower(const PlayerInput& input, double seconds);
+    /// Under the rules of 2026
+    void chooseEnergy(const PlayerInput& input, double charge);
     void putBack(GroundPoint where, double heading, double s, double speed, bool inPits);
     void findPlace();
     /// The car against the pit lane, once `place_` is known
@@ -380,6 +400,16 @@ private:
     double boostRests_ = 0.0;
     bool pushes_ = false;
     EnergyMode energyMode_ = EnergyMode::Race;
+    OvertakeMode overtake_;
+    /// `OvertakeMode::laps` when the driver last chose
+    int overtakeLap_ = 0;
+    bool overtakes_ = false;
+    bool overtakesByItself_ = false;
+    /// The autopilot's boost
+    bool spends_ = false;
+    bool lowGrip_ = false;
+    /// The run-up to a lap against time began here (m)
+    std::optional<double> runUpFrom_;
     /// The car as its data has it, without the garage's changes
     const CarData base_;
     ChassisSetup chassis_;

@@ -17,13 +17,8 @@ namespace {
 
 constexpr double kNever = std::numeric_limits<double>::infinity();
 
-/// Everybody's caution, and the one that the rules below were made for
-constexpr double kCaution = 0.25;
+/// The caution that the rules below were made for
 constexpr double kUsualCaution = 0.3;
-/// How hard everybody covers, 0 to 1
-constexpr double kCovers = 0.5;
-/// Brakes that a closed car plans on in traffic (m/s²)
-constexpr double kBraking = 16.0;
 /// More room for the player, along the road; half of it across (m)
 constexpr double kForPlayer = 0.4;
 
@@ -118,7 +113,7 @@ struct TrafficPlan::Work {
     double wet = 0.0;
     /// Times how fast it moves across on this road
     double nimble = 1.0;
-    double braking = kBraking;
+    double braking = kGtClass.braking;
     FollowBrakes brakes{};
     double spacing = kPassSpacing;
     double beside = kBesideSpacing;
@@ -259,6 +254,7 @@ double TrafficPlan::ahead(const RoadCar& from, const RoadCar& to) const {
 }
 
 void TrafficPlan::look(double now) {
+    now_ = now;
     for (Path& path : paths_)
         path.known = false;
     for (std::size_t i = 0; i < cars_.size(); i++)
@@ -1104,7 +1100,7 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
     w.nimble = 1.0 - 0.45 * w.wet;
     w.out.rate = kSideways * w.nimble;
     const double grip = clamp(js::pow(driver.inWeather, 2.0), 0.3, 1.0);
-    w.braking = kBraking * grip;
+    w.braking = class_->braking * grip;
     w.brakes = {.dry = driver.braking, .now = driver.braking * grip, .lostToTow = driver.lostToTow};
 
     const TrackSample soon = track_.sampleAt(std::fmod(me.s + js::max(12.0, me.speed * 0.6), w.length));
@@ -1114,8 +1110,8 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
     const double tightest = js::max(tight(w.here), tight(soon));
     const bool tightHere = tightest >= 0.25;
     w.narrow = tightest >= 0.35 && js::min(w.here.width, soon.width) < 2.0 * kRacerWidth + 2.2;
-    const double caution = clamp(kCaution + driver.caution - 0.25 * driver.aggression + driver.careful +
-                                     (me.laps == 0 && w.wet > 0.5 ? 0.25 * w.wet : 0.0) +
+    const double caution = clamp(class_->caution + driver.caution - 0.25 * driver.aggression +
+                                     driver.careful + (me.laps == 0 && w.wet > 0.5 ? 0.25 * w.wet : 0.0) +
                                      (tightHere ? 0.35 * tightest : 0.0) + calm,
                                  0.0, 1.0);
     const double careful = caution - kUsualCaution;
@@ -1127,7 +1123,8 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
     w.covers =
         driver.forPlayer
             ? 0.0
-            : clamp((kCovers * driver.covering + 0.2 * driver.aggression) * driver.manner.covers, 0.0, 1.0);
+            : clamp((class_->covering * driver.covering + 0.2 * driver.aggression) * driver.manner.covers,
+                    0.0, 1.0);
 
     const Yellow flag = yellows_.at(me.s);
     w.flagged = held_ || flag != Yellow::None;
@@ -1165,6 +1162,24 @@ Course TrafficPlan::plan(std::size_t index, const RoadDriver& driver, double cal
             w.slowTo(safetyCarSpeed(w.here.plannedSpeed));
         w.slowTo(safetyCarSpeed(me.own->at(me.s) * 3.6));
     }
+
+    // It fights for its place from the second lap on
+    constexpr double kFights = 25.0;
+    Memory& memory = w.memory;
+    const bool passes = memory.passing || memory.goingWide || (w.ahead != nullptr && w.aheadGap < kFights);
+    const bool covers = memory.covering || (w.attacker != nullptr && w.attackerGap < kFights);
+    const BatteryUse use = batteryUse({.charge = me.charge,
+                                       .fights = me.laps >= 1 && (passes || covers),
+                                       .alone = w.ahead == nullptr && w.attacker == nullptr &&
+                                                !w.anyAlongside && w.rivalGap > 2.0 * kFights,
+                                       .flagged = w.flagged,
+                                       .before = memory.battery,
+                                       .since = now_ - memory.batterySince});
+    if (use != memory.battery) {
+        memory.battery = use;
+        memory.batterySince = now_;
+    }
+    w.out.battery = use;
 
     w.out.mayErr = !driver.forPlayer && !w.flagged && me.laps >= 1 && me.racing && !me.finished;
     w.out.nerves = {.pressure = pressureFrom(w.rivalGap, w.rivalCloses),

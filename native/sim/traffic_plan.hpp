@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/car_data.hpp"
+#include "sim/driver_tuning.hpp"
 #include "sim/flags.hpp"
 #include "sim/own_pace.hpp"
 #include "sim/racecraft.hpp"
@@ -60,6 +61,8 @@ struct RoadCar {
     bool lost = false;
     /// Share of its grip that damage has left it
     double grip = 1.0;
+    /// Of a hybrid's battery, 0 to 1
+    double charge = 1.0;
     /// The player passed it under a flag, and owes it its place
     bool owed = false;
     /// Its driver isn't busy with anything but racing
@@ -109,6 +112,8 @@ struct Course {
     /// And under a flag
     double lift = 1.0;
 
+    BatteryUse battery = BatteryUse::Even;
+
     /// For a driver's errors: none in the first lap, or while it has lost the car anyway
     bool mayErr = false;
     /// Its steadiness is the driver's own
@@ -121,6 +126,9 @@ class TrafficPlan {
 public:
     /// @param track has to live as long
     explicit TrafficPlan(const Track& track) : track_(track) {}
+
+    /// What everybody is taken for from now on
+    void setClass(const RaceClass& to) { class_ = &to; }
 
     /// Everybody is where they start from
     /// @param launched they are on their way already
@@ -209,6 +217,10 @@ private:
             double until = 0.0;
         };
         std::optional<GoingWide> goingWide;
+
+        /// And since when
+        BatteryUse battery = BatteryUse::Even;
+        double batterySince = -std::numeric_limits<double>::infinity();
     };
     /// Where a car will be in the next moments
     static constexpr std::size_t kMoments = 15;
@@ -259,6 +271,7 @@ private:
     std::optional<Conflict> meet(const Meeting& of);
 
     const Track& track_;
+    const RaceClass* class_ = &kGtClass;
     std::vector<RoadCar> cars_;
     std::vector<Memory> memories_;
     std::vector<bool> blocking_;
@@ -266,6 +279,8 @@ private:
     std::vector<std::size_t> order_;
     std::optional<double> rolling_;
     std::optional<double> greenAt_;
+    /// Of the last `look`
+    double now_ = 0.0;
     YellowZones yellows_;
     bool held_ = false;
     bool obeyed_ = false;

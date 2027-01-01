@@ -349,7 +349,7 @@ TEST_CASE("each assist preset shows the aids that the car can have on it") {
         CHECK(pages == one.at("pages"));
         cases++;
     }
-    CHECK(cases == 21);
+    CHECK(cases == 24);
 }
 
 TEST_CASE("a bar that comes off is off at a click of 0 or less") {
@@ -438,6 +438,8 @@ TEST_CASE("the setup sheet is the web version's") {
     checkSheet(lcd::ownCar("lc-lmdh"), reference().at("lmdhSheets"));
     REQUIRE(reference().at("lc25Sheets").size() == 120);
     checkSheet(lcd::ownCar("lc25"), reference().at("lc25Sheets"));
+    REQUIRE(reference().at("lc26Sheets").size() == 120);
+    checkSheet(lcd::ownCar("lc26"), reference().at("lc26Sheets"));
 }
 
 namespace {
@@ -584,6 +586,7 @@ const lcd::CarData& carOf(const std::string& name) {
         {"lc-gt3", lcd::ownCar("lc-gt3")},
         {"lc-lmdh", lcd::ownCar("lc-lmdh")},
         {"lc25", lcd::ownCar("lc25")},
+        {"lc26", lcd::ownCar("lc26")},
         {"flat", lcd::wholeCar(reference().at("flat").dump())},
         {"winged", lcd::wholeCar(reference().at("winged").dump())},
         {"odd", lcd::wholeCar(reference().at("odd").dump())},
@@ -677,6 +680,7 @@ TEST_CASE("wing clicks and aero packages turn the wings as in the web version") 
     CHECK(checkSetups(reference().at("gt3Cars")) == 100);
     CHECK(checkSetups(reference().at("lmdhCars")) == 50);
     CHECK(checkSetups(reference().at("lc25Cars")) == 50);
+    CHECK(checkSetups(reference().at("lc26Cars")) == 50);
     // The web's cars so far have one step for both wings
     lcd::CarData car = carOf("nissan-r33-jgtc");
     car.garage.frontWingClick = 0.5;
@@ -719,7 +723,7 @@ TEST_CASE("gear sets change the whole gearbox, and only a car with the dial for 
 TEST_CASE("a car's own tyres and dials are a new car's") {
     const lcd::Track pad(lcd::loadTrack(kRepository / "test-content/tracks/test_pad/track_data.json"), 1200);
     for (const std::string name : {"vw-scirocco-gtx", "odd", "bonneville", "nissan-r33-jgtc",
-                                   "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh", "lc25"}) {
+                                   "nissan-r32-jtcc", "amg-gt3", "lc-gt3", "lc-lmdh", "lc25", "lc26"}) {
         CAPTURE(name);
         const lcd::CarData data = carOf(name);
         const lcd::DrivenCar car(data, pad);

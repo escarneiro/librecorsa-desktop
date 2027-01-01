@@ -9,8 +9,34 @@
 
 /// How well the computer's drivers drive, by the game's setting, and what that makes of a car's own speeds
 /// round a lap (the web's `ai-tuning.ts`). The web can tune a class or a stretch of a circuit by files; it
-/// has one for GT3 cars, whose class every car here is in, and its values are constants here.
+/// has one for each of its two classes, and their values are constants here.
 namespace lcd {
+
+struct CarData;
+
+/// How the drivers of a whole race take cars like these. It is one for everybody in it, whatever they drive
+struct RaceClass {
+    /// Behind others they count on this much braking (m/s²)
+    double braking = 16.0;
+    /// And on no more in this very car, whatever it can do
+    bool sameForAll = false;
+    // For a usual driver, 0 to 1: how careful it is with others, how hard it covers the inside, how much it
+    // lifts over crests, and how alike its laps are
+    double caution = 0.25;
+    double covering = 0.5;
+    double crests = 0.2;
+    double steadiness = 0.88;
+};
+/// Formula 1 cars, and everything else. (The web keeps the caution in 32 bits, where 0.3 is a little more)
+inline constexpr RaceClass kFormulaClass{.braking = 32.0,
+                                         .sameForAll = true,
+                                         .caution = static_cast<double>(0.3F),
+                                         .covering = 0.4,
+                                         .crests = 0.0,
+                                         .steadiness = 0.85};
+inline constexpr RaceClass kGtClass{};
+/// The class of a race that this car is in, as the player's, or the first driver's without one
+const RaceClass& raceClassOf(const CarData& car);
 
 /// What a skill from 0 to 100 means. Between the web's rookie (0), amateur (35), pro (70) and alien (100),
 /// straight
@@ -58,8 +84,9 @@ struct SpeedChange {
 /// A car's own speeds as a driver takes them (`buildTargetSpeedProfile`): the corners and the braking for
 /// them by `corners`, slower over crests, and braking earlier by the reserve
 /// @param change by the metres along the lap
+/// @param crests see `RaceClass`
 std::vector<double> targetSpeeds(std::span<const float> own, const Track& track,
                                  const std::function<SpeedChange(double)>& change,
-                                 const BrakingBySpeed& braking);
+                                 const BrakingBySpeed& braking, double crests = kGtClass.crests);
 
 } // namespace lcd

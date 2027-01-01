@@ -121,10 +121,17 @@ void Vehicle::pushByWings(double time, const Air& air) {
         late += (wanted - late) * follows;
         return wingResponse(wanted, late);
     };
+    Vector3 up = axes_.up;
+    if (aero.liftAcrossAir && air.speed > 1.0) {
+        const Vector3 across = up + air.flow * (-dot(up, air.flow) / (air.speed * air.speed));
+        if (const double size = length(across); size > 1e-6)
+            up = across * (1.0 / size);
+    }
     const auto press = [&](double force, double forwards) {
         down += force;
-        addForce(axes_.up * -force, onFloor(forwards));
+        addForce(up * -force, onFloor(forwards));
     };
+    const bool onStraights = aero.flaps && aero.flaps->onStraights;
     for (std::size_t i = 0; i < wings_.size(); i++) {
         const WingData& data = aero.wings[i];
         const Wing& wing = wings_[i];
@@ -141,8 +148,8 @@ void Vehicle::pushByWings(double time, const Air& air) {
             lift *= wing.liftForYaw->at(out.yaw);
         if (wing.dragForYaw)
             wingDrag *= wing.dragForYaw->at(out.yaw);
-        // Only the rear one opens
-        if (data.open && data.place != WingData::Place::Front) {
+        if (data.open && (onStraights ? !flapRules.lowGrip || data.place != WingData::Place::Rear
+                                      : data.place != WingData::Place::Front)) {
             lift *= 1.0 + (data.open->lift - 1.0) * state_.flaps.open;
             wingDrag *= 1.0 + (data.open->drag - 1.0) * state_.flaps.open;
         }

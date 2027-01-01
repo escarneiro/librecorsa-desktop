@@ -12,6 +12,9 @@ namespace lcd {
 /// @param leaderLaps that the first car has completed
 bool earnsFlaps(std::optional<double> gap, int leaderLaps);
 
+/// The same for the overtake mode of 2026, which asks for no laps first
+bool isNearEnough(std::optional<double> gap);
+
 /// A car of the race, by its distance since the start (m)
 struct CarOnRoad {
     std::size_t car = 0;

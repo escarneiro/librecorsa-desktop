@@ -58,6 +58,11 @@ add_library(lcd_sim STATIC
     day_clock.cpp
     day_clock.hpp
     dice.cpp
+    energy_circuit.cpp
+    energy_circuit.hpp
+    energy_control.cpp
+    energy_control.hpp
+    overtake.hpp
     dice.hpp
     drive_force.cpp
     drive_force.hpp

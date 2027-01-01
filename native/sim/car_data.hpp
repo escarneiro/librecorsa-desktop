@@ -238,7 +238,7 @@ inline constexpr std::size_t kEnergyModes = 5;
 inline constexpr std::array<std::string_view, kEnergyModes> kEnergyModeNames{"PSH", "RAC", "BAL", "LIC",
                                                                              "CHR"};
 
-/// A hybrid without dials, under the energy rules of Formula 1 up to 2025
+/// A hybrid without dials, under the energy rules of Formula 1
 struct FormulaEnergy {
     struct Mode {
         // Of the motor's power: in all, and by speed (km/h)
@@ -256,6 +256,13 @@ struct FormulaEnergy {
         double overrun = 1.0;
         /// Steps of `BrakeData::shareStep`
         double brakeSteps = 0.0;
+        /// Only with `of2026`: where on the lap the motor helps or charges, against the battery's charge from
+        /// 0 to 1: by what a MJ is worth there (s). Missing: it always helps
+        struct Managed {
+            CurvePoints driveAbove;
+            CurvePoints chargeBelow;
+        };
+        std::optional<Managed> managed = std::nullopt;
     };
     std::array<Mode, kEnergyModes> modes;
     const Mode& mode(EnergyMode which) const { return modes[static_cast<std::size_t>(which)]; }
@@ -282,6 +289,8 @@ struct FormulaEnergy {
         double floor = 0.0;
     };
     std::optional<OnTurbo> onTurbo = std::nullopt;
+    /// The rules of 2026 (`EnergyControl`) in place of those up to 2025
+    bool of2026 = false;
 };
 
 /// An electric motor on the crankshaft's side of the gearbox, with its battery. The driver dials how much it
@@ -432,6 +441,8 @@ struct DifferentialData {
     double in = 4.0;
     double middle = 5.0;
     double out = 6.0;
+    /// The driver has them in the cockpit, and the garage leaves the lock to them
+    bool dials = false;
     /// The dials alone say how it locks, not `power` and `coast`; faster than this (km/h) the last one does
     std::optional<double> dialsUntil = std::nullopt;
     /// On the brakes, before the car has turned in: in place of `coast`
@@ -515,6 +526,9 @@ struct FlapData {
     double time = 0.0;
     /// They shut below this throttle
     double leastThrottle = 0.0;
+    /// As in 2026: both wings' open, on every straight and without earning it; on a slippery road the front
+    /// one's alone. Otherwise only the rear one's does, where the circuit has a zone for it
+    bool onStraights = false;
 };
 
 /// Lift and drag of a whole car, measured at pairs of ride heights
@@ -568,6 +582,8 @@ struct AeroData {
     double frontLift = 0.0;
     double rearLift = 0.0;
     double drag = 0.0;
+    /// The lift acts across the air's way past the car, not along the car's own up
+    bool liftAcrossAir = false;
     /// Where all of the drag acts, over the centre of mass
     std::optional<double> dragHeight = std::nullopt;
     std::vector<WingData> wings;
@@ -818,7 +834,7 @@ struct CarControls {
 
 /// Burnt by the engine's work
 struct FuelByWork {
-    /// Of the fuel's heat (J/kg), what becomes work
+    /// Of the fuel's heat (MJ/kg), what becomes work
     double efficiency = 1.0;
     double heat = 0.0;
     /// The least while it runs (kg/s)

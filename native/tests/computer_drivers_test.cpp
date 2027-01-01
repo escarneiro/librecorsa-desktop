@@ -162,6 +162,9 @@ void look(const lcd::DrivenCar& car, Hash& hash) {
           car.place().forwards, car.place().sideways, car.place().turning, car.steering(), car.times().now,
           car.place().offTrack ? 1.0 : 0.0})
         hash.add(y);
+    if (car.vehicle().car().hybrid)
+        for (const double y : {state.drive.battery, state.flaps.open, car.overtakes() ? 1.0 : 0.0})
+            hash.add(y);
 }
 
 double orNever(const Json& value) {
@@ -1777,7 +1780,7 @@ TEST_CASE("computer drivers: what they make of the cars around") {
 TEST_CASE("computer drivers: the laps that a race over a time is taken to have, and the stops it asks for") {
     std::map<std::string, Circuit> circuits;
     const Json& all = reference().at("stops");
-    REQUIRE(all.size() == 120);
+    REQUIRE(all.size() == 192);
     for (const Json& of : all) {
         CAPTURE(of.dump());
         const std::string where = of[1];

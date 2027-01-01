@@ -145,6 +145,7 @@ add_executable(lcd_content_tests
     circuit_ground_test.cpp
     computer_drivers_test.cpp
     race_test.cpp
+    energy_test.cpp
     flap_race_test.cpp
     player_limits_test.cpp
     traffic_test.cpp

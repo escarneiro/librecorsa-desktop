@@ -78,6 +78,7 @@ const lcd::CarData& carOf(const std::string& name) {
         {"lc-gt3", lcd::ownCar("lc-gt3")},
         {"lc-lmdh", lcd::ownCar("lc-lmdh")},
         {"lc25", lcd::ownCar("lc25")},
+        {"lc26", lcd::ownCar("lc26")},
         {"odd", lcd::wholeCar(reference().at("cars").at("odd").dump())},
         {"bonneville",
          withLightsOf("vw-scirocco-gtx",
@@ -213,6 +214,10 @@ const std::map<std::string, std::function<double(const lcd::DrivenCar&)>>& carFi
         {"guide.grip", [](Car c) { return c.guideReading().grip; }},
         {"guide.massKg", [](Car c) { return c.guideReading().mass; }},
         {"sim.pushes", [](Car c) { return double(c.pushes()); }},
+        {"sim.overtakes", [](Car c) { return double(c.overtakes()); }},
+        {"sim.overtakesByItself", [](Car c) { return double(c.overtakesByItself()); }},
+        {"sim.overtakeEarned", [](Car c) { return double(c.overtakeMode().isEarned()); }},
+        {"sim.overtakeLaps", [](Car c) { return double(c.overtakeMode().laps()); }},
         {"guide.twentieths", [](Car c) { return c.guideReading().share; }},
         {"sim.driveshaftRadS", [](Car c) { return lcd::stateOf(c).shaftSpeed; }},
         {"sim.driveshaftTorqueNm", [](Car c) { return lcd::stateOf(c).shaftTorque; }},
@@ -317,6 +322,35 @@ void happen(lcd::DrivenCar& car, const Json& event) {
     }
 }
 
+/// What race control says now, and what a computer driver does with its battery
+void ruleRace(lcd::DrivenCar& car, const Json& drive, double now) {
+    const auto last = [now](const Json& list) {
+        Json found;
+        for (const Json& one : list)
+            if (now >= one[0].get<double>())
+                found = one;
+        return found;
+    };
+    if (drive.contains("control")) {
+        const Json said = last(drive["control"]);
+        const bool is = !said.is_null();
+        const bool racing = is && said[1].get<bool>();
+        const bool near = is && said[2].get<bool>();
+        const bool shut = is && said[3].get<bool>();
+        car.raceAids = {.racing = racing, .earns = [near] { return near; }, .shut = shut};
+        car.vehicle().flapRules.earned = [racing, near](const lcd::DrsZone&) { return !racing || near; };
+        car.vehicle().flapRules.barred = racing && shut;
+        car.vehicle().racing = racing;
+    }
+    if (drive.contains("battery")) {
+        const Json use = last(drive["battery"])[1];
+        car.batteryUse = use.is_null()       ? std::nullopt
+                         : use == "attack"   ? std::optional(lcd::BatteryUse::Attacks)
+                         : use == "conserve" ? std::optional(lcd::BatteryUse::Saves)
+                                             : std::optional(lcd::BatteryUse::Even);
+    }
+}
+
 /// The same drive as a trace, when the tool was run with `--traces`
 std::optional<Trace> traceOf(const std::string& name) {
     std::string file;
@@ -405,6 +439,10 @@ void follow(const Json& drive) {
             tuning(stick), number(stick, "steeringRate"), tuning(keys), number(keys, "steerRiseS"),
             number(keys, "steerReturnS"));
     }
+    car.automaticOvertake = !drive.value("noneByItself", false);
+    car.againstTime = drive.value("againstTime", false);
+    if (drive.contains("skill"))
+        car.autopilot().skill = drive["skill"];
     car.toGrid();
     if (drive.contains("weather")) {
         const Json& on = drive["weather"];
@@ -429,7 +467,11 @@ void follow(const Json& drive) {
         {"input.brakeWheelScale[2]", [&] { return given.brakes[2]; }},
         {"input.brakeWheelScale[3]", [&] { return given.brakes[3]; }}};
     std::vector<std::function<double()>> reads;
-    const Json& names = reference().at("names");
+    Json names = reference().at("names");
+    if (drive.at("car") == "lc26")
+        for (const char* more : {"sim.overtakes", "sim.overtakesByItself", "sim.overtakeEarned",
+                                 "sim.overtakeLaps", "extra.limited"})
+            names.push_back(more);
     for (const std::string name : names) {
         if (const auto input = inputs.find(name); input != inputs.end())
             reads.push_back(input->second);
@@ -523,8 +565,10 @@ void follow(const Json& drive) {
     const std::vector<double> frames = drive.at("frames");
     const double seconds = drive.at("seconds");
     std::size_t press = 0;
+    std::size_t overtake = 0;
     for (double now = 0.0; now < seconds;) {
         car.autopilotDrives = switchAt(drive, "autopilot", now);
+        ruleRace(car, drive, now);
         for (; event != events.end() && timeOfEvent(*event) <= now; ++event)
             happen(car, *event);
         lcd::PlayerInput input;
@@ -568,6 +612,11 @@ void follow(const Json& drive) {
             drive["flaps"][press].get<double>() <= now) {
             input.flaps = true;
             press++;
+        }
+        if (drive.contains("overtake") && overtake < drive["overtake"].size() &&
+            drive["overtake"][overtake].get<double>() <= now) {
+            input.overtake = true;
+            overtake++;
         }
         if (has("push")) {
             double push = 0.0;

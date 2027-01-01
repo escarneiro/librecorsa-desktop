@@ -4,6 +4,7 @@
 #include "content/full_garage.hpp"
 #include "embedded/kAmgGt3.hpp"
 #include "embedded/kLc25.hpp"
+#include "embedded/kLc26.hpp"
 #include "embedded/kLcGt3.hpp"
 #include "embedded/kLcLmdh.hpp"
 #include "embedded/kScirocco.hpp"
@@ -549,14 +550,24 @@ FormulaEnergy::Mode energyMode(Fields& from) {
             .flatOut = from.number("topGearClipHarvestW"),
             .partThrottle = from.number("partThrottleHarvestW"),
             .overrun = from.number("coastTorqueScale"),
-            .brakeSteps = from.number("ebbOffset")};
+            .brakeSteps = from.number("ebbOffset"),
+            .managed = maybe(from, "energyManagement", [](Fields& managed) {
+                return FormulaEnergy::Mode::Managed{managed.curve("deployAboveSPerMJ"),
+                                                    managed.curve("superclipBelowSPerMJ")};
+            })};
 }
 
 /// @param from the car's `ers`
 FormulaEnergy formulaEnergy(Fields& from, Fields& set) {
     FormulaEnergy out;
-    from.word<bool>("regulations", {{"f1-2025", true}});
-    out.lapDrive = from.number("deployPerLapJ");
+    out.of2026 = from.word<bool>("regulations", {{"f1-2025", false}, {"f1-2026", true}});
+    if (out.of2026) {
+        from.leaveOut({"deployPerLapJ"}); // Without a limit, and then JSON has no word for it
+        // How a lap against time begins: with a full battery
+        from.word<bool>("runUp", {{"fill", true}});
+    } else {
+        out.lapDrive = from.number("deployPerLapJ");
+    }
     out.lapCharge = from.number("harvestPerLapJ");
     out.startsAt = from.number("standingStartLockoutKmh", out.startsAt);
     out.liftedBelow = from.number("liftThrottle");
@@ -866,6 +877,7 @@ AeroData aero(Fields& from) {
             step.number("radiatorCdAPerStep"),       step.number("radiatorClAPerStep")};
     });
     out.airDensity = from.number("airDensity");
+    out.liftAcrossAir = from.flag("liftNormalToAir", false);
     out.sideArea = from.maybeNumber("sideForceSlopeArea");
     out.sideForwards = from.maybeNumber("sideForcePosZ");
     // `car` takes them from one without
@@ -965,7 +977,9 @@ SpeedModel speedModel(Fields& from) {
             .mostBraking = from.number("maxBrakeForceN"),
             .power = from.number("maxDrivePowerW"),
             .fastest = from.number("vMaxMs"),
-            .loadLoss = from.number("muLoadExp", 0.0)};
+            .loadLoss = from.number("muLoadExp", 0.0),
+            .downforceAt =
+                from.has("downforceCoefAt") ? from.numbers("downforceCoefAt") : std::vector<double>{}};
 }
 
 /// What the web version keeps in tables by the car's id, not in its profile. `tools/export-car.ts` adds it.
@@ -1174,13 +1188,17 @@ CarData car(const Json& profile) {
     if (!from.flag("hasDrs")) {
         out.aero.flaps.reset();
         from.leaveOut({"defaultOvertakingRules"});
-    } else if (from.text("defaultOvertakingRules") != "drs-rear") {
-        throw std::runtime_error("profile.defaultOvertakingRules: the desktop version can't do this yet");
+    } else {
+        // Missing: as the newest cars'
+        out.aero.flaps->onStraights =
+            !from.has("defaultOvertakingRules") ||
+            from.word<bool>("defaultOvertakingRules", {{"drs-rear", false}, {"straight-mode-2026", true}});
+        if (out.aero.flaps->onStraights && out.aero.map)
+            throw std::runtime_error(
+                "profile.config.aero.rhMap: the desktop version can't open both wings of a "
+                "car that has one yet");
     }
-    // Which the web version asks for beside the differential's own flag
-    if (from.flag("cockpitDiff", false) != out.differential.dialsUntil.has_value())
-        throw std::runtime_error(
-            "profile.cockpitDiff without the differential's threePhase, or the other way round");
+    out.differential.dials = from.flag("cockpitDiff", false);
     if (from.flag("hasErs"))
         out.hybrid = hybrid(config);
     else
@@ -1201,8 +1219,8 @@ CarData car(const Json& profile) {
     out.fuelFlowForSpeed = from.maybeCurve("fuelFlowCurveKgS");
     out.fuelFlow = from.number("fuelFlowKgS", out.fuelFlow);
     const auto byWork = maybe(from, "fuelFromEngineWork", [](Fields& work) {
-        return FuelByWork{work.number("brakeThermalEfficiency"),
-                          work.number("lowerHeatingValueMJPerKg") * 1e6, work.number("idleKgS")};
+        return FuelByWork{work.number("brakeThermalEfficiency"), work.number("lowerHeatingValueMJPerKg"),
+                          work.number("idleKgS")};
     });
     // A mod's own consumption goes before it
     if (!out.fuelPerSpeed && !ownFlow)
@@ -1220,6 +1238,7 @@ CarData car(const Json& profile) {
                       : out.model == "lc-gt3"          ? 1.05
                       : out.model == "lc-lmdh"         ? 0.85
                       : out.model == "lc25"            ? 0.98
+                      : out.model == "lc26"            ? 1.14
                                                        : 1.0;
     out.electronics = need(from, "electronics", electronics);
     out.electronics.slideDial = from.flag("tcSlipAngleDial", false);
@@ -1230,7 +1249,9 @@ CarData car(const Json& profile) {
     out.assisted = need(dials, "assisted", aidLevels);
     dials.done();
     out.autopilot = autopilot(from, out);
-    out.autopilot.kicksDown = !mod;
+    // The web's road, classic and prototype cars (`PLAN_LOOK_S`)
+    out.autopilot.kicksDown = !mod && (out.model == "vw-scirocco-gtx" || out.model == "nissan-r33-jgtc" ||
+                                       out.model == "nissan-r32-jtcc" || out.model == "lc-lmdh");
     out.planning = maybe(from, "speedProfile", speedModel);
     out.assistGrip = from.number("padLateralMu");
     if (const auto keys = maybe(from, "keyboardSteer", keyboardSteer))
@@ -1349,7 +1370,8 @@ const std::array kOwnCars{OwnCar{"vw-scirocco-gtx", kScirocco},
                           OwnCar{"amg-gt3", kAmgGt3},
                           OwnCar{"lc-gt3", kLcGt3},
                           OwnCar{"lc-lmdh", kLcLmdh},
-                          OwnCar{"lc25", kLc25}};
+                          OwnCar{"lc25", kLc25},
+                          OwnCar{"lc26", kLc26}};
 
 Json ownProfile(std::string_view id) {
     const auto found = std::ranges::find(kOwnCars, id, &OwnCar::id);

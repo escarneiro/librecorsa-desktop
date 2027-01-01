@@ -135,6 +135,34 @@ TEST_CASE("own race: what the computer's drivers have to know of it") {
     CHECK(rolling.forComputers(15.2, false).rolls == 22.0);
 }
 
+TEST_CASE("own race: what a close car in front gives one with flaps") {
+    lcd::DrivenCar car(lcd::ownCar("lc26"), pad());
+    OwnRace race({.cars = 2});
+    const auto judged = [&](bool flaps, bool overtake) {
+        auto state = std::make_shared<RaceState>();
+        state->earnsFlaps = flaps;
+        state->earnsOvertake = overtake;
+        race.set({.lights = 1.0, .starts = 5.0, .race = state});
+        race.judgeFlaps(car);
+    };
+    judged(true, true);
+    CHECK_FALSE(car.raceAids.racing);
+    CHECK_FALSE(car.vehicle().flapRules.earned);
+    race.step(5.0);
+    for (const bool flaps : {false, true})
+        for (const bool overtake : {false, true}) {
+            judged(flaps, overtake);
+            CHECK(car.raceAids.racing);
+            CHECK(car.raceAids.earns() == overtake);
+            CHECK(car.vehicle().flapRules.earned({}) == flaps);
+            CHECK_FALSE(car.raceAids.shut);
+        }
+    race.set({.over = true});
+    race.judgeFlaps(car);
+    CHECK_FALSE(car.raceAids.racing);
+    CHECK_FALSE(car.raceAids.earns());
+}
+
 TEST_CASE("own race: from whom of the others a place can be taken") {
     RaceState race;
     race.order = {{.car = 4},

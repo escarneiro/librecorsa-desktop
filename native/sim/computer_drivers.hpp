@@ -69,6 +69,8 @@ public:
     ComputerDriver(DrivenCar& car, const Circuit& circuit, const DriverProfile& profile, double skill);
 
     void setSkill(double skill);
+    /// Of the race that it is in
+    void setClass(const RaceClass& to);
     double skill() const { return skill_; }
 
     /// Before its first frame, once its car is where it starts from: at rest on the grid, or rolling anywhere
@@ -238,6 +240,7 @@ private:
     DrivenCar& car_;
     const Circuit& circuit_;
     DriverProfile profile_;
+    const RaceClass* class_ = &kGtClass;
     double skill_ = kUsualSkill;
     SkillLevel level_;
     Dice dice_;
@@ -476,6 +479,7 @@ private:
     std::vector<std::unique_ptr<ComputerDriver>> drivers_;
     CarsTogether together_;
     TrafficPlan plan_;
+    const RaceClass* class_ = &kGtClass;
     IncidentHeat heat_;
     /// The player's last; nullptr for one that isn't there
     std::vector<DrivenCar*> cars_;

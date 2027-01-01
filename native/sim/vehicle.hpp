@@ -8,6 +8,8 @@
 #include "sim/brake_pressure.hpp"
 #include "sim/car_control.hpp"
 #include "sim/car_data.hpp"
+#include "sim/energy_circuit.hpp"
+#include "sim/energy_control.hpp"
 #include "sim/flaps.hpp"
 #include "sim/ground.hpp"
 #include "sim/kerb_hits.hpp"
@@ -23,6 +25,7 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -258,6 +261,12 @@ struct Drivetrain {
     double turboMotor = 0.0;
     /// It started from a standstill, and isn't fast enough yet for the motor to help
     bool startsOff = false;
+    /// Under the rules of 2026
+    EnergyControl control;
+    /// The throttle with what the engine burns more, for the motor to charge the battery
+    double chargingPlate = 0.0;
+    /// The battery is full at the line, as after a whole lap
+    bool fillsAtLine = false;
     /// °C, on a car whose radiator the garage opens. It stays when the car is put elsewhere on its tyres
     double coolant = 90.0;
 
@@ -395,6 +404,24 @@ struct VehicleSetup {
     std::optional<double> lock = std::nullopt;
 };
 
+/// Of a car under the energy rules of 2026
+struct EnergyOrders {
+    // Missing: on a road that nobody knows
+    std::shared_ptr<const EnergyCircuit> circuit;
+    std::shared_ptr<const BrakingAhead> braking;
+    EnergySession session = EnergySession::Practice;
+    bool boosts = false;
+    bool overtakes = false;
+    /// Of what overtaking adds
+    double overtakeShare = 1.0;
+    /// Race control's word on the road's grip
+    bool lowGrip = false;
+    /// What the battery may take more in this lap (J)
+    double moreCharge = 0.0;
+    /// The run-up to a lap against time began here (m): it starts that lap with a full battery
+    std::optional<double> runUpFrom = std::nullopt;
+};
+
 /// How much of the physics counts. All of it is the usual.
 struct Realism {
     double tyreWear = 1.0;
@@ -440,7 +467,7 @@ struct Surroundings {
     double spray = 0.0;
 };
 
-/// Not ported yet: cars with an electric drive, or under Formula 1's rules of 2026 (`car_file` refuses them)
+/// Not ported yet: cars with only an electric drive (`car_file` refuses them)
 class Vehicle {
 public:
     /// @param ground has to live as long as the vehicle, or until `setGround`
@@ -522,8 +549,17 @@ public:
     /// Finds its place along the lap, as a share of it. Without, the flaps open everywhere and a lap's energy
     /// never starts anew
     std::function<double(GroundPoint)> findsLap;
+    /// A car's of 2026: its orders, and what it may do where it is
+    EnergyOrders energy;
     /// The energy a lap may use starts anew
-    void startLapEnergy();
+    /// @param atLine by driving over it
+    void startLapEnergy(bool atLine = false);
+    /// The motor won't help before the car is faster, in 2026
+    void startFromRest();
+    /// What this lap may put into the battery (J)
+    double lapCharge() const;
+    /// With a battery that isn't empty, and under the rules of 2026 once it is fast enough after a start
+    bool canBoost() const;
     /// Called from `step` at the start of each hit, and when one gets a lot harder
     std::function<void(const WallImpact&)> onWallImpact;
     void refit();
@@ -711,9 +747,36 @@ private:
         double lifting = 0.0;
     };
     const FormulaEnergy::Mode* formulaMode() const;
-    Asked askOfMotor(const DriverInput& input, bool coupled) const;
-    double formulaTorque(const DriverInput& input, double rpm, const Engine& engine, double clutch,
-                         double share, double missing);
+    bool isOf2026() const { return car_.hybrid && car_.hybrid->formula && car_.hybrid->formula->of2026; }
+    /// The engine as `formulaTorque` finds it
+    struct Burning {
+        double time = 0.0;
+        double rpm = 0.0;
+        /// rad/s, and never none
+        double speed = 0.0;
+        double clutch = 1.0;
+        double plate = 0.0;
+        /// Its torque with all the throttle
+        double most = 0.0;
+        // What traction control leaves of its torque and of the motor's
+        double engineShare = 1.0;
+        double motorShare = 1.0;
+        /// Of its torque, by its turbos
+        double missing = 0.0;
+        bool upCut = false;
+        // Nm now, and without traction control
+        double torque = 0.0;
+        double uncut = 0.0;
+    };
+    Asked askOfMotor(const DriverInput& input, const Burning& engine);
+    /// Of the rules of 2026 (W)
+    double askOfControl(const DriverInput& input, const Burning& engine);
+    double formulaTorque(const DriverInput& input, Burning& engine);
+    /// The engine burns more than the driver asks for, and the motor turns that into charge
+    /// @return the motor's torque, less than before by what the engine's is more
+    double chargeByEngine(const DriverInput& input, Burning& engine, double torque, double asked);
+    double chargeRoom() const;
+    double wetShare() const;
     void burnExhaust(double rpm, double plate, double clutch, bool upCut);
     void spinTurbo(double time);
     void useFormulaBattery(double time);
@@ -799,10 +862,26 @@ private:
         // With `FormulaEnergy`: by speed in each mode, and the exhaust's by rpm
         std::vector<Curve> forSpeed;
         std::optional<Curve> exhaust;
+        /// As `FormulaEnergy::Mode::managed`
+        struct Managed {
+            Curve driveAbove;
+            Curve chargeBelow;
+        };
+        std::vector<std::optional<Managed>> managed;
     };
     std::optional<Motor> motor_;
     /// The motor brakes the car as it rolls, in the part of a step under way
     bool lifts_ = false;
+    // Of 2026. How much faster the engine got over the last part of a step (rad/s)
+    double gained_ = 0.0;
+    /// What the brake pedal asks of the motor (W)
+    double brakingPower_ = 0.0;
+    /// What braking could have charged on each part of the lap (J), in this one and in the last whole one
+    static constexpr std::size_t kLapParts = 64;
+    std::array<double, kLapParts> lapBraking_{};
+    std::array<double, kLapParts> lastBraking_{};
+    bool knowsBraking_ = false;
+    bool fromLine_ = false;
     /// W
     double peakPower_ = 1.0;
     /// `FourWheelDrive::mostByGear`
