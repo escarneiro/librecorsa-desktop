@@ -19,6 +19,7 @@ commit message.
 | 2 | **14.5** and on: physics V4 (decided 1 January) | The web's players and boards are on it; the shipped cars are done once, on it |
 | 3 | **C.6** Downloads | Needs the server |
 | 4 | **11.12** to **11.15**, once V4 drives | The web's boards take only V4 laps since 25 December |
+| 4b | **F.1** A lap deleted leaving the pits | Reported by the user, a fault in a player's first lap everywhere |
 | 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
 
 ## 2. Done
@@ -211,6 +212,12 @@ What came between `0c8c1a1db` and `bac648e5e` and suits this program. Compare wi
 Taken elsewhere: new boards, trials and open races (11.12 to 11.14), Japanese (13.2), Discord (13.3), the new cars and
 circuits (C.6). Already here: no flake in the paint, soft exhaust smoke, forests that change level tree by tree, the
 driving device. Not planned: what serves phones, touch, browsers or the site, SteerLink, the holiday lights.
+
+### Faults found
+
+| | Step | Size | Done when |
+| :-- | :-- | :-: | :-- |
+| [ ] | **F.1** Leaving the pit box, the out-lap says "Wall contact · lap deleted" (a career round at Watkins Glen, other circuits, and RISE, made for this game: so the game's own logic, not an import). Look at what counts as a wall touch while the car stands in or pulls out of its box (race control, 8.13 and 15.1; `DrivenCar::settle` forgets a wall hit when the car is put somewhere else) and compare with the web's out-lap | S | No lap deleted when leaving the box cleanly, on RISE and a converted circuit; a real wall touch still deletes it |
 
 ## 6. Risks
 

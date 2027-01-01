@@ -13,6 +13,7 @@
 #include "sim/flaps.hpp"
 #include "sim/ground.hpp"
 #include "sim/kerb_hits.hpp"
+#include "sim/outside_physics.hpp"
 #include "sim/road_texture.hpp"
 #include "sim/stall.hpp"
 #include "sim/suspension.hpp"
@@ -27,6 +28,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 /// A car driving (the web's `VehiclePhysics.ts`). Metres, kg, N, Nm, rad and seconds in the world's axes: y
@@ -507,11 +509,17 @@ public:
     /// For the garage's changes to the car's data. What the vehicle worked out from the car when it was made
     /// (its tyres, curves, brake lags, outline and rake at rest) stays. `refit` after it.
     void changeCar(const CarData& car);
+    /// All of the garage's setup, which `changeCar` and `setup` have already: only for another physics
+    void setGarage(const ChassisSetup& chassis, AeroPackage package);
+    /// Driven by another physics from now on. `place` it after this
+    void setOutside(std::unique_ptr<OutsidePhysics> physics) { outside_ = std::move(physics); }
     /// The front wheels' angle at full lock (rad)
     double lock() const { return setup.lock.value_or(lock_); }
     void setGround(Ground& ground) { ground_ = &ground; }
+    Ground& ground() const { return *ground_; }
     /// Barriers, which have to live as long; none with nullptr
     void setWalls(const Walls* walls) { walls_ = walls; }
+    const Walls* walls() const { return walls_; }
     void setRoughness(const RoadRoughness* roughness) { roughness_ = roughness; }
     /// It was placed after its last step
     bool placedSinceStep() const { return placed_; }
@@ -843,6 +851,7 @@ private:
     Ground* ground_;
     const RoadRoughness* roughness_ = nullptr;
     const Walls* walls_ = nullptr;
+    std::unique_ptr<OutsidePhysics> outside_;
 
     // ---- Made from the car's data
     std::array<Tyre, 2> tyres_;
