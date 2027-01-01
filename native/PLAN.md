@@ -19,7 +19,6 @@ commit message.
 | 2 | **14.5** and on: physics V4 (decided 1 January) | The web's players and boards are on it; the shipped cars are done once, on it |
 | 3 | **C.6** Downloads | Needs the server |
 | 4 | **11.12** to **11.15**: 11.12.1 once V4 drives (14.7); 11.12.2, the local parts of 11.13, and 11.15 need no V4; 11.12.3, the real boards and 11.14 wait for the owner (11.14 also for 14.8) | The web's boards take only V4 laps since 25 December |
-| 4b | **F.1** A lap deleted leaving the pits | Reported by the user, a fault in a player's first lap everywhere |
 | 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
 
 ## 2. Done
@@ -222,7 +221,7 @@ driving device. Not planned: what serves phones, touch, browsers or the site, St
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **F.1** Leaving the pit box, the out-lap says "Wall contact · lap deleted" (a career round at Watkins Glen, other circuits, and RISE, made for this game: so the game's own logic, not an import). Look at what counts as a wall touch while the car stands in or pulls out of its box (race control, 8.13 and 15.1; `DrivenCar::settle` forgets a wall hit when the car is put somewhere else) and compare with the web's out-lap | S | No lap deleted when leaving the box cleanly, on RISE and a converted circuit; a real wall touch still deletes it |
+| [x] | **F.1** A lap marked INVALID on entering the pit lane (Watkins Glen, RISE, everywhere). Not a fault: no penalty is given (track limits stay 0); the lap timer spoils a lap that goes through the pit lane on purpose, as the web's `followPitLane` does, since a lane can be the shorter way round. Left as the web has it (the user, 2027-01-01); a neutral "IN LAP" word instead of INVALID was offered and declined | S | Closed: not a fault |
 
 ## 6. Risks
 
