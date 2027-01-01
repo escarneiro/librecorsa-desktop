@@ -31,8 +31,8 @@ written in C++20 with Qt 6, Vulkan and SDL3. It is made on Linux, and there is a
 </table>
 
 <sub>Pictures of the native program, drawn on its own Vulkan renderer. Their cars and circuits are Kunos Simulazioni's,
-converted from a copy of Assetto Corsa for personal use. <b>They are not part of this repository or of the download</b>,
-which has one car, the 1958 Pontiac Bonneville, and one circuit, the Test Pad.</sub>
+converted from a copy of Assetto Corsa for personal use. <b>They are not part of this repository or of the download</b>:
+see <a href="#cars-and-circuits-in-the-download">what the download has</a>.</sub>
 
 > [!NOTE]
 > **This is a fork of LibreCorsa, not the official game.** LibreCorsa's author has agreed to the name and to the
@@ -41,12 +41,12 @@ which has one car, the 1958 Pontiac Bonneville, and one circuit, the Test Pad.</
 
 ## Download
 
-**[LibreCorsa Desktop 0.2.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.2.0)**, a test release:
+**[LibreCorsa Desktop 0.3.0](https://github.com/escarneiro/librecorsa-desktop/releases/tag/native-0.3.0)**, a test release:
 
 **Linux** (64-bit, an AppImage)
 
-1. Download `LibreCorsaDesktop-0.2.0-x86_64.AppImage`.
-2. Allow it to run: in the file's properties, or with `chmod +x LibreCorsaDesktop-0.2.0-x86_64.AppImage`.
+1. Download `LibreCorsaDesktop-0.3.0-x86_64.AppImage`.
+2. Allow it to run: in the file's properties, or with `chmod +x LibreCorsaDesktop-0.3.0-x86_64.AppImage`.
 3. Open it. Nothing is installed; to remove it, delete the file.
 
 It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer). Its settings are kept in
@@ -55,16 +55,38 @@ It needs a system of 2022 or later (Ubuntu 22.04, Debian 12, Fedora 36 or newer)
 
 **Windows** (64-bit, experimental: tried only in Wine so far, not on a real Windows)
 
-1. Download `LibreCorsaDesktop-0.2.0-windows-x86_64.zip` and extract all of it to a folder.
+1. Download `LibreCorsaDesktop-0.3.0-windows-x86_64.zip` and extract all of it to a folder.
 2. Open `librecorsa-desktop.exe` there. It isn't signed, so Windows may warn about it: "More info", then "Run anyway".
 
-To add cars and circuits of your own, see [below](#adding-cars-and-circuits).
+To add more cars and circuits, see [below](#adding-cars-and-circuits).
 
 Both need a graphics card and driver with Vulkan 1.3.
 
 It is an early version for testing: [tell us what goes wrong](https://github.com/escarneiro/librecorsa-desktop/issues),
 with your graphics card, your system and your wheel or gamepad. If it doesn't start, run it from a terminal and send what
 it prints.
+
+### Cars and circuits in the download
+
+| Cars | By | Licence |
+| :-- | :-- | :-- |
+| LC26 and LC25 Prototypes, single-seaters of 2026 and 2025 | Qvist Designs; shunqi | CC BY 4.0 |
+| LC-LMDH, a hybrid hypercar | kilianhoffmann13 | CC BY 4.0 |
+| LC-GT3 | LibreCorsa | AGPL-3.0 or later, with additional terms |
+| Mercedes-AMG GT3 Evo | Vecarz | CC BY-NC-SA 4.0 |
+| 1958 Pontiac Bonneville | everhard, Street Corsa Mods | CC BY-NC-SA 4.0 |
+
+| Circuits | By | Licence |
+| :-- | :-- | :-- |
+| RISE Motordrome, two layouts | Alp Yalay | Used with permission |
+| Nürburgring Nordschleife | LibreCorsa | CC BY-NC-SA 4.0 |
+| Madring, Yas Marina | AdityaJainDXB | CC BY-NC-SA 4.0; CC BY-SA 4.0 |
+| Mugello | AHZA (Pasquale Grieco) | CC BY 4.0 |
+| Town13 Downtown | CARLA Team | CC BY 4.0 |
+| Test Pad | LibreCorsa | CC0 |
+
+Credits on the title screen has all of it: who made the sounds, liveries and map data, with links. They are in the download
+and not in this repository. No car maker, team, sponsor or circuit has a part in this game.
 
 ### Adding cars and circuits
 
@@ -109,7 +131,7 @@ compared with what the web version gives for the same inputs.
 | 7: graphics | Done, up to the web version's High quality |
 | 8: racing | Done: qualifying, races with their starts, stops, damage, penalties and flags, and the podium |
 | The rest of the HUD | Done: all sixteen layouts and an editor |
-| 9: laps, replay and career | Under way: kept laps, the ghost, telemetry, the replay with its videos and the career's rounds are done; the career's own cars and circuits are still to come |
+| 9: laps, replay and career | Done, but for many of the career's cars and circuits, which are to be downloaded later |
 | 10: full sound | Done |
 | 11: online | Private rooms are done; boards, races at set times and accounts are later |
 | 12: more hardware | Later |
@@ -147,16 +169,18 @@ compared with what the web version gives for the same inputs.
   pause menu or the race's result.
 - **Cameras**: from the cockpit to the helicopter, cameras beside the track (F8) and one you fly yourself (F7), in the
   drive and in its replay.
-- **Cars and circuits**: browsers with search, filters and favourites, over the built-in car and circuit and your
+- **Hybrids and single-seaters**: batteries with the energy rules of 2025 and 2026, DRS, Straight Mode, boost and the
+  overtake mode, for you and for the computer drivers.
+- **Cars and circuits**: browsers with search, filters and favourites, over those that come with the game and your
   mods, with the cars' liveries, instruments and lamps. Cars converted in the game can be driven. Of those converted on the
   command line, the ones on the base of the Scirocco (`vw-scirocco-gtx`) of the Skylines (`nissan-r33-jgtc`,
-  `nissan-r32-jtcc`), of the GT3 cars (`amg-gt3`, `lc-gt3`), of the LC-LMDH (`lc-lmdh`) or of the LC25 (`lc25`) can; others are listed only.
-- **Mods**: a panel on the title screen that imports packages (.zip or folder), [converts Assetto Corsa's and Speed Dreams'
+  `nissan-r32-jtcc`), of the GT3 cars (`amg-gt3`, `lc-gt3`), of the LC-LMDH (`lc-lmdh`), of the LC25 (`lc25`) or of the LC26 (`lc26`) can; others are listed only.
+- **Mods**: a panel on the title screen that imports packages (.zip, .7z, .rar or folder), [converts Assetto Corsa's and Speed Dreams'
   cars and circuits](#adding-cars-and-circuits), switches mods on and off, removes them, and lets you choose their folder.
 
 ### Not yet
 
-- The career's own cars and circuits, telemetry for dashboards and motion rigs, online boards and races at set times, triple screens and VR.
+- Downloading more cars and circuits in the game (the career needs many of them), telemetry for dashboards and motion rigs, online boards and races at set times, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the
@@ -219,8 +243,8 @@ or a handbrake lever. With no pedal on the right stick, it looks around from the
 | `src/`, `scripts/`, `public/` and the rest | LibreCorsa's web game, kept as it is: it is the reference the port follows, and its tools convert Assetto Corsa cars and circuits ([docs/importing-mods.md](docs/importing-mods.md)) |
 | `test-content/` | The only car and circuit in the repository: a 1958 Pontiac Bonneville (CC BY-NC-SA 4.0) and the Test Pad (CC0) |
 
-LibreCorsa's own cars and circuits are hosted on librecorsa.org and are not part of this repository; the port does
-not use them. Cars and circuits converted with the web's tools go into `public/mods/`, which the native program
+LibreCorsa's own cars and circuits are hosted on librecorsa.org and are not part of this repository; those that come with
+the download are packed into it with their authors' leave. Cars and circuits converted with the web's tools go into `public/mods/`, which the native program
 doesn't read: give the folder with `--mods FOLDER`, or import the package in the Mods panel. Content converted from a
 game you own is for your own use, so don't commit or share it.
 

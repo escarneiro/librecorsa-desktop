@@ -296,6 +296,40 @@ TEST_CASE("packed archives: what can't be read is said") {
         write(file, rar5(two, 0, 4));
         CHECK(refusal(file) == "archives with a password can't be read");
     }
+    SUBCASE("one file with a password, or only a reference") {
+        // RAR 4's mark for it on the file's own header
+        const std::string head = rar4({}).substr(0, 20);
+        const std::string body = "\x74" + little(0x8004, 2) + little(37, 2) + little(1, 4) + little(1, 4) +
+                                 "\x02" + little(crcOf("1"), 4) + little(0, 4) + "\x14" + "\x30" +
+                                 little(5, 2) + little(0x20, 4) + "a.txt";
+        write(file, head + little(crcOf(body) & 0xffff, 2) + body + "1");
+        CHECK(refusal(file) == "a.txt is encrypted: archives with a password can't be read");
+        // RAR 5's record of a hard link to a.txt
+        const auto block = [](const std::string& header) {
+            const std::string sized = number(header.size()) + header;
+            return little(crcOf(sized), 4) + sized;
+        };
+        const std::string link = number(5) + number(4) + number(0) + number(5) + "a.txt";
+        const std::string extra = number(link.size()) + link;
+        const std::string one = rar5({{"a.txt", "1"}});
+        const std::string end = block(number(5) + number(0) + number(0));
+        write(file,
+              one.substr(0, one.size() - end.size()) +
+                  block(number(2) + number(3) + number(extra.size()) + number(0) + number(0) + number(0) +
+                        number(0x20) + number(0) + number(0) + number(5) + "b.txt" + extra) +
+                  end);
+        CHECK(refusal(file) == "b.txt is only a reference to another file" + elsewhere);
+    }
+    SUBCASE("more files than any mod has") {
+        Files many;
+        for (int i = 0; i <= 200'000; i++)
+            many.emplace_back(std::to_string(i), "");
+        write(file, rar4(many));
+        CHECK_THROWS_WITH(lcd::archiveSource(file), "the archive would unpack to more than any mod needs");
+        many.pop_back();
+        write(file, rar4(many));
+        CHECK_NOTHROW(lcd::archiveSource(file));
+    }
     SUBCASE("larger than it can be") {
         // Said to unpack to 3 GB
         std::string bytes = rar4({{"a.txt", "1"}});
