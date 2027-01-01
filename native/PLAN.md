@@ -15,8 +15,8 @@ commit message.
 
 | Order | Step | Why there |
 | --: | :-- | :-- |
-| **1** | **P.4** The next release | **Next.** Six circuits, sound, career, replay and rooms are waiting for players |
-| 2 | **14.1** V4: whether, and which revision | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
+| **1** | Publish `native-0.3.0` (P.4) | Built and tried (1 January 2027); waits for the user's word |
+| 2 | **14.1** V4: whether, and which revision. The trial is ready to be driven | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
 | 3 | **C.6** Downloads | Needs the server |
 | 4 | **14.2** and on, if chosen; then **11.12** to **11.15** | The web's boards take only V4 laps since 25 December |
 | 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
@@ -125,7 +125,7 @@ maintainer sets up. 42 cars and 31 circuits are converted and wait for it.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **P.4** The next release: the planted mistakes skipped for .7z and .rar, the packages with libarchive and the shipped circuits, a new version number, credits on the release page | M | AppImage and zip drive a shipped circuit on a bare system |
+| [x] | **P.4** The next release, `native-0.3.0`: the planted mistakes skipped for .7z and .rar, the packages with libarchive and the shipped circuits, a new version number, credits on the release page | M | AppImage and zip drive a shipped circuit on a bare system |
 | [ ] | **P.2** Built in CI on every tag; then Flathub. The shipped content isn't in git, so CI needs a place to take it from | M | A player installs it from the release page |
 | [ ] | **P.3** Windows and macOS builds in CI, so portability doesn't rot; both tried on real computers | M | Both build and pass the tests |
 
@@ -159,11 +159,17 @@ Everything put off earlier, in no fixed order. The number in brackets is the ste
 
 Upstream's new physics, for all its players since 25 December; V3, ours, isn't offered there any more. It is written in
 Rust: about 35,000 lines for the cars and the ground (`lc-sim`, `lc-track`, `lc-math`) and 23,000 for the computer's
-drivers (`lc-ai`). No Rust stays in this port, so it would be written anew in C++. It changed daily up to revision 10.
+drivers (`lc-ai`). No Rust stays in this port, so it would be written anew in C++. It changed daily up to revision 10
+(27 December), and not since (looked at on 1 January).
 
 Known from the trial (branch `trial/v4-physics`, never merged): with the aids off or low, the GT-R and the Audi were better
 on it, the Porsche and others need work. The build tried had none of A.2's systems (the Porsche's and the Exige's) and
 dropped the wings' settings on a car with an `rhMap` (the R33).
+
+The trial made anew on 1 January has the GT3s, which V4 knows by name. On the autopilot over 150 s at RISE and Mugello both
+came 0.6 to 1.8 % less far than on V3, with 6 to 7 km/h less at the top; the Porsche the same to 0.2 %. A V4 step takes
+54 to 66 µs against 18 to 19 (one car, of 2,000 µs there are): twenty cars would take over half of a core's time, in
+place of under a fifth.
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
