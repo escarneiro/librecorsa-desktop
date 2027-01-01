@@ -298,6 +298,7 @@ endif()
 add_executable(lcd_v4_tests
     main.cpp
     v4_car_test.cpp
+    v4_drive_test.cpp
     v4_track_test.cpp
     v4_tyre_test.cpp)
 target_include_directories(lcd_v4_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)

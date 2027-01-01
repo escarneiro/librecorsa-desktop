@@ -5,12 +5,17 @@
 //! state goes into one row of numbers (`row`, the order the port reads) and into a running FNV-1a hash of their bits;
 //! the hash is kept every 10 steps, the row every second. Numbers JSON can't hold are words ("inf", "-inf", "nan").
 //!
+//! `drives CARS plain`: the same drives of the bare car, `VehiclePhysics::new` on the car's own data, without the world's
+//! calibration, garage and tyres (the port's step 14.5.3; the world's spawn is 14.6's). `trace CARS CAR DRIVE [plain]`:
+//! one drive with every step's row, to find the first value that differs.
+//!
 //! `math`: `lc_math::det64`'s functions, the only transcendental ones V4 uses, on fixed inputs: correctly rounded, so
 //! any correctly rounded library gives the same bits.
 use lc_ai::SimWorld;
 use lc_math::det64;
 use lc_sim::vehicle::step::VehicleEnv;
-use lc_sim::vehicle::{VehicleEvent, VehicleInputs, VehiclePhysics};
+use lc_sim::config::CarPhysicsConfig;
+use lc_sim::vehicle::{VehicleEvent, VehicleInputs, VehiclePhysics, VehiclePhysicsOptions};
 use lc_track::surfaces::DEFAULT_SURFACE_TABLE;
 use lc_track::ground::LAYER_NONE;
 use lc_track::{GroundHit, GroundQuery, SurfaceKind};
@@ -218,12 +223,22 @@ fn number(x: f64) -> Value {
     }
 }
 
-fn drive(envelope: &str, d: &Drive) -> Value {
+fn drive(envelope: &str, d: &Drive, plain: bool, every_row: bool) -> Value {
     let mut world = SimWorld::on_flat_ground();
-    world.register_car_config_json(CODE, envelope).expect("the car");
-    world.set_tyres_json(0, r#"{"compound": "soft"}"#).expect("its tyres");
-    world.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawned");
-    let v = &mut world.cars_mut()[0].vehicle;
+    let mut bare = None;
+    if plain {
+        let value: Value = serde_json::from_str(envelope).expect("JSON");
+        let config = CarPhysicsConfig::from_json_value(value["config"].clone()).expect("the car's data");
+        bare = Some(VehiclePhysics::new(VehiclePhysicsOptions::new(config)));
+    } else {
+        world.register_car_config_json(CODE, envelope).expect("the car");
+        world.set_tyres_json(0, r#"{"compound": "soft"}"#).expect("its tyres");
+        world.spawn_car(0, CODE, 0.0, 0.0, 0.0, 0.0, 0.0).expect("spawned");
+    }
+    let v = match bare.as_mut() {
+        Some(v) => v,
+        None => &mut world.cars_mut()[0].vehicle,
+    };
     let road = MadeRoad;
     v.auto_shift = true;
     v.auto_clutch = true;
@@ -251,25 +266,33 @@ fn drive(envelope: &str, d: &Drive) -> Value {
         if step % HASH_EVERY == 0 {
             hashes.push(Value::String(format!("{hash:016x}")));
         }
-        if step == 1 || step % ROW_EVERY == 0 {
+        if every_row || step == 1 || step % ROW_EVERY == 0 {
             rows.push(json!({"step": step, "row": now.iter().map(|x| number(*x)).collect::<Vec<_>>()}));
         }
     }
     json!({"name": d.name, "x": d.x, "z": d.z, "heading": d.heading, "speed": d.speed, "wet": d.wet, "hashes": hashes, "rows": rows})
 }
 
-fn drives(cars_file: &str) -> Value {
+fn drives(cars_file: &str, plain: bool) -> Value {
     let text = std::fs::read_to_string(cars_file).expect("the cars' file");
     let cars: Value = serde_json::from_str(&text).expect("JSON");
     let mut out = Vec::new();
     for (id, envelope) in cars["cars"].as_object().expect("cars") {
         let envelope = envelope.to_string();
         for d in &DRIVES {
-            out.push(json!({"car": id, "drive": drive(&envelope, d)}));
+            out.push(json!({"car": id, "drive": drive(&envelope, d, plain, false)}));
             eprintln!("{id}: {}", d.name);
         }
     }
-    json!({"revision": lc_sim::V4_PHYSICS_REVISION, "steps": STEPS, "hashEvery": HASH_EVERY, "body": BODY, "wheel": WHEEL, "drives": out})
+    json!({"revision": lc_sim::V4_PHYSICS_REVISION, "steps": STEPS, "hashEvery": HASH_EVERY, "body": BODY, "wheel": WHEEL, "plain": plain, "drives": out})
+}
+
+fn trace(cars_file: &str, car: &str, name: &str, plain: bool) -> Value {
+    let text = std::fs::read_to_string(cars_file).expect("the cars' file");
+    let cars: Value = serde_json::from_str(&text).expect("JSON");
+    let envelope = cars["cars"][car].to_string();
+    let d = DRIVES.iter().find(|d| d.name == name).expect("a drive of that name");
+    drive(&envelope, d, plain, true)
 }
 
 // ---- The maths
@@ -335,12 +358,18 @@ fn math() -> Value {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let out = match args.get(1).map(String::as_str) {
-        Some("drives") => drives(args.get(2).expect("the cars' file")),
+        Some("drives") => drives(args.get(2).expect("the cars' file"), args.get(3).is_some_and(|a| a == "plain")),
+        Some("trace") => trace(
+            args.get(2).expect("the cars' file"),
+            args.get(3).expect("the car"),
+            args.get(4).expect("the drive"),
+            args.get(5).is_some_and(|a| a == "plain"),
+        ),
         Some("math") => math(),
         Some("ground") => track::ground(args.get(2).expect("the circuit models' file")),
         Some("track") => track::track(),
         Some("tyre") => tyre::tyre(),
-        _ => panic!("drives CARS | math | ground MODELS | track | tyre"),
+        _ => panic!("drives CARS [plain] | trace CARS CAR DRIVE [plain] | math | ground MODELS | track | tyre"),
     };
     println!("{out}");
 }

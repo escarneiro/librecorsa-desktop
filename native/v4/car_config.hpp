@@ -610,6 +610,21 @@ struct PerformanceModes {
     PerformanceModeData bal;
     PerformanceModeData lic;
     PerformanceModeData chr;
+    const PerformanceModeData& get(PerformanceModeName m) const {
+        switch (m) {
+        case PerformanceModeName::Psh:
+            return psh;
+        case PerformanceModeName::Rac:
+            return rac;
+        case PerformanceModeName::Bal:
+            return bal;
+        case PerformanceModeName::Lic:
+            return lic;
+        case PerformanceModeName::Chr:
+            return chr;
+        }
+        return rac;
+    }
 };
 
 struct HardStop {

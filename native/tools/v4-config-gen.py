@@ -101,12 +101,25 @@ for k, n in order:
         h.append(f'/// The name the TS uses')
         h.append(f'std::string_view nameOf({n} v);')
 h.append('')
+# Methods of the Rust's own impl blocks that the car uses
+EXTRA = {'PerformanceModes': [
+    '    const PerformanceModeData& get(PerformanceModeName m) const {',
+    '        switch (m) {',
+    '        case PerformanceModeName::Psh: return psh;',
+    '        case PerformanceModeName::Rac: return rac;',
+    '        case PerformanceModeName::Bal: return bal;',
+    '        case PerformanceModeName::Lic: return lic;',
+    '        case PerformanceModeName::Chr: return chr;',
+    '        }',
+    '        return rac;',
+    '    }']}
 for s in seq:
     h.append(f'struct {s} {{')
     for mem, j, t in structs[s]:
         init = '{}' if t in ('double', 'bool') else ''
         if t in enums: init = '{}'
         h.append(f'    {t} {mem}{init};')
+    h.extend(EXTRA.get(s, []))
     h.append('};')
     h.append('')
 for s_ in seq:

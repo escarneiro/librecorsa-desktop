@@ -14,13 +14,29 @@ add_library(lcd_v4 STATIC
     body_outline.hpp
     brakes.cpp
     brakes.hpp
+    car_aero.cpp
+    car_body_ground.cpp
     car_config.cpp
+    car_contact.cpp
+    car_controls.cpp
+    car_drivetrain.cpp
+    car_methods.inc
+    car_reset.cpp
+    car_state.cpp
+    car_state.hpp
+    car_step.cpp
+    car_substep.cpp
+    car_thermal.cpp
     car_v4.cpp
     car_v4.hpp
     car_laws.cpp
     car_laws.hpp
     car_config.hpp
     drive_laws.cpp
+    ers2026.cpp
+    ers2026.hpp
+    enveloping.cpp
+    enveloping.hpp
     driveline.cpp
     driveline.hpp
     drive_laws.hpp
