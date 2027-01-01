@@ -1,5 +1,6 @@
 #include "sim/surface.hpp"
 
+#include "core/exact_math.hpp"
 #include "core/jsmath.hpp"
 
 #include <cmath>
@@ -44,7 +45,7 @@ double kerbHeight(double outwards) {
     return kKerbHeights[i] + (kKerbHeights[i + 1] - kKerbHeights[i]) * share;
 }
 
-double bumpAt(const SurfaceTraits& surface, double along, double fade) {
+double bumpAt(const SurfaceTraits& surface, double along, double fade, bool exact) {
     if (surface.bumpHeight <= 0.0 || surface.bumpLength <= 0.0)
         return 0.0;
     if (surface.bumpRise > 0.0) {
@@ -53,7 +54,8 @@ double bumpAt(const SurfaceTraits& surface, double along, double fade) {
         const double share = blocks - std::floor(blocks);
         return surface.bumpHeight * fade * (share < rise ? share / rise : (1.0 - share) / (1.0 - rise));
     }
-    return surface.bumpHeight * fade * js::sin((2.0 * std::numbers::pi * along) / surface.bumpLength);
+    const double angle = (2.0 * std::numbers::pi * along) / surface.bumpLength;
+    return surface.bumpHeight * fade * (exact ? exact::sin(angle) : js::sin(angle));
 }
 
 } // namespace lcd

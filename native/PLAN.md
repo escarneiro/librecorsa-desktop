@@ -16,7 +16,7 @@ commit message.
 | Order | Step | Why there |
 | --: | :-- | :-- |
 | **1** | Publish `native-0.3.0` (P.4) | Built and tried (1 January 2027); waits for the user's word |
-| 2 | **14.3** and on: physics V4 (decided 1 January) | The web's players and boards are on it; the shipped cars are done once, on it |
+| 2 | **14.4** and on: physics V4 (decided 1 January) | The web's players and boards are on it; the shipped cars are done once, on it |
 | 3 | **C.6** Downloads | Needs the server |
 | 4 | **11.12** to **11.15**, once V4 drives | The web's boards take only V4 laps since 25 December |
 | 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
@@ -175,7 +175,7 @@ place of under a fifth.
 | :-- | :-- | :-: | :-- |
 | [x] | **14.1** Decided by the user (1 January 2027): V4 is ported, at its revision 10 (upstream `bac648e5e`, worktree `.work/upstream-v4`). V3 stays beside it until V4 drives every car, for laps kept before and rooms with older copies (14.9) | S | The user has driven both and decided |
 | [x] | **14.2** Reference drives of the frozen revision, recorded from the Rust by our own tool (`tools/v4-reference`, a Rust crate that builds in upstream's worktree; the cars' files by `tools/v4-cars-reference.ts`): 8 cars × 4 drives of 8 s on a made-up road, a hash of the whole state each step and its row each second; V4's maths functions, which CORE-MATH gives to the last bit (`core/exact_math`) | S | Two runs are the same to the last bit |
-| [ ] | **14.3** The ground: surfaces, contact patch, asphalt's heat, rubber (`lc-track`) | L | To the last bit |
+| [x] | **14.3** The ground: surfaces, contact patch, asphalt's heat, rubber (`lc-track`). New library `v4/` (`tread_patch`: the 3 × 5 patch; `road`: 256 × 5 rubber, marbles, rain, best grip; `asphalt`: skin and layer under it). What V3 already had line for line is kept (5-point patch, strip loads and tipping moment, surface table, plough drag, kerb); the ground itself is `MeshGround::asV4()`: exact sine in the bumps and each layer's numbers as the LCTG wire's 32-bit floats. Not ported: the LCTG/LCTW decoders and upstream's own collider and walls (ours answer alike), the renderer's flux beyond its numbers | L | To the last bit: 99 circuit models (28,710 questions) and 24 sessions of road, against `tools/v4-reference` |
 | [ ] | **14.4** The tyre: brush and belt, heat, wear, flat spots (`v4/brush_v4.rs`, `belt.rs`, `thermal_v4.rs`) | L | To the last bit |
 | [ ] | **14.5** The car: suspension, inerters, air, drivetrain, brakes, the floor on the road, aids | L | To the last bit; to be split |
 | [ ] | **14.6** Cars: the Scirocco, R33 and R32 bases, converted cars by their own data, A.2's systems and the wings added | L | The user's cars drive as in Assetto Corsa or better |

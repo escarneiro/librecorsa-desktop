@@ -60,6 +60,10 @@ public:
 
     const std::string& layerName(std::size_t layer) const { return layers_[layer].name; }
 
+    /// The ground as physics V4 reads it, for good: the game hands it over in a format of its own (LCTG),
+    /// which keeps each layer's numbers as 32-bit floats, and V4's sine is `core/exact_math`'s, not the web's
+    void asV4();
+
 private:
     struct Layer {
         std::string name;
@@ -99,6 +103,7 @@ private:
     const Layer& layerOf(std::uint32_t triangle) const { return layers_[triangles_[triangle].layer]; }
 
     bool fitted_;
+    bool exact_ = false;
     double tallestKerb_;
     std::vector<Layer> layers_;
     std::vector<Triangle> triangles_;

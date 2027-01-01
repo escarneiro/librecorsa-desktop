@@ -16,6 +16,8 @@ use lc_track::ground::LAYER_NONE;
 use lc_track::{GroundHit, GroundQuery, SurfaceKind};
 use serde_json::{Value, json};
 
+mod track;
+
 const CODE: u32 = 60;
 const STEPS: u64 = 4000;
 const HASH_EVERY: u64 = 10;
@@ -334,7 +336,9 @@ fn main() {
     let out = match args.get(1).map(String::as_str) {
         Some("drives") => drives(args.get(2).expect("the cars' file")),
         Some("math") => math(),
-        _ => panic!("drives CARS | math"),
+        Some("ground") => track::ground(args.get(2).expect("the circuit models' file")),
+        Some("track") => track::track(),
+        _ => panic!("drives CARS | math | ground MODELS | track"),
     };
     println!("{out}");
 }

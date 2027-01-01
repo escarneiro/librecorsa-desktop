@@ -1,5 +1,6 @@
 #include "sim/mesh_ground.hpp"
 
+#include "core/exact_math.hpp"
 #include "core/jsmath.hpp"
 
 #include <algorithm>
@@ -330,6 +331,19 @@ unsigned MeshGround::atEach(std::span<const GroundPoint> places, double from, st
     return found;
 }
 
+void MeshGround::asV4() {
+    const auto narrow = [](double& x) { x = static_cast<double>(static_cast<float>(x)); };
+    if (!exact_)
+        for (Layer& layer : layers_) {
+            narrow(layer.grip);
+            for (double* x : {&layer.traits.grip, &layer.traits.wetGrip, &layer.traits.drag,
+                              &layer.traits.bumpHeight, &layer.traits.bumpLength, &layer.traits.bumpRise,
+                              &layer.traits.rumble, &layer.traits.highest, &layer.textureLength})
+                narrow(*x);
+        }
+    exact_ = true;
+}
+
 double MeshGround::bump(const Candidate& candidate) const {
     const Layer& layer = layerOf(candidate.triangle);
     if (!(layer.textureLength > 0.0))
@@ -338,8 +352,9 @@ double MeshGround::bump(const Candidate& candidate) const {
     const double first = 1.0 - candidate.u - candidate.v;
     const double along = first * a[0] + candidate.u * b[0] + candidate.v * c[0];
     const double across = first * a[1] + candidate.u * b[1] + candidate.v * c[1];
-    return bumpAt(layer.traits, along * layer.textureLength,
-                  js::sin(std::numbers::pi * js::min(1.0, js::max(0.0, across))));
+    const double fadeAt = std::numbers::pi * js::min(1.0, js::max(0.0, across));
+    return bumpAt(layer.traits, along * layer.textureLength, exact_ ? exact::sin(fadeAt) : js::sin(fadeAt),
+                  exact_);
 }
 
 bool MeshGround::resolve(const Candidates& candidates, GroundHit& hit, bool full, bool kerbs) const {
