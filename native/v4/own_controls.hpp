@@ -22,7 +22,12 @@ public:
     /// `steeringRatio`: the car's (`ChassisData::steeringRatio`), for the steering wheel's angle
     OwnControls(const CarControls& controls, double steeringRatio);
 
-    bool any() const { return locking_.exists() || brakeShare_.exists(); }
+    bool any() const { return locking_.exists() || brakeShare_.exists() || rearSteer_.exists(); }
+    /// Of both rear wheels, from the last step (rad): positive to the right, as V3's. On V4 it is
+    /// `damageToeRad`'s + on the left rear and - on the right rear (`applyRearSteer`)
+    double rearSteerRad() const { return rearSteerRad_; }
+    /// Lays the rear steering on the car's toe offsets, which the caller has just set for this step
+    void applyRearSteer(VehiclePhysics& car) const;
     /// What the car has that V4 can't do, by the physics file's names
     const std::vector<std::string>& missing() const { return missing_; }
     /// What the tables read, from the car and the driver's hands
@@ -36,6 +41,8 @@ public:
 private:
     RunningControl locking_;
     RunningControl brakeShare_;
+    RunningControl rearSteer_;
+    double rearSteerRad_ = 0.0;
     double steeringRatio_ = 0.0;
     /// The preload the car had before the first step, which the lock is added to
     std::optional<double> garagePreload_;

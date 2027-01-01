@@ -6,9 +6,8 @@
 namespace lcd::v4 {
 
 OwnControls::OwnControls(const CarControls& controls, double steeringRatio)
-    : locking_(controls.locking), brakeShare_(controls.brakeShare), steeringRatio_(steeringRatio) {
-    if (!controls.rearSteer.empty())
-        missing_.emplace_back("rearSteerDeg");
+    : locking_(controls.locking), brakeShare_(controls.brakeShare), rearSteer_(controls.rearSteer),
+      steeringRatio_(steeringRatio) {
     if (!controls.turningBrake.empty())
         missing_.emplace_back("turningBrakeNm");
 }
@@ -76,12 +75,22 @@ void OwnControls::step(VehiclePhysics& car, const VehicleInputs& hands, double d
     }
     if (brakeShare_.exists())
         car.setBrakeBias(std::clamp(brakeShare_.step(now, dt), 0.0, 1.0));
+    if (rearSteer_.exists())
+        rearSteerRad_ = rearSteer_.step(now, dt);
+}
+
+void OwnControls::applyRearSteer(VehiclePhysics& car) const {
+    // V4 turns a wheel by its side's sign times its toe offset: -1 on the left. V3 takes `rearSteer` off both
+    car.damageToeRad[2] += rearSteerRad_;
+    car.damageToeRad[3] -= rearSteerRad_;
 }
 
 void OwnControls::reset() {
     locking_.reset();
     garagePreload_.reset();
     brakeShare_.reset();
+    rearSteer_.reset();
+    rearSteerRad_ = 0.0;
 }
 
 } // namespace lcd::v4

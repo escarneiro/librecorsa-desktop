@@ -5,9 +5,11 @@
 // LCD_V4_MOD_ENVELOPES=FILE compares another set (the tool with MODS=...), such as the player's own cars.
 // Each is then spawned on V4 and driven a little.
 #include "content/car_file.hpp"
+#include "sim/vehicle.hpp"
 #include "tests/v4_reference.hpp"
 #include "v4/own_controls.hpp"
 #include "v4/spawn.hpp"
+#include "v4/vehicle_link.hpp"
 
 #include <doctest/doctest.h>
 
@@ -15,6 +17,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -154,8 +157,13 @@ v4::VehiclePhysics pushed(const CarData& data, const v4::ChassisSetup& setup,
     for (int i = 0; i < 3000; ++i) {
         v4::VehicleInputs hands;
         hands.throttle = 1.0;
-        if (own != nullptr)
+        if (own != nullptr) {
+            // As the program's link: the toe offsets set anew each step (from the damage), then the rear
+            // steering
+            car.damageToeRad = {};
             own->step(car, hands, 0.002);
+            own->applyRearSteer(car);
+        }
         car.step(0.002, hands, v4::VehicleEnv::onGround(road));
         car.ffbSubframeLen = 0;
     }
@@ -205,12 +213,77 @@ TEST_CASE("physics V4: a converted car's own differential lock and brake share")
     const double speed = driven.velocity.length() * 3.6;
     CHECK(driven.brakeBias() ==
           doctest::Approx(std::clamp(0.6 + 0.2 * speed / 100.0, 0.0, 0.8)).epsilon(0.01));
-    // Rear steering and one wheel braked to turn: V4 can't
-    const std::string more =
-        R"({"format": 1, "profile": {}, "desktop": {"rearSteerDeg": [{"input": "speedKmh", "combine": "add",
-           "lut": [[0, 1], [100, 0]], "min": -5, "max": 5, "filterS": 0.0}]}})";
-    const CarData steered = changedCar("vw-scirocco-gtx", more);
-    const v4::OwnControls without(steered.controls, steered.chassis.steeringRatio);
+    // One wheel braked to turn: V4 can't
+    const std::string braked =
+        R"({"format": 1, "profile": {}, "desktop": {"turningBrakeNm": [{"input": "speedKmh", "combine": "add",
+           "lut": [[0, 100], [100, 0]], "min": -500, "max": 500, "filterS": 0.0}]}})";
+    const CarData turning = changedCar("vw-scirocco-gtx", braked);
+    const v4::OwnControls without(turning.controls, turning.chassis.steeringRatio);
     CHECK_FALSE(without.any());
-    CHECK(without.missing() == std::vector<std::string>{"rearSteerDeg"});
+    CHECK(without.missing() == std::vector<std::string>{"turningBrakeNm"});
+}
+
+TEST_CASE("physics V4: a converted car's own rear steering turns it as on V3") {
+    const auto rearSteered = [](double degrees) {
+        const std::string physics =
+            R"({"format": 1, "profile": {}, "desktop": {"rearSteerDeg": [{"input": "none",
+           "combine": "add", "lut": [[0, )" +
+            std::to_string(degrees) + R"(]], "min": -5, "max": 5, "filterS": 0.0}]}})";
+        REQUIRE(physicsFileProblems("vw-scirocco-gtx", physics).empty());
+        return changedCar("vw-scirocco-gtx", physics);
+    };
+    const CarData right = rearSteered(2.0);
+    const CarData left = rearSteered(-2.0);
+    v4::OwnControls rightControls(right.controls, right.chassis.steeringRatio);
+    v4::OwnControls leftControls(left.controls, left.chassis.steeringRatio);
+    REQUIRE(rightControls.any());
+    CHECK(rightControls.missing().empty());
+    const v4::VehiclePhysics toRight = pushed(right, {}, &rightControls);
+    const v4::VehiclePhysics toLeft = pushed(left, {}, &leftControls);
+    CHECK(rightControls.rearSteerRad() == doctest::Approx(2.0 * 3.141592653589793 / 180.0));
+    // Both rear wheels turned one way, as V3's `steer -= rearSteer`
+    CHECK(toRight.wheels[2].steerRad == doctest::Approx(toRight.wheels[3].steerRad).epsilon(0.2));
+    CHECK(toRight.wheels[2].steerRad < 0.0);
+    CHECK(toLeft.wheels[2].steerRad > 0.0);
+    // And the car goes round the other way
+    CAPTURE(toRight.position.x);
+    CAPTURE(toLeft.position.x);
+    CHECK(toRight.position.x * toLeft.position.x < 0.0);
+    CHECK(std::abs(toRight.position.x) > 5.0);
+}
+
+TEST_CASE("physics V4: the program's vehicle drives on V4 and reads its state") {
+    // What `--physics v4` does to the player's car: `Vehicle` hands its steps to V4 and reads the state back
+    const CarData data = ownCar("lc-gt3");
+    LevelRoad road;
+    Vehicle car(data, road, data.fitted[0]);
+    std::unique_ptr<OtherPhysics> physics = v4::v4PhysicsFor(data);
+    REQUIRE(physics != nullptr);
+    car.usePhysics(std::move(physics));
+    car.place({0.0, 0.0}, 0.0);
+    double load = 0.0;
+    for (const VehicleWheel& wheel : car.state().wheels)
+        load += wheel.load;
+    // At rest on its springs: the wheels carry the car
+    CHECK(load > 9.0 * 1100.0);
+    CHECK(load < 10.5 * 1500.0);
+    CHECK(car.state().position.y > 0.0);
+    DriverInput input;
+    input.throttle = 1.0;
+    car.setup.automaticGearbox = true;
+    car.setup.automaticClutch = true;
+    for (int i = 0; i < 3000; ++i)
+        car.step(input);
+    const VehicleState& s = car.state();
+    const double speed = std::hypot(s.velocity.x, s.velocity.z);
+    CAPTURE(speed);
+    CHECK(speed > 25.0);
+    CHECK(s.drive.gear >= 2);
+    CHECK(std::hypot(s.position.x, s.position.z) > 50.0);
+    CHECK(s.drive.engineSpeed > 0.0);
+    CHECK(s.wheels[2].spin > 0.0);
+    // A car without a registration stays on V3
+    CarData bare = data;
+    bare.v4Registration.reset();
+    CHECK(v4::v4PhysicsFor(bare) == nullptr);
 }

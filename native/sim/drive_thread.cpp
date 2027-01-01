@@ -51,7 +51,7 @@ DriveThread::DriveThread(const CarData& car, const Track& track, double pace, Gr
                 return std::uniform_real_distribution<>(0.0, 1.0)(chance);
             }),
       others_(others, track, ground, walls, car_.edges()), online_(track.length()), limits_(car_, track) {
-    car_.setOutside(outsidePhysicsFor(car));
+    car_.usePhysics(otherPhysicsFor(car));
     others_.setPlayerDamage(crew_.damage());
     publish(Clock::now(), true, true);
     thread_ = std::thread([this] { run(); });

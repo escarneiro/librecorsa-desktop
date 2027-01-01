@@ -23,6 +23,7 @@ add_library(lcd_v4 STATIC
     calibration.cpp
     setup_wire.cpp
     own_controls.cpp
+    vehicle_link.cpp
     spawn.cpp
     car_methods.inc
     car_reset.cpp
@@ -45,6 +46,8 @@ add_library(lcd_v4 STATIC
     setup_wire.hpp
     spawn.hpp
     own_controls.hpp
+    vehicle_link.hpp
+    physical_constants.hpp
     driveline.cpp
     driveline.hpp
     drive_laws.hpp

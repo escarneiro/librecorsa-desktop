@@ -1,6 +1,7 @@
 #pragma once
 
 #include "v4/car_config.hpp"
+#include "v4/physical_constants.hpp"
 
 #include <array>
 
@@ -11,7 +12,6 @@ namespace lcd::v4 {
 
 // tyre_pressure.rs
 constexpr double kAtmosphericPressurePsi = 14.6959;
-constexpr double kKelvin = 273.15;
 double tyreGaugePressureAtTemperature(double psi, double fromC, double toC);
 double tyreGaugePressureOfGas(double coldPsi, double fromTempC, double gasC, double stretchPerPsi);
 double tyreColdPressureForGas(double hotPsi, double coldTempC, double gasC, double stretchPerPsi);

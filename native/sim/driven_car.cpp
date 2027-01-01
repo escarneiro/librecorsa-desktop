@@ -140,10 +140,10 @@ DrivenCar::DrivenCar(const CarData& car, const Track& track, Ground* ground, con
         vehicle_.setWalls(walls_ = walls);
 }
 
-void DrivenCar::setOutside(std::unique_ptr<OutsidePhysics> physics) {
+void DrivenCar::usePhysics(std::unique_ptr<OtherPhysics> physics) {
     if (!physics)
         return;
-    vehicle_.setOutside(std::move(physics));
+    vehicle_.usePhysics(std::move(physics));
     vehicle_.setGarage(chassis_, aeroPackage_);
     toGrid();
 }

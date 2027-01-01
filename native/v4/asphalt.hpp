@@ -1,5 +1,7 @@
 #pragma once
 
+#include "v4/physical_constants.hpp"
+
 #include <array>
 #include <cstddef>
 
@@ -11,8 +13,6 @@
 
 namespace lcd::v4 {
 
-inline constexpr double kStefanBoltzmann = 5.670'374'419e-8;
-inline constexpr double kKelvin = 273.15;
 
 /// The road's material and its surroundings, for each square metre
 struct AsphaltMaterial {

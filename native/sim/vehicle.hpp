@@ -13,7 +13,7 @@
 #include "sim/flaps.hpp"
 #include "sim/ground.hpp"
 #include "sim/kerb_hits.hpp"
-#include "sim/outside_physics.hpp"
+#include "sim/other_physics.hpp"
 #include "sim/road_texture.hpp"
 #include "sim/stall.hpp"
 #include "sim/suspension.hpp"
@@ -512,7 +512,7 @@ public:
     /// All of the garage's setup, which `changeCar` and `setup` have already: only for another physics
     void setGarage(const ChassisSetup& chassis, AeroPackage package);
     /// Driven by another physics from now on. `place` it after this
-    void setOutside(std::unique_ptr<OutsidePhysics> physics) { outside_ = std::move(physics); }
+    void usePhysics(std::unique_ptr<OtherPhysics> physics) { other_ = std::move(physics); }
     /// The front wheels' angle at full lock (rad)
     double lock() const { return setup.lock.value_or(lock_); }
     void setGround(Ground& ground) { ground_ = &ground; }
@@ -851,7 +851,7 @@ private:
     Ground* ground_;
     const RoadRoughness* roughness_ = nullptr;
     const Walls* walls_ = nullptr;
-    std::unique_ptr<OutsidePhysics> outside_;
+    std::unique_ptr<OtherPhysics> other_;
 
     // ---- Made from the car's data
     std::array<Tyre, 2> tyres_;

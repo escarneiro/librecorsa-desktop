@@ -14,7 +14,10 @@
 #include "content/player_settings.hpp"
 #include "core/strict_fp.hpp"
 #include "sim/day_clock.hpp"
+#include "sim/other_physics.hpp"
 #include "sim/weather.hpp"
+
+#include "v4/vehicle_link.hpp"
 
 #include <QCommandLineParser>
 #include <QEventLoop>
@@ -210,6 +213,11 @@ int main(int argc, char** argv) {
                                          "For pictures: the career's screens in one of the states that "
                                          "native/tools/career-states.ts writes. Nothing of it is kept.",
                                          "file,state");
+    const QCommandLineOption physics("physics",
+                                     "Which physics the player's car drives on: v3, the program's own (the "
+                                     "default), or v4, upstream's newer one, "
+                                     "still being ported. A car V4 can't take drives on v3.",
+                                     "v3|v4");
     const QCommandLineOption fullGarage(
         "full-garage", "Offer in the Garage what the web version left out in December 2026 too: springs, "
                        "dampers, brakes, differential and more on the Scirocco and cars made on it.");
@@ -301,7 +309,7 @@ int main(int argc, char** argv) {
                         braking, dirt,       recording, drive,          autopilot,    player,     feedback,
                         pits,    crash,      replay,    settingsFile,   kit,          fullscreen, windowed,
                         dev,     odometer,   usage,     fullGarage,     crowdFlashes, flags,      cloudSeed,
-                        field,   fieldApart, ghost,     careerStandIns, careerState});
+                        field,   fieldApart, ghost,     careerStandIns, careerState,  physics});
     options.addHelpOption();
     options.addVersionOption();
     options.process(app);
@@ -309,6 +317,13 @@ int main(int argc, char** argv) {
 
     if (options.isSet(fullscreen) && options.isSet(windowed))
         return fail("--fullscreen and --windowed: one or the other");
+    if (options.isSet(physics)) {
+        const QString which = options.value(physics);
+        if (which == "v4")
+            lcd::useOtherPhysics(&lcd::v4::v4PhysicsFor);
+        else if (which != "v3")
+            return fail("--physics: v3 or v4");
+    }
     if (const char* problem = lcd::strictFpProblem())
         return fail(QString("This build's arithmetic is wrong for the physics: ") + problem);
 

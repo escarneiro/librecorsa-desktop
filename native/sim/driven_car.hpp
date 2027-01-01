@@ -165,7 +165,7 @@ public:
     /// A new one of the kind on the same circuit, as it comes
     DrivenCar another() const;
     /// Driven by another physics from now on, at rest on the grid. Nothing without one
-    void setOutside(std::unique_ptr<OutsidePhysics> physics);
+    void usePhysics(std::unique_ptr<OtherPhysics> physics);
     /// Its engine needs it
     bool ranDry() const { return burns() && !(fuel_ > 0.0); }
     /// As much as its engine burns in this time, moved along its line (`driveFuelLap`)

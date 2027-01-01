@@ -123,7 +123,7 @@ add_executable(librecorsa-desktop
     usage_monitor.cpp
     usage_monitor.hpp)
 set_target_properties(librecorsa-desktop PROPERTIES AUTOMOC ON)
-target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_net lcd_render Qt6::Gui Qt6::Network Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(librecorsa-desktop PRIVATE lcd_audio lcd_career lcd_content lcd_core lcd_hud lcd_input lcd_net lcd_render lcd_v4 Qt6::Gui Qt6::Network Qt6::Quick Qt6::QuickControls2)
 if(TARGET lcd_online)
     target_link_libraries(librecorsa-desktop PRIVATE lcd_online)
     target_compile_definitions(librecorsa-desktop PRIVATE LCD_ONLINE)

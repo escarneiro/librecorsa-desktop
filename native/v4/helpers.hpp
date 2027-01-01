@@ -3,6 +3,7 @@
 #include "v4/brakes.hpp"
 #include "v4/car_config.hpp"
 #include "v4/lut.hpp"
+#include "v4/physical_constants.hpp"
 #include "v4/slide.hpp"
 #include "v4/tyre_heat.hpp"
 #include "v4/tyre_laws.hpp"
@@ -124,7 +125,6 @@ constexpr double kGripTempSurfaceShare = 0.3;
 constexpr double kMaxGrowthSpinRads = 350.0;
 constexpr double kScrubMaxSlip = 3.0;
 constexpr double kScrubFullSpinRads = 20.0;
-constexpr double kStefanBoltzmann = 5.670374419e-8;
 constexpr double kRimWetSprayScale = 10.0;
 constexpr std::size_t kErsLapBins = 64;
 constexpr double kRearKinCacheM = 0.0005;

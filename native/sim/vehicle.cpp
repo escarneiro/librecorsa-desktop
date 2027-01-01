@@ -226,8 +226,8 @@ void Vehicle::chargeBattery() {
 void Vehicle::fitTyres(std::size_t compound) {
     tyres_ = tyresOf(car_.compounds.at(compound));
     resetTyres();
-    if (outside_)
-        outside_->fitTyres(*this, compound);
+    if (other_)
+        other_->fitTyres(*this, compound);
 }
 
 void Vehicle::setTwist() {
@@ -254,13 +254,13 @@ void Vehicle::changeCar(const CarData& car) {
 
 void Vehicle::refit() {
     computeStatics();
-    if (outside_)
-        outside_->refit(*this);
+    if (other_)
+        other_->refit(*this);
 }
 
 void Vehicle::setGarage(const ChassisSetup& chassis, AeroPackage package) {
-    if (outside_)
-        outside_->setGarage(*this, chassis, package);
+    if (other_)
+        other_->setGarage(*this, chassis, package);
 }
 
 // ---- At rest
@@ -390,8 +390,8 @@ void Vehicle::clearMovement() {
 }
 
 void Vehicle::place(GroundPoint where, double heading, double speed, bool keepTyres) {
-    if (outside_) {
-        outside_->place(*this, where, heading, speed, keepTyres);
+    if (other_) {
+        other_->place(*this, where, heading, speed, keepTyres);
         findAxes();
         placed_ = true;
         return;
@@ -558,8 +558,8 @@ bool Vehicle::isSane() const {
 void Vehicle::step(const DriverInput& given) {
     const DriverInput input = checked(given);
     lastInput_ = input;
-    if (outside_) {
-        outside_->step(*this, input);
+    if (other_) {
+        other_->step(*this, input);
         findAxes();
         placed_ = false;
         return;
