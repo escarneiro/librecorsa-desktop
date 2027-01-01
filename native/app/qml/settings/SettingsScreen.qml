@@ -102,6 +102,12 @@ FocusScope {
                       hint: "What the others see in a room, up to 16 characters", def: "Driver" },
         roomServer: { id: "roomServer", kind: "text", key: "desktop.roomServer", label: "Room server", longest: 256, wide: true,
                       hint: "Where rooms are opened and found; everyone in a room needs the same one", def: "wss://librecorsa.org/api" },
+        // What the content server offers (C.6): listed in the browsers and fetched for the career
+        contentDownloads: { id: "contentDownloads", kind: "toggle", key: "desktop.downloads", label: "Downloads",
+                            hint: "Cars and circuits from the content server, in the browsers and the career", def: true },
+        contentServer: { id: "contentServer", kind: "text", key: "desktop.contentServer", label: "Content server", longest: 256, wide: true,
+                         hint: "Where cars and circuits are downloaded from; only what LibreCorsa Desktop's key signed is taken",
+                         def: "https://librecorsa-content.edercarneiru1.workers.dev" },
         // The web's profile card
         driverCode: { id: "driverCode", kind: "text", key: "profile.code", label: texts.profile.code,
                       hint: "Three letters, in the order, the results and on the circuit map", def: "DRV" },
@@ -305,6 +311,7 @@ FocusScope {
         { id: "profile", label: texts.screen.tabs.profile.driver, icon: "profile", tabs: [
             { id: "driver", label: texts.screen.tabs.profile.driver, cards: [{ title: texts.profile.title, rows: ["driverName", "driverCode", "driverColour"] },
                 { title: "Online", shown: () => scene.room.possible, rows: ["roomServer"] },
+                { title: "Downloads", rows: ["contentDownloads", "contentServer"] },
                 { title: "Your stats", description: () => "Combined totals across all sessions. Visible only to you.", bindings: "totals", rows: [] }] }
         ] }
     ])

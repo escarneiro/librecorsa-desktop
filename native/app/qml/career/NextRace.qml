@@ -142,6 +142,7 @@ Item {
         MissingNote {
             width: parent.width
             missing: week.page.missing
+            careers: week.careers
         }
         UiText {
             objectName: "careerTrouble"

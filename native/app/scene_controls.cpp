@@ -97,7 +97,8 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
                 },
             .download =
                 [this](const std::string& package) {
-                    return downloads_.download(QString::fromStdString(package));
+                    return offline_ ? QString("The content server isn't asked here")
+                                    : downloads_.download(QString::fromStdString(package));
                 },
             .cancel =
                 [this](const std::string& package) { downloads_.cancel(QString::fromStdString(package)); },
@@ -107,6 +108,7 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     circuitBrowser_ = std::make_unique<BrowserModel>(BrowserModel::Kind::Circuits, hooks(false));
     QObject::connect(carBrowser_.get(), &BrowserModel::tookPick, this, &SceneControls::carChangedTo);
     mods_.setDownloads(&downloads_);
+    careers_.setDownloads(&downloads_, [this] { askServer(); });
     downloadsShown_.setSingleShot(true);
     downloadsShown_.setInterval(200);
     connect(&downloadsShown_, &QTimer::timeout, this, [this] {
@@ -120,6 +122,7 @@ SceneControls::SceneControls(const Track& track, const CarRig& car, std::filesys
     connect(&downloads_, &ContentDownloads::catalogueChanged, this, [this] {
         browsing_.reset();
         refreshBrowsers();
+        refreshCareers();
     });
     // The panel shows both
     connect(this, &SceneControls::settingsChanged, this, &SceneControls::seatPanelChanged);
@@ -300,7 +303,8 @@ std::string SceneControls::refreshCareers() {
     std::string wrong;
     if (!careerStandIns_.empty())
         wrong = here.standIn(careerStandIns_, *game_);
-    careers_.setPages(here, game_.get(), settings_.driverCode);
+    careers_.setPages(here, game_.get(), settings_.driverCode,
+                      downloads_.allowed() && !offline_ ? downloads_.catalogue() : nullptr);
     return wrong;
 }
 
@@ -313,6 +317,7 @@ void SceneControls::setDownloadsFolder(const std::filesystem::path& folder) {
     downloads_.setFolder(folder);
     browsing_.reset();
     refreshBrowsers();
+    refreshCareers();
 }
 
 void SceneControls::askServer() {
@@ -2665,6 +2670,7 @@ void SceneControls::applySettings() {
         askedServer_.reset();
         browsing_.reset();
         refreshBrowsers();
+        refreshCareers();
     }
     const std::vector<std::string>& limiter = keysOf(settings_.keys, KeyAction::PitLimiter);
     const std::vector<std::string>& autopilotKeys = keysOf(settings_.keys, KeyAction::Autopilot);

@@ -2,8 +2,11 @@
 
 #include "content/game_content.hpp"
 #include "embedded/kCareerCatalogue.hpp"
+#include "embedded/kCareerContentIds.hpp"
 
 #include <nlohmann/json.hpp>
+
+#include <array>
 
 #include <algorithm>
 #include <iterator>
@@ -77,13 +80,43 @@ double lapLengthOf(const std::string& circuit) {
     return facts != nullptr ? facts->length : 0.0;
 }
 
+std::optional<std::string> contentIdOf(bool car, std::string_view id) {
+    static const std::array<std::map<std::string, std::string, std::less<>>, 2> kIds = [] {
+        const Json from = Json::parse(std::begin(kCareerContentIds), std::end(kCareerContentIds));
+        std::array<std::map<std::string, std::string, std::less<>>, 2> out;
+        for (const auto& [k, v] : from["circuits"].items())
+            out[0][k] = v.get<std::string>();
+        for (const auto& [k, v] : from["cars"].items())
+            out[1][k] = v.get<std::string>();
+        return out;
+    }();
+    const auto& ids = kIds[car ? 1 : 0];
+    const auto found = ids.find(id);
+    return found != ids.end() ? std::optional(found->second) : std::nullopt;
+}
+
 Installed::Installed(const GameContent& content) {
-    for (const CarFacts& c : allCars())
-        if (const ContentCar* car = content.car(c.id); car != nullptr && !car->notDrivable)
+    // By the career's own id, else as the package that ships or is downloaded names it (content_ids.json)
+    const auto drivable = [&](const std::string& id) {
+        const ContentCar* car = content.car(id);
+        return car != nullptr && !car->notDrivable && !car->offer;
+    };
+    const auto raceable = [&](const std::string& id) {
+        const ContentTrack* track = content.track(id);
+        return track != nullptr && !track->offer;
+    };
+    for (const CarFacts& c : allCars()) {
+        if (drivable(c.id))
             cars_[c.id] = c.id;
-    for (const CircuitFacts& c : allCircuits())
-        if (content.track(c.id) != nullptr)
+        else if (const std::optional<std::string> as = contentIdOf(true, c.id); as && drivable(*as))
+            cars_[c.id] = *as;
+    }
+    for (const CircuitFacts& c : allCircuits()) {
+        if (raceable(c.id))
             circuits_[c.id] = c.id;
+        else if (const std::optional<std::string> as = contentIdOf(false, c.id); as && raceable(*as))
+            circuits_[c.id] = *as;
+    }
 }
 
 std::string Installed::standIn(std::string_view text, const GameContent& content) {

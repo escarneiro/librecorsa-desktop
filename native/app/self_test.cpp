@@ -862,6 +862,67 @@ bool heard(SceneControls& scene, const std::function<bool()>& what) {
 
 } // namespace
 
+const char* SelfTest::tryOffers() {
+    SceneControls& scene = window_.scene();
+    auto* cars = static_cast<BrowserModel*>(scene.carBrowser());
+    auto* circuits = static_cast<BrowserModel*>(scene.circuitBrowser());
+    const std::string carPackage = "self.test-car";
+    Catalogue offered;
+    offered.published = 1;
+    CataloguePackage car;
+    car.id = carPackage;
+    car.name = "Far car";
+    car.bytes = 29'000'000;
+    car.credit.author = "Somebody";
+    car.cars = {{"far", "Far Car", "", "", "gt3", 2020, ""}};
+    CataloguePackage ring;
+    ring.id = "self.test-ring";
+    ring.name = "Far ring";
+    ring.bytes = 5'000'000;
+    ring.tracks = {{"gp",
+                    "Far Ring",
+                    "GP",
+                    "Japan",
+                    "",
+                    "clockwise",
+                    3000,
+                    9,
+                    {{0, 0}, {300, 0}, {300, 100}, {0, 100}}}};
+    offered.packages = {car, ring};
+    scene.downloads().pretendCatalogue(offered);
+
+    const QString farCar = "mod:self.test-car/far";
+    const QVariantMap card = cars->cards().value(farCar).toMap();
+    if (card.value("offer").toMap().value("size") != "29 MB")
+        return "the car browser doesn't offer the content server's car with its size";
+    if (circuits->cards().value("mod:self.test-ring/gp").toMap().value("outline").isNull())
+        return "the circuit browser doesn't draw the content server's circuit";
+    cars->select(farCar);
+    if (cars->detail().value("action").toMap().value("label") != "Download")
+        return "the car browser's detail doesn't offer Download";
+    // Here the server is never asked: the download is refused, and says so on the card
+    if (cars->run(farCar) ||
+        cars->cards().value(farCar).toMap().value("offer").toMap().value("state") != "failed" ||
+        cars->detail().value("action").toMap().value("label") != "Try again")
+        return "a download that couldn't begin wasn't said on the card";
+    cars->pick("show", "offered");
+    if (cars->shownOf() != "1 of " + QString::number(scene.gameContent()->cars.size() + 1) + " cars")
+        return "Show › To download doesn't list what the server has";
+    cars->clearAll();
+    // Switched off, nothing is offered
+    scene.setSettings({{"desktop.downloads", false}});
+    const bool gone = !cars->cards().contains(farCar);
+    scene.setSettings({{"desktop.downloads", true}});
+    if (!gone)
+        return "with downloads switched off, the browsers still offer the server's cars";
+    if (!cars->cards().contains(farCar))
+        return "switched on again, the browsers don't offer the server's cars";
+    scene.downloads().pretendCatalogue({});
+    if (cars->cards().contains(farCar))
+        return "the server's cars stayed after its catalogue changed";
+    return nullptr;
+}
+
 const char* SelfTest::tryMusic() {
     SceneControls& scene = window_.scene();
     Soundtrack& music = scene.music();
@@ -1873,6 +1934,8 @@ const char* SelfTest::contentStep(int k) {
         QObject::disconnect(listening);
         if (!told.endsWith("(copy)"))
             return "a car picked and left without its button wasn't taken";
+        if (const char* problem = tryOffers())
+            return problem;
         next();
         return nullptr;
     }

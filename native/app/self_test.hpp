@@ -142,6 +142,8 @@ private:
     const char* tryMods();
     /// The music on the title screen, and while driving
     const char* tryMusic();
+    /// What the content server offers, in the browsers and the career (a made-up catalogue: never asked)
+    const char* tryOffers();
     const char* tryMusicOnTrack();
     const char* tryCareer();
     /// Its folder changed for another in `from`, and back

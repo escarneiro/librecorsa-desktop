@@ -30,5 +30,6 @@ add_library(lcd_career STATIC
     show_context.hpp
     round_tally.hpp)
 lcd_embed(lcd_career catalogue.json kCareerCatalogue)
+lcd_embed(lcd_career content_ids.json kCareerContentIds)
 target_include_directories(lcd_career PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(lcd_career PUBLIC lcd_sim PRIVATE lcd_content nlohmann_json::nlohmann_json)

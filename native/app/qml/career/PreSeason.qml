@@ -107,6 +107,7 @@ Column {
         MissingNote {
             width: parent.width
             missing: before.page.missing
+            careers: before.careers
         }
         TestStrip {
             width: parent.width

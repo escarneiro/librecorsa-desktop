@@ -70,6 +70,11 @@ public:
     bool current(const QString& packageId) const;
     /// It was downloaded, and the catalogue has another version
     bool outdated(const QString& packageId) const;
+    /// A catalogue taken without its signature or the server, for the self-test, which never asks it
+    void pretendCatalogue(Catalogue catalogue) {
+        catalogue_ = std::move(catalogue);
+        emit catalogueChanged();
+    }
     /// It is gone from the folder (the Mods panel removed it): downloaded again, it is new
     void forget(const QString& packageId);
 

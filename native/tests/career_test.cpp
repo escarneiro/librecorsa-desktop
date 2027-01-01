@@ -489,6 +489,29 @@ TEST_CASE("what of the career can be driven here") {
     game.cars[0].notDrivable = "a hybrid";
     CHECK(missingFor(career, Installed(game)) == Missing{car, ""});
 
+    // As the package that ships or is downloaded names them; not while it is only offered
+    const std::optional<std::string> asCar = contentIdOf(true, car);
+    const std::optional<std::string> asTrack = contentIdOf(false, first);
+    REQUIRE(asCar);
+    REQUIRE(asTrack);
+    CHECK(asCar->starts_with("mod:"));
+    CHECK(asTrack->starts_with("mod:"));
+    CHECK_FALSE(contentIdOf(true, first));
+    CHECK_FALSE(contentIdOf(false, "no such circuit"));
+    GameContent packaged;
+    ContentCar packagedCar;
+    packagedCar.id = *asCar;
+    packagedCar.offer = ContentOffer{};
+    packaged.cars.push_back(packagedCar);
+    ContentTrack packagedTrack;
+    packagedTrack.id = *asTrack;
+    packaged.tracks.push_back(packagedTrack);
+    CHECK(missingFor(career, Installed(packaged)) == Missing{car, ""});
+    CHECK(Installed(packaged).circuit(first) == *asTrack);
+    packaged.cars[0].offer.reset();
+    CHECK_FALSE(missingFor(career, Installed(packaged)));
+    CHECK(Installed(packaged).car(car) == *asCar);
+
     // Others in their places
     game.cars[0].id = "mod:a/b";
     game.cars[0].notDrivable.reset();
@@ -553,4 +576,15 @@ TEST_CASE("nothing happens to a career that isn't there yet") {
     CHECK(career == Career{});
     CHECK_FALSE(newCareer(Discipline::Road, "gte", content, 1, 1.0));
     CHECK_FALSE(newSeason(career, "none", content, 1, nullptr));
+}
+
+TEST_CASE("every car and circuit of the career is a package's, that ships or can be downloaded") {
+    for (const CarFacts& c : allCars()) {
+        INFO(c.id);
+        CHECK(contentIdOf(true, c.id).value_or("").starts_with("mod:"));
+    }
+    for (const CircuitFacts& c : allCircuits()) {
+        INFO(c.id);
+        CHECK(contentIdOf(false, c.id).value_or("").starts_with("mod:"));
+    }
 }

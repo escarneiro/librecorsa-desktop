@@ -54,10 +54,64 @@ void CareerModel::useFolder(const std::optional<std::filesystem::path>& folder) 
         emit screenAsked();
 }
 
-void CareerModel::setPages(const Installed& here, const GameContent* content, const std::string& playerCode) {
+void CareerModel::setPages(const Installed& here, const GameContent* content, const std::string& playerCode,
+                           const Catalogue* offered) {
     code_ = playerCode;
-    pages_ = CareerPages(here, content, playerCode);
+    pages_ = CareerPages(here, content, playerCode, offered);
     refresh();
+}
+
+void CareerModel::setDownloads(ContentDownloads* downloads, std::function<void()> ask) {
+    downloads_ = downloads;
+    askServer_ = std::move(ask);
+    connect(downloads_, &ContentDownloads::progressed, this, &CareerModel::downloadsChanged);
+}
+
+QVariantMap CareerModel::downloading(const QStringList& packages) const {
+    QVariantMap out{{"state", ""}, {"progress", 0.0}, {"error", ""}};
+    if (!downloads_)
+        return out;
+    using State = ContentDownloads::Progress::State;
+    std::uint64_t got = 0;
+    std::uint64_t total = 0;
+    int rank = -1;
+    // The one furthest from done tells: failed, then downloading, checking, waiting
+    static const std::map<State, std::pair<int, const char*>> kRank{{State::Queued, {1, "queued"}},
+                                                                    {State::Checking, {2, "checking"}},
+                                                                    {State::Downloading, {3, "downloading"}},
+                                                                    {State::Failed, {4, "failed"}}};
+    for (const QString& id : packages) {
+        const std::optional<ContentDownloads::Progress> p = downloads_->progress(id);
+        if (!p)
+            continue;
+        got += p->got;
+        total += p->total;
+        const auto& [r, name] = kRank.at(p->state);
+        if (r > rank) {
+            rank = r;
+            out["state"] = QString(name);
+            out["error"] = p->error;
+        }
+    }
+    out["progress"] = total > 0 ? static_cast<double>(got) / static_cast<double>(total) : 0.0;
+    return out;
+}
+
+void CareerModel::download(const QStringList& packages) {
+    if (!downloads_)
+        return;
+    for (const QString& id : packages)
+        if (const QString why = downloads_->download(id); !why.isEmpty()) {
+            trouble_ = why;
+            emit loadingChanged();
+            return;
+        }
+}
+
+void CareerModel::cancelDownload(const QStringList& packages) {
+    if (downloads_)
+        for (const QString& id : packages)
+            downloads_->cancel(id);
 }
 
 void CareerModel::commit() {
@@ -151,6 +205,8 @@ void CareerModel::drives() {
 }
 
 void CareerModel::enter() {
+    if (askServer_)
+        askServer_();
     const CareerSave& all = save();
     if (left_)
         open_ = left_->career;

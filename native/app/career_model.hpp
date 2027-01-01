@@ -1,11 +1,13 @@
 #pragma once
 
 #include "app/career_pages.hpp"
+#include "app/content_downloads.hpp"
 
 #include <QObject>
 
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -37,7 +39,17 @@ public:
 
     /// The careers kept in this folder, or none that are kept
     void useFolder(const std::optional<std::filesystem::path>& folder);
-    void setPages(const career::Installed& here, const GameContent* content, const std::string& playerCode);
+    void setPages(const career::Installed& here, const GameContent* content, const std::string& playerCode,
+                  const Catalogue* offered = nullptr);
+    /// Where what a round is missing is downloaded from
+    /// `ask` asks the server for its catalogue, as the career opens
+    void setDownloads(ContentDownloads* downloads, std::function<void()> ask);
+    /// How the downloads of these packages go: {state ("", "queued", "downloading", "checking", "failed"),
+    /// progress 0 to 1 over all of them, error}
+    Q_INVOKABLE QVariantMap downloading(const QStringList& packages) const;
+    /// Downloads them (what a round is missing), or stops them
+    Q_INVOKABLE void download(const QStringList& packages);
+    Q_INVOKABLE void cancelDownload(const QStringList& packages);
 
     career::CareerSave& save() { return file_ ? file_->save() : loose_; }
     const CareerPages& pages() const { return pages_; }
@@ -101,6 +113,8 @@ public:
     Q_INVOKABLE QVariantMap stateView() const { return stateView_; }
 
 signals:
+    /// A download's progress changed: `downloading` has news
+    void downloadsChanged();
     void changed();
     void loadingChanged();
     void driven();
@@ -147,6 +161,8 @@ private:
     bool shown_ = false;
     bool loading_ = false;
     QString trouble_;
+    ContentDownloads* downloads_ = nullptr;
+    std::function<void()> askServer_;
 };
 
 } // namespace lcd
