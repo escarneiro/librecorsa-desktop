@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -912,6 +913,9 @@ struct CarData {
     /// What each `AeroPackage` adds to the angles of the front wing and the rear wing (degrees)
     std::array<std::array<double, 2>, kAeroPackages> aeroPackages{};
     TyreSetupLimits tyreLimits;
+    /// How physics V4 is told of the car, as upstream's `serializeCarConfigEnvelopeJson` writes it: a model
+    /// by its own envelope, a mod by its changed config on its model's garage. None where V4 can't take it
+    std::shared_ptr<const std::string> v4Registration;
 
     const Compound& compound(CompoundSlot slot) const {
         return compounds[fitted[static_cast<std::size_t>(slot)]];
