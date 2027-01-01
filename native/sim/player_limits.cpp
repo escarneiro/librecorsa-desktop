@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace lcd {
 
@@ -50,9 +51,12 @@ void PlayerLimits::judge(double seconds, Race* race) {
         watch(seconds, nullptr);
         return;
     }
+    Race::Around around = race->around();
     const InRace its{.racing = race->phase() == RaceState::Phase::Racing,
-                     .position = race->playerPosition(),
-                     .lap = race->playerLap()};
+                     .position = around.position,
+                     .lap = race->playerLap(),
+                     .rivals = std::move(around.rivals),
+                     .touched = around.touched};
     watch(seconds, &its);
     race->judgeLimits(limits_.penalty(), limits_.disqualified());
 }
@@ -88,6 +92,8 @@ bool PlayerLimits::watch(double seconds, const InRace* race) {
                        .halfWidth = here.width / 2.0,
                        .behindBest = laps_.delta(at.s, times.now),
                        .position = race != nullptr ? race->position : std::nullopt,
+                       .rivals = race != nullptr ? std::optional(std::span(race->rivals)) : std::nullopt,
+                       .touched = race != nullptr && race->touched,
                        .speed = at.forwards,
                        .x = at.position.x,
                        .z = at.position.z,

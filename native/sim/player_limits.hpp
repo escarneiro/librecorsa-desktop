@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <vector>
 
 namespace lcd {
 
@@ -40,6 +41,10 @@ public:
         /// 1 for the leader
         std::optional<std::size_t> position{};
         int lap = 1;
+        /// All the others in it
+        std::vector<LimitsRival> rivals{};
+        /// It has just touched another car
+        bool touched = false;
     };
     /// The same in a race that is worked out elsewhere
     /// @returns whether its lap doesn't count any more, by something it did just now

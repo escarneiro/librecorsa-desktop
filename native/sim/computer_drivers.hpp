@@ -363,6 +363,8 @@ public:
     // While the player's race goes on: the flag where its car is, for somebody else's trouble, and who is
     // about to lap it
     Yellow playerYellow() const;
+    /// This driver's car is something to go round, as things are now
+    bool standsInWay(std::size_t driver) { return plan_.standsInWay(driver, now_); }
     std::optional<BlueFlags::Shown> playerBlue() const;
     const SafetyCar& safetyCar() const { return safetyCar_; }
     const YellowPasses& passes() const { return passes_; }

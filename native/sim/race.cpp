@@ -509,12 +509,34 @@ void Race::penalise(double seconds, RaceFault why, double limit) {
         stewards_.penalise(now_, grid_.size() - 1, seconds, why, limit);
 }
 
-std::optional<std::size_t> Race::playerPosition() const {
+Race::Around Race::around() const {
+    // A softer touch pushes nobody off (m/s)
+    constexpr double kFelt = 1.5;
+    Around out;
     if (player_ == nullptr)
-        return std::nullopt;
+        return out;
+    const std::size_t me = grid_.size() - 1;
     const std::vector<Racer> order = racers();
-    const auto me = std::ranges::find(order, true, &Racer::player);
-    return static_cast<std::size_t>(me - order.begin()) + 1;
+    for (std::size_t i = 0; i < order.size(); i++) {
+        const Racer& racer = order[i];
+        if (racer.player) {
+            out.position = i + 1;
+            continue;
+        }
+        const ComputerDriver& driver = *field_.drivers()[racer.car];
+        const CarPlace& at = driver.car().place();
+        out.rivals.push_back({.car = racer.car,
+                              .position = i + 1,
+                              .inPits = driver.inPits() || at.pit.has_value(),
+                              .out = racer.out,
+                              .offTrack = at.offTrack,
+                              .hazard = field_.standsInWay(racer.car),
+                              .speed = std::abs(at.forwards)});
+    }
+    out.touched = std::ranges::any_of(field_.incidents(), [me](const Incident& it) {
+        return it.kind == Incident::Kind::Contact && (it.car == me || it.other == me) && it.speed > kFelt;
+    });
+    return out;
 }
 
 Racer Race::racer(std::size_t car) const {

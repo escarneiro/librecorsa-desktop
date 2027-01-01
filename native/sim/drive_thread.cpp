@@ -371,7 +371,7 @@ void DriveThread::drive(std::uint64_t steps, const std::function<double(std::uin
         if (crew_.placed())
             placements_++;
         driveOthers(moment(i), false, held);
-        judge();
+        judge(moment(i));
         qualify();
         steps_++;
         record(moment(i));
@@ -400,6 +400,7 @@ void DriveThread::driveOthers(double moment, bool away, bool held) {
 }
 
 void DriveThread::hitByComputers() {
+    touchedComputer_ = false;
     const std::size_t player = others_.drivers().size();
     for (const Incident& incident : others_.room()->incidents()) {
         if (incident.kind != Incident::Kind::Contact || (incident.car != player && incident.other != player))
@@ -411,6 +412,7 @@ void DriveThread::hitByComputers() {
         if (incident.speed > kFelt) {
             touchedSoFar_.contacts++;
             touchedSoFar_.contactSpeed = incident.speed;
+            touchedComputer_ = true;
         }
     }
 }
@@ -640,12 +642,12 @@ std::optional<PitStops::Asked> DriveThread::stopsAskedBy(const Race* race) {
                            .tyres = car_.compound()};
 }
 
-void DriveThread::judge() {
+void DriveThread::judge(double moment) {
     // s
     constexpr double kSpeedingInPits = 5.0;
     followRun();
     if (own_) {
-        judgeOwnRace();
+        judgeOwnRace(moment);
         return;
     }
     Race* const race = others_.race();
@@ -658,17 +660,21 @@ void DriveThread::judge() {
     limits_.judge(kVehicleStep, race);
 }
 
-void DriveThread::judgeOwnRace() {
+void DriveThread::judgeOwnRace(double moment) {
     own_->judge(kVehicleStep, car_, track_.length(), {.throttle = input_.throttle, .clutch = input_.clutch});
     if (crew_.speeding())
         own_->speeding(crew_.pit().value_or(PitReading{}).limitKmh);
     if (crew_.placed())
         limits_.moved();
     const RaceState* const race = own_->now().race.get();
+    const std::optional<OnlineCars::Given> seen = online_.given(moment);
     const PlayerLimits::InRace its{
         .racing = own_->races(),
         .position = race != nullptr && race->position > 0 ? std::optional(race->position) : std::nullopt,
-        .lap = race != nullptr ? race->lap : 1};
+        .lap = race != nullptr ? race->lap : 1,
+        .rivals = race != nullptr ? rivalsIn(*race, seen ? seen->cars : std::span<const OnlineCar>())
+                                  : std::vector<LimitsRival>(),
+        .touched = !online_.touches().empty() || touchedComputer_};
     if (limits_.judge(kVehicleStep, its))
         own_->spoil();
 }

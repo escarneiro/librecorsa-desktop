@@ -286,6 +286,53 @@ TEST_CASE("a race keeps the player's trips off the road, and the laps the autopi
     CHECK(limits.marks().strikes == limits.marks().off);
 }
 
+TEST_CASE("a race knows from whom a place can be taken, and who has touched the player") {
+    Against drive;
+    drive.go(12.0);
+    Race& race = drive.race();
+    const auto of = [&](std::size_t car) {
+        const Race::Around around = race.around();
+        return *std::ranges::find(around.rivals, car, &LimitsRival::car);
+    };
+    const Race::Around at = race.around();
+    REQUIRE(at.rivals.size() == 3);
+    REQUIRE(at.position == race.state().position);
+    CHECK_FALSE(at.touched);
+    for (const LimitsRival& rival : at.rivals) {
+        const RaceState now = race.state();
+        CHECK(now.order[rival.position - 1].car == rival.car);
+        CHECK(rival.races());
+        CHECK(rival.speed == drive.others.drivers()[rival.car]->car().place().forwards);
+    }
+
+    DrivenCar& other = drive.others.drivers()[0]->car();
+    SUBCASE("not from one beside the road") {
+        const double s = other.place().s;
+        other.toPlace(s, 30.0, wellOff(s));
+        drive.go(0.01);
+        CHECK(of(0).offTrack);
+        CHECK_FALSE(of(0).races());
+    }
+    SUBCASE("not from one that stands") {
+        other.toPlace(other.place().s, 0.0);
+        drive.go(0.01);
+        CHECK(of(0).hazard);
+        CHECK(of(1).races());
+    }
+    SUBCASE("a touch counts for as long as the step, if it is felt") {
+        drive.car.toPlace(other.place().s - 5.5, other.place().forwards + 8.0, other.place().lateral);
+        int touches = 0;
+        for (int i = 0; i < 500 && touches == 0; i++) {
+            drive.go(kStep);
+            touches += race.around().touched ? 1 : 0;
+        }
+        REQUIRE(touches == 1);
+        drive.car.toPlace(other.place().s + 300.0, 30.0);
+        drive.go(0.01);
+        CHECK_FALSE(race.around().touched);
+    }
+}
+
 TEST_CASE("three times over the limit the race is over") {
     Against drive;
     Race& race = drive.race();

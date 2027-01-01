@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sim/car_damage.hpp"
+#include "sim/online_cars.hpp"
 #include "sim/race.hpp"
 #include "sim/race_incidents.hpp"
 #include "sim/race_start.hpp"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -125,5 +127,9 @@ private:
     int spoilt_ = 0;
     std::vector<RaceCall> calls_;
 };
+
+/// The others in a room's race, for the track limits
+/// @param seen those on the circuit: in the race each has the number of its seat, one less than its id
+std::vector<LimitsRival> rivalsIn(const RaceState& race, std::span<const OnlineCar> seen);
 
 } // namespace lcd

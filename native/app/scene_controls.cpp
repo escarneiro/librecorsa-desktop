@@ -4103,7 +4103,7 @@ void SceneControls::judgePosts(double seconds, const CarPose& car) {
     const DriveState& mine = live_->state();
     PostFlags::Race race;
     race.racing = state->phase == RaceState::Phase::Racing;
-    race.safetyCar = state->safetyCar && !state->safetyCar->ending;
+    race.safetyCar = state->safetyCar.has_value();
     race.blue = state->blue.has_value();
     race.s = mine.place.s;
     std::vector<PostFlags::Car> cars{{.id = 0,

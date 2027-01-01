@@ -4,6 +4,7 @@
 #include "sim/pit_lane.hpp"
 #include "sim/pit_run.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -113,6 +114,28 @@ void OwnRace::complete(RaceState& race) const {
     race.jumped = jump_.jumped();
     race.bigPenalty = jump_.big() || tooFast_.big();
     race.reaction = race.jumped ? std::nullopt : reaction_.time();
+}
+
+std::vector<LimitsRival> rivalsIn(const RaceState& race, std::span<const OnlineCar> seen) {
+    std::vector<LimitsRival> out;
+    for (std::size_t i = 0; i < race.order.size(); i++) {
+        const RaceState::Standing& standing = race.order[i];
+        if (standing.player)
+            continue;
+        LimitsRival& rival = out.emplace_back(LimitsRival{.car = standing.car,
+                                                          .position = i + 1,
+                                                          .inPits = standing.inPits,
+                                                          .out = standing.out || standing.disqualified});
+        const auto car = std::ranges::find(seen, static_cast<int>(standing.car) + 1,
+                                           [](const OnlineCar& it) { return it.seen.id; });
+        if (car == seen.end())
+            continue;
+        rival.inPits = rival.inPits || car->seen.pit;
+        rival.offTrack = car->seen.offTrack;
+        rival.hazard = car->safety.hazard;
+        rival.speed = std::abs(car->seen.speedKmh) / 3.6;
+    }
+    return out;
 }
 
 } // namespace lcd

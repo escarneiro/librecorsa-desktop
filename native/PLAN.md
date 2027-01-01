@@ -15,14 +15,13 @@ commit message.
 
 | Order | Step | Why there |
 | --: | :-- | :-- |
-| **1** | **15.1** Race control's mended rules | **Next.** Small, helps races against the computer at once, and 11.10 builds on the same rules: after it they would be ported twice |
-| 2 | **11.10**, **11.11** Race control and big rooms | Private rooms then have all the web's have. They need neither its boards nor its physics |
-| 3 | **11.16** Online in the packages, and its whole check | No released build has the rooms yet |
-| 4 | **P.4** The next release | Six circuits, sound, career, replay and rooms are waiting for players |
-| 5 | **14.1** V4: whether, and which revision | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
-| 6 | **C.4** to **C.6** The shipped cars, downloads | On the physics that 14.1 chose |
-| 7 | **14.2** and on, if chosen; then **11.12** to **11.15** | The web's boards take only V4 laps since 25 December |
-| 8 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
+| **1** | **11.10**, **11.11** Race control and big rooms | **Next.** Private rooms then have all the web's have. They need neither its boards nor its physics |
+| 2 | **11.16** Online in the packages, and its whole check | No released build has the rooms yet |
+| 3 | **P.4** The next release | Six circuits, sound, career, replay and rooms are waiting for players |
+| 4 | **14.1** V4: whether, and which revision | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
+| 5 | **C.4** to **C.6** The shipped cars, downloads | On the physics that 14.1 chose |
+| 6 | **14.2** and on, if chosen; then **11.12** to **11.15** | The web's boards take only V4 laps since 25 December |
+| 7 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
 
 ## 2. Done
 
@@ -39,6 +38,7 @@ commit message.
 | **9** Laps, replay, career | Laps kept, ghosts, telemetry page, replay, clips, flashback, career. Telemetry over UDP moved to 13.1 | 2026-12-31 |
 | **10** Sound | Kerbs, road, sound with a place, other cars, spotter, music | 2026-12-31 |
 | **11** Online, as far as 11.9 | Private rooms with races and computer drivers, on the web's own room server | 2026-12-31 |
+| **15.1** Race control's mended rules | As upstream's of 26 December: a course cut costs at most 30 s, places count only if taken from cars that race, riding a wall costs every 3 s, no passing under the virtual safety car | 2026-12-31 |
 | **C.1** to **C.3** Content | Six circuits that come with the releases, and their credits | 2026-12-31 |
 | **P.1** Packaging | Flatpak, AppImage, Windows zip; `native-0.1.0` and `native-0.2.0` published | 2026-12-29 |
 
@@ -100,7 +100,7 @@ rooms. The wire format is the same (version 7).
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **11.10** Race control in a room: the stewards, on the computer's drivers too, the race director's calls and flags, required stops and penalties to serve, numbers and teams (`net/steward/`, by the rules of 15.1) | L | Made-up incidents are judged as on the web |
+| [ ] | **11.10** Race control in a room: the stewards, on the computer's drivers too, the race director's calls and flags, required stops and penalties to serve, numbers and teams (`net/steward/` as in `bac648e5e`: nobody is blamed for a car that was spinning before the touch; the computer's drivers keep their places under the room's virtual safety car too, `setRoomVsc`) | L | Made-up incidents are judged as on the web |
 | [ ] | **11.11** Big rooms through the server (over 8 cars), spectators with their cameras and delay | M | 20 made-up cars in a room |
 | [ ] | **11.16** The packages with online play, and the milestone's check: cost, memory, hours in a room, sanitizers, made-up messages by the million | M | Two packages meet in a room; clean |
 | [ ] | **11.12** The boards: switches, the driver's key, laps sent and kept back while there is no network, their ghosts (`board-client.ts`, `board-queue.ts`, `leaderboard.ts`). Waits for 14 and the owner | L | A lap driven here stands on a local server's board, and its ghost comes back |
@@ -188,7 +188,6 @@ What came between `0c8c1a1db` and `bac648e5e` and suits this program. Compare wi
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **15.1** Race control's mended rules (`track-limits.ts`, `race-incidents.ts`, `steward/`): a course cut costs at most 30 s; a car pushed off made no illegal overtake; nor did one that passed a pitting, retired or spun car; riding along a wall is a strike every 3 s; nobody is blamed for a car that was spinning before the touch; the computer doesn't overtake under the virtual safety car | S | Made-up incidents and whole races equal the web's |
 | [ ] | **15.2** Practice and race: the 3, 2, 1 before a flying lap, driven by the autopilot up to GO (`lead-in.ts`); "Corners" starts on the straight before; a tow in a race keeps fuel and tyres; retiring; the setup locked while a race is on; no lap lost by turning into the pits | M | The rules equal the web's; seen in a drive |
 | [ ] | **15.3** Graphics: Very Low, a Custom tile, a frame limit of one's own, the performance overlay's levels; a shadow under every car on Low | M | Each has its row, and Very Low costs clearly less than Low |
 | [ ] | **15.4** The picture: nights really dark without floodlights, barriers lit better by the headlights, haze on the horizon and a glow round the sun, warmer low sun, brighter rain by day | M | Side by side with the web's |
@@ -218,7 +217,7 @@ driving device. Not planned: what serves phones, touch, browsers or the site, St
 
 ## 7. How we work
 
-1. One step at a time, in the order of section 1. Say "do step 15.1" to start.
+1. One step at a time, in the order of section 1. Say "do step 11.10" to start.
 2. Read the reference for that step first, including its header comment and its `verify-*.ts` suite.
 3. Port behaviour before improving it. Fixes that change results go in separate commits.
 4. A step is done when its check passes and has been run, not when the code compiles.

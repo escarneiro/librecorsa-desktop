@@ -670,6 +670,13 @@ const RACES: Race[] = [
     shoves: [[24 + (seed % 3), seed % 5, 0, 0, seed % 2 ? 45 : -45], [30, (seed + 2) % 5, 2.8, -10, 0], [33, (seed + 3) % 5, -2.8, -12, 2], [62, (seed + 1) % 5, 3, -15, 0]],
     raced: { laps: 3, place: (["back", "middle", "front"] as const)[seed % 3], manners: "hard" },
   })),
+  // The player lifts for the safety car, more than it has to: nobody may take that for a broken car
+  ...[431, 433, 435, 437, 439, 441].map((seed): Race => ({
+    name: `raced: lifts for the safety car ${seed}`, car: [VW, R33, R32][seed % 3], where: (["pad", "padModel"] as const)[seed % 2], seconds: 60, rate: 100, skill: 70 + ((seed * 7) % 30), seed, damage: "full", racers: grid([5, 6, 7, 1, 2, 3].slice(0, 5 + (seed % 2))),
+    player: { car: [R33, R32, VW][seed % 3], drives: [[0, [0, 30]], ...Array.from({ length: 4 }, (_, n): [number, [number, number]][] => [[16 + 10 * n, [(seed % 3) - 1, 11 + ((seed >> 1) % 6)]], [22.5 + 10 * n, [(seed % 3) - 1, 30]]]).flat()] },
+    shoves: [[20 + (seed % 3), seed % 4, 0, 0, seed % 2 ? 45 : -45]],
+    raced: { laps: 3, place: seed % 2 ? "front" : "middle", manners: "hard" },
+  })),
   // Slow, on a road where nobody gets by: the blue flag, a warning and what follows
   ...[411, 412].map((seed): Race => ({ name: `raced: in the leaders' way ${seed}`, car: R33, where: "narrow", seconds: 210, rate: 60, skill: 95, seed, racers: grid([0, 1]), player: { car: VW, drives: [[0, [0, 11]], [seed === 411 ? 150 : 1000, [3, 8]]] }, raced: { laps: 4, place: "back" } })),
   // Never leaves the grid: who starts behind has to find a way round, and the flags are out for it

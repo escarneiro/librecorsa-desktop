@@ -42,14 +42,21 @@ constexpr double kPaysMost = 2.0;
 constexpr double kBend = 1.0 / 450.0;
 /// How long the HUD says it (ms)
 constexpr double kSays = 4200.0;
-/// Contact with barriers is one until the car was clear of them for so long (s)
+/// Contact with barriers is one until the car was clear of them for so long, and costs a race's point again
+/// each time that it has gone on for so long (s)
 constexpr double kClearOfWall = 3.0;
+/// Whoever was touched so long before it left the track was pushed off (s)
+constexpr double kPushedOff = 2.0;
+/// Slower than this nobody races (m/s)
+constexpr double kRaces = 8.0;
 /// Outside a race, and only for show: nobody counts there
 constexpr int kStrikesShown = 3;
 
-/// A cut course costs what it saved and this much more, at least so much (s)
+/// A cut course costs what it saved and this much more, at least and at most so much (s). No real cut saves
+/// more: beyond that the car has got onto another part of the lap
 constexpr double kCutMore = 5.0;
 constexpr double kCutLeast = 10.0;
+constexpr double kCutMost = 30.0;
 /// One time off the track this bad is a penalty at once: points, m cut, s gained
 constexpr double kBigPoints = 3.0;
 constexpr double kHugePoints = 8.0;
@@ -71,6 +78,17 @@ constexpr double kBrakesAt = 18.0;
 
 std::string seconds(double s) {
     return js::toFixed(s, 1);
+}
+
+/// @returns those before the player's car, if anybody knows the others
+std::optional<std::vector<std::size_t>> before(const LimitsFrame& f) {
+    if (!f.rivals || !f.position)
+        return std::nullopt;
+    std::vector<std::size_t> out;
+    for (const LimitsRival& rival : *f.rivals)
+        if (rival.position < *f.position)
+            out.push_back(rival.car);
+    return out;
 }
 
 } // namespace
@@ -147,9 +165,18 @@ void TrackLimits::say(LimitsCall::Kind kind, std::string text, std::string detai
     calledAt_ = now_;
 }
 
+bool LimitsRival::races() const {
+    return !inPits && !out && !offTrack && !hazard && !(speed && *speed < kRaces);
+}
+
 std::optional<TrackLimits::Verdict> TrackLimits::watch(const LimitsFrame& f) {
     judged_ = f.judged;
     now_ += f.seconds;
+    if (f.touched) {
+        touchedAt_ = now_;
+        if (away_ && away_->stage == Stage::Off)
+            away_->pushed = true;
+    }
     const bool touched = touchesWall(f);
     const bool started = lapStarts(f);
     if (cutsCourse(f)) {
@@ -196,6 +223,8 @@ std::optional<TrackLimits::Verdict> TrackLimits::watch(const LimitsFrame& f) {
                          .lap = f.lap,
                          .behindBest = f.behindBest,
                          .position = position_ ? position_ : f.position,
+                         .before = before_ ? before_ : before(f),
+                         .pushed = touchedAt_ && now_ - *touchedAt_ <= kPushedOff,
                          .leastThrottle = f.throttle,
                          .mostBrake = f.brake,
                          .left = kGiveBack,
@@ -203,8 +232,10 @@ std::optional<TrackLimits::Verdict> TrackLimits::watch(const LimitsFrame& f) {
                          .leftAt = f.speed,
                          .x = f.x,
                          .z = f.z};
-        else if (f.position)
+        else if (f.position) {
             position_ = f.position;
+            before_ = before(f);
+        }
         return {};
     }
 
@@ -244,6 +275,8 @@ bool TrackLimits::touchesWall(const LimitsFrame& f) {
         touches_.pop_front();
     if (touchesNow_ && !onWall_) {
         onWall_ = true;
+        struckAt_ = now_;
+        struckLap_.reset();
         return true;
     }
     if (touches_.empty())
@@ -253,6 +286,8 @@ bool TrackLimits::touchesWall(const LimitsFrame& f) {
 
 void TrackLimits::goBack(const Back& back) {
     now_ = js::max(0.0, now_ - js::max(0.0, back.seconds));
+    if (touchedAt_ && *touchedAt_ > now_)
+        touchedAt_.reset();
     if (away_ && away_->began > now_) {
         away_.reset();
     } else if (away_) {
@@ -312,7 +347,7 @@ TrackLimits::Verdict TrackLimits::cutPenalty(const LimitsFrame& f) {
         say(LimitsCall::Kind::LapDeleted, "Course cut · lap deleted", "No time gained");
         return {Verdict::Kind::LapDeleted, f.lap};
     }
-    const double cost = js::max(kCutLeast, std::ceil(saved.value_or(0.0) + kCutMore));
+    const double cost = js::min(kCutMost, js::max(kCutLeast, std::ceil(saved.value_or(0.0) + kCutMore)));
     penalty_ += cost;
     say(LimitsCall::Kind::Penalty, "Course cut · +" + seconds(cost) + "s time penalty",
         saved && *saved > 0.0 ? seconds(*saved) + " s gained" : "Lap deleted");
@@ -379,6 +414,9 @@ std::optional<TrackLimits::Verdict> TrackLimits::wallInRace(const LimitsFrame& f
     const Verdict deleted{Verdict::Kind::LapDeleted, f.lap};
     if (started && nextForWall_) {
         nextLap_ = nextForWall_ = false;
+        // Whoever still rides along it goes on paying on this lap
+        if (onWall_)
+            struckLap_ = f.lap;
         say(LimitsCall::Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier before the line",
             true);
         return deleted;
@@ -387,9 +425,16 @@ std::optional<TrackLimits::Verdict> TrackLimits::wallInRace(const LimitsFrame& f
         nextLap_ = nextForWall_ = true;
         nextLapAt_ = now_;
     }
-    if (!touched)
-        return {};
-    if (rules_->scoring == LimitsRules::Scoring::Off) {
+    const bool scored = rules_->scoring != LimitsRules::Scoring::Off;
+    if (!touched) {
+        // Only on a lap that it has cost already
+        if (!scored || !onWall_ || !touchesNow_ || struckLap_ != f.lap || now_ - struckAt_ < kClearOfWall)
+            return {};
+        struckAt_ = now_;
+        return charge(Reason::Wall, f.lap, 1.0);
+    }
+    struckLap_ = f.lap;
+    if (!scored) {
         say(LimitsCall::Kind::LapDeleted, "Wall contact · lap deleted", "Touched a barrier", true);
         return deleted;
     }
@@ -423,17 +468,33 @@ std::optional<TrackLimits::Verdict> TrackLimits::off(const LimitsFrame& f) {
     return {};
 }
 
+TrackLimits::Taken TrackLimits::takenBy(const Away& away, const LimitsFrame& f) {
+    if (!away.position || !f.position)
+        return {};
+    if (!f.rivals || !away.before)
+        return {.places = *f.position < *away.position ? *away.position - *f.position : 0};
+    std::vector<std::size_t> from;
+    for (const LimitsRival& rival : *f.rivals)
+        if (rival.position > *f.position && rival.races() &&
+            std::ranges::find(*away.before, rival.car) != away.before->end())
+            from.push_back(rival.car);
+    const std::size_t places = from.size();
+    return {.places = places, .from = std::move(from)};
+}
+
 std::optional<TrackLimits::Verdict> TrackLimits::judge(const LimitsFrame& f) {
     Away& away = *away_;
     away.settles += f.seconds;
     if (away.settles < kSettles)
         return {};
     away.giveBack.reset();
+    away.owedTo.reset();
     away.done = 0.0;
-    if (away.position && f.position && *f.position < *away.position) {
+    if (Taken taken = takenBy(away, f); taken.places > 0 && !away.pushed) {
         away.reason = Reason::Overtook;
-        away.giveBack = away.position;
-        away.places = static_cast<int>(*away.position - *f.position);
+        away.giveBack = taken.from ? *f.position + taken.places : *away.position;
+        away.owedTo = std::move(taken.from);
+        away.places = static_cast<int>(taken.places);
         away.until.reset();
         away.stage = Stage::GiveBack;
         away.left = classic() ? kClassicPlaceBack : kKeepsPlace + kPlaceBack;
@@ -479,6 +540,15 @@ std::optional<TrackLimits::Verdict> TrackLimits::givesBack(const LimitsFrame& f)
     Away& away = *away_;
     away.left -= f.seconds;
     if (away.giveBack) {
+        if (away.owedTo && f.rivals) {
+            // Not any more to one that is before it again, or doesn't race
+            std::erase_if(*away.owedTo, [&](std::size_t car) {
+                const auto it = std::ranges::find(*f.rivals, car, &LimitsRival::car);
+                return it == f.rivals->end() || !f.position || it->position <= *f.position || !it->races();
+            });
+            if (away.owedTo->empty())
+                return close(Verdict::Kind::Cleared);
+        }
         if (f.position && *f.position >= *away.giveBack)
             return close(Verdict::Kind::Cleared);
     } else if (away.until && f.behindBest && f.lap == away.lap) {

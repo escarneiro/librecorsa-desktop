@@ -135,6 +135,46 @@ TEST_CASE("own race: what the computer's drivers have to know of it") {
     CHECK(rolling.forComputers(15.2, false).rolls == 22.0);
 }
 
+TEST_CASE("own race: from whom of the others a place can be taken") {
+    RaceState race;
+    race.order = {{.car = 4},
+                  {.car = 0, .inPits = true},
+                  {.car = 63, .player = true},
+                  {.car = 2, .out = true},
+                  {.car = 7, .disqualified = true},
+                  {.car = 1},
+                  {.car = 3},
+                  {.car = 5},
+                  {.car = 6},
+                  {.car = 40}};
+    std::vector<lcd::OnlineCar> seen(8);
+    for (std::size_t i = 0; i < seen.size(); i++) {
+        seen[i].seen.id = static_cast<int>(i) + 1;
+        seen[i].seen.speedKmh = 72.0;
+    }
+    seen[1].seen.pit = true;
+    seen[3].seen.offTrack = true;
+    seen[5].safety.hazard = true;
+    seen[6].seen.speedKmh = -28.0;
+    const std::vector<lcd::LimitsRival> rivals = lcd::rivalsIn(race, seen);
+    std::vector<std::size_t> cars;
+    std::vector<std::size_t> positions;
+    std::vector<std::size_t> racing;
+    for (const lcd::LimitsRival& rival : rivals) {
+        cars.push_back(rival.car);
+        positions.push_back(rival.position);
+        if (rival.races())
+            racing.push_back(rival.car);
+    }
+    CHECK(cars == std::vector<std::size_t>{4, 0, 2, 7, 1, 3, 5, 6, 40});
+    CHECK(positions == std::vector<std::size_t>{1, 2, 4, 5, 6, 7, 8, 9, 10});
+    // Nobody sees the last one: it counts, as far as is known
+    CHECK(racing == std::vector<std::size_t>{4, 40});
+    CHECK(rivals.front().speed == 20.0);
+    CHECK_FALSE(rivals.back().speed);
+    CHECK(lcd::rivalsIn(race, {}).size() == 9);
+}
+
 TEST_CASE("own race: a start by hand is held from the first light on") {
     OwnRace race({.byHand = true});
     race.set({.lights = 10.0, .starts = 15.0});

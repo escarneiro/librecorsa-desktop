@@ -9,6 +9,7 @@
 #include "sim/race_setup.hpp"
 #include "sim/race_start.hpp"
 #include "sim/race_timing.hpp"
+#include "sim/track_limits.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -169,7 +170,15 @@ public:
     /// The player's so far. At its flag, those that it still owes cost it time
     void judgeStops(int made, const CompoundsUsed& used);
     /// 1 for the leader
-    std::optional<std::size_t> playerPosition() const;
+    std::optional<std::size_t> playerPosition() const { return around().position; }
+    /// The same with all the others, for the track limits
+    struct Around {
+        std::optional<std::size_t> position{};
+        std::vector<LimitsRival> rivals{};
+        /// One of them has just touched the player's car, hard enough to be felt
+        bool touched = false;
+    };
+    Around around() const;
     /// 1 for the first
     int playerLap() const;
     /// More care of a driver after a mistake that was called

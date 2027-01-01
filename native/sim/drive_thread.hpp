@@ -204,11 +204,11 @@ private:
     /// The session is over: the race, once the others' lap is driven
     void finishQualifying();
     /// Track limits, and speeding in the pits
-    void judge();
+    void judge(double moment);
     std::optional<PitStops::Asked> stopsAskedBy(const Race* race);
     /// Of the race that the player is in, if it judges them
     std::optional<LimitsRules> limitsRules();
-    void judgeOwnRace();
+    void judgeOwnRace(double moment);
     /// They count from the start in a new run
     void followRun();
     /// After each step, for the replay
@@ -227,6 +227,8 @@ private:
     Traffic others_;
     /// They are on the circuit
     bool othersOut_ = false;
+    /// In a room: one of the host's computer drivers, just now and hard enough to be felt
+    bool touchedComputer_ = false;
     OnlineCars online_;
     DriveState::Touched touched_;
     std::uint64_t placements_ = 0;

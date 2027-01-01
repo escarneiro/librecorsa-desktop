@@ -1036,7 +1036,11 @@ void DriverField::raiseFlags(double seconds, const Watch& with) {
             break;
         }
     }
-    plan_.hold(safetyCar_.isOut());
+    // Not so far behind it that something may be wrong (s)
+    constexpr double kObeys = 2.0;
+    const std::optional<SafetyCar::Shown> shown = safetyCar_.shown();
+    plan_.hold(shown.has_value(), shown && shown->spare < kObeys && player_ != nullptr &&
+                                      !player_->autopilotDrives && !passes_.owesAny());
     plan_.findSlow(seconds, now_);
 }
 
@@ -1061,8 +1065,6 @@ std::optional<BlueFlags::Shown> DriverField::playerBlue() const {
 }
 
 std::vector<RaceCall> DriverField::judgePlayer(double seconds, bool racing) {
-    // So far past the road's edge nobody races (m)
-    constexpr double kOff = 1.0;
     using Kind = RaceCall::Kind;
     std::vector<RaceCall> calls;
     if (rolling_)
@@ -1078,9 +1080,6 @@ std::vector<RaceCall> DriverField::judgePlayer(double seconds, bool racing) {
     lookAtRoad();
     const std::vector<RoadCar>& road = plan_.cars();
     const auto gone = [&](std::size_t i) { return !road[i].there || road[i].retired || road[i].finished; };
-    const auto off = [&](std::size_t i) {
-        return std::abs(road[i].lateral) > circuit_.track.sampleAt(road[i].s).width / 2.0 + kOff;
-    };
 
     // Who may be passed only matters under a flag
     const bool quiet = flag == Yellow::None && !passes_.owesAny();
@@ -1091,7 +1090,7 @@ std::vector<RaceCall> DriverField::judgePlayer(double seconds, bool racing) {
         if (quiet)
             continue;
         rival.gone = gone(i);
-        rival.free = rival.gone || off(i) || std::abs(road[i].askew) > std::numbers::pi / 2.0 ||
+        rival.free = rival.gone || plan_.isOff(road[i]) || std::abs(road[i].askew) > std::numbers::pi / 2.0 ||
                      plan_.standsInWay(i, now_) || plan_.isSlow(i) || road[me].inPits || road[i].inPits;
     }
     for (const YellowPasses::Call& call : passes_.update(seconds, mine, rivals, flag, judged)) {
@@ -1115,7 +1114,7 @@ std::vector<RaceCall> DriverField::judgePlayer(double seconds, bool racing) {
     }
     std::vector<BlueFlags::Lapper> lappers;
     for (std::size_t i = 0; i < me; i++)
-        if (drivers_[i]->clock().distance() - mine >= 0.5 * length && !gone(i) && !off(i) &&
+        if (drivers_[i]->clock().distance() - mine >= 0.5 * length && !gone(i) && !plan_.isOff(road[i]) &&
             !plan_.standsInWay(i, now_))
             lappers.push_back({.car = i,
                                .behind = wrap(road[me].s - road[i].s, length),

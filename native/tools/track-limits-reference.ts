@@ -1,7 +1,7 @@
 /**
  * What the web version's race control makes of made-up driving, for tests/track_limits_test.cpp and
  * tests/race_incidents_test.cpp: off the track, short cuts, barriers, places taken; and contacts between cars. From
- * the repository's root:
+ * the repository's root of an upstream that has the rules of December 2026 (`bac648e5e`):
  *
  *   npx tsx native/tools/track-limits-reference.ts > native/tests/track_limits_reference.json
  */
@@ -57,7 +57,8 @@ const corners = Array.from({ length: 200 }, () => {
  * A drive in pieces, each of some even steps: `steps`, `dt` (s), `speed` (m/s), `jump` (m along the lap, as the
  * piece begins), `way` (the car's own way over the lap's), `off`, `throttle`, `brake`, `lateral`, `curvature`,
  * `half` (m), `behind` and `slower` (s behind the best lap, and how much more each second), `place`, `wall` (touches
- * a barrier in every so many steps, 0 for never), `judged`
+ * a barrier in every so many steps, 0 for never), `judged`, `touched` (another car touches it in that step, -1 for never),
+ * `others` (the leader first: each one's number, what is wrong with it and its speed, or null where nobody knows them)
  */
 interface Piece {
   steps: number;
@@ -76,7 +77,11 @@ interface Piece {
   place: number | null;
   wall: number;
   judged: boolean;
+  touched: number;
+  others: [number, number, number | null][] | null;
 }
+/** What is wrong with a rival, as bits */
+const WRONG = ["inPit", "retired", "dq", "offTrack", "hazard"] as const;
 
 /** @param rough one short cut after another, and places taken by them, up to a disqualification */
 function drive(race: boolean, rough: boolean): Piece[] {
@@ -84,6 +89,9 @@ function drive(race: boolean, rough: boolean): Piece[] {
   let place = 1 + Math.floor(within(0, 8)) + (rough ? 9 : 0);
   let behind = round(within(-0.5, 0.5), 3);
   const pieces: Piece[] = [];
+  const wrong = (): number => (chance(0.3) ? 1 << Math.floor(within(0, WRONG.length)) : 0);
+  const pace = () => (chance(0.1) ? null : round(chance(0.15) ? within(-12, 12) : within(12, 70), 2));
+  const others: Piece["others"] = race && chance(0.75) ? Array.from({ length: 24 }, (_, id) => [id, wrong(), pace()]) : null;
   const count = rough ? 70 : 10 + Math.floor(within(0, 16));
   const wild = chance(0.4) ? 1 : 0.35;
   let curvature = 0;
@@ -98,6 +106,18 @@ function drive(race: boolean, rough: boolean): Piece[] {
     if (chance(0.6)) speed = round(chance(0.2) ? within(16, 21) : within(8, 70), 2);
     if (rough ? off && chance(0.12) : chance(0.25)) place = Math.max(1, place + pick(rough ? [-2, -1, -1] : [-2, -1, -1, 1, 1, 2]));
     const seconds = rough ? (off ? within(0.2, 1.1) : within(3, 20)) : off ? within(0.05, chance(0.3) ? 6 : 1.6) : within(0.05, chance(0.5) ? 8 : 2.5);
+    if (others) {
+      // Some come to grief or get going again, two change places, one is gone
+      for (const it of others) {
+        if (chance(0.12)) it[1] = wrong();
+        if (chance(0.12)) it[2] = pace();
+      }
+      for (let n = pick([0, 0, 1, 3]); n > 0; n--) {
+        const i = Math.max(0, Math.min(others.length - 2, place - 2 + Math.floor(within(-1, 2))));
+        others.splice(i, 2, others[i + 1], others[i]);
+      }
+      if (others.length > 20 && chance(0.03)) others.splice(Math.floor(within(0, others.length)), 1);
+    }
     const dt = pick([1 / 60, 1 / 60, 1 / 120, 0.02]);
     const steps = Math.max(1, Math.round(seconds / dt));
     const slower = chance(0.4) ? 0 : round(within(-0.5, 0.5) * wild, 3);
@@ -119,6 +139,8 @@ function drive(race: boolean, rough: boolean): Piece[] {
       place: race ? place : null,
       wall: chance(rough ? 0.02 : 0.1) ? pick([1, 3, 40, 300]) : 0,
       judged: !chance(0.06),
+      touched: race && chance(rough ? 0.1 : 0.25) ? Math.floor(within(0, steps)) : -1,
+      others: others && others.map((it) => [...it]),
     });
     behind += slower * steps * dt;
     if (chance(0.15)) behind += within(-1.2, 1.2) * wild;
@@ -196,6 +218,8 @@ const driven = (goesBack: boolean, classic = false) => (_: unknown, n: number) =
         curvature: p.curvature,
         deltaS: behind,
         racePosition: p.place ?? undefined,
+        competitors: p.others?.map(([id, bits, speed], n) => ({ id: String(id), position: n + (n + 1 >= p.place! ? 2 : 1), ...Object.fromEntries(WRONG.map((key, bit) => [key, (bits & (1 << bit)) !== 0])), speedMs: speed ?? undefined })),
+        carContact: i === p.touched,
         active: p.judged,
         speedMs: p.speed,
         posX: x,
@@ -235,6 +259,8 @@ const driven = (goesBack: boolean, classic = false) => (_: unknown, n: number) =
       s = round(inLastSector ? within(cornerFrom, LENGTH - 1) : within(0, cornerFrom - 1), 1);
       clock = Math.max(0, clock - by);
       monitor.noteFlashback(clock * 1000, by, { crossedLine, inLastSector });
+      // A fault of the web's, mended here: a strike for riding a wall in the last frame before this would be charged again
+      (monitor as unknown as { wallRestrike: boolean }).wallRestrike = false;
       backs[backs.length - 1].push(s as never);
     }
   }
