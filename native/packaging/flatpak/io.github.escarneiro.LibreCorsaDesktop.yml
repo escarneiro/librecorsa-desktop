@@ -17,7 +17,8 @@ finish-args:
   - --filesystem=home:ro
   # The Garage's exported setups go to Downloads, as a browser's would
   - --filesystem=xdg-download
-  # The Mods panel's converter fetches what it runs on, once, when the player asks for it; nothing else goes online
+  # The Mods panel's converter fetches what it runs on, once, when the player asks for it; and racing
+  # against others, in rooms of the player's choice
   - --share=network
 # flatpak-builder copies each module's licence to /app/share/licenses/<app ID>/<module>/; the program installs
 # the rest of its own there too
@@ -105,8 +106,8 @@ modules:
     config-opts:
       - -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - -DBUILD_TESTING=OFF
-      # Until its libdatachannel is among the sources here: it can't be fetched while building
-      - -DLCD_ONLINE=OFF
+      # Nothing can be fetched while building
+      - -DFETCHCONTENT_SOURCE_DIR_LIBDATACHANNEL=/run/build/librecorsa-desktop/libdatachannel
       - -DLCD_LICENCE_DIR=share/licenses/io.github.escarneiro.LibreCorsaDesktop
       - -DLCD_CONVERTER=/run/build/librecorsa-desktop/converter-bundle
     sources:
@@ -115,6 +116,11 @@ modules:
       - type: git
         path: ../../..
         branch: feat/native-port
+      # The one that online/CMakeLists.txt names
+      - type: git
+        url: https://github.com/paullouisageneau/libdatachannel.git
+        commit: a4baabcb729bad013abf4770aa0863d17a014f4e
+        dest: libdatachannel
       # Made before this is built, as npm can't be reached in here: node native/converter/bundle.mjs native/build/converter
       - type: dir
         path: ../../build/converter

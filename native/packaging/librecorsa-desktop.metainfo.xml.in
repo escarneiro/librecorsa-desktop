@@ -24,6 +24,7 @@
       <li>The web version's sixteen HUD layouts, and an editor for them</li>
       <li>Your best lap as a ghost, lap telemetry, and replays from any car</li>
       <li>Races against up to 11 computer drivers, with pit stops, damage, penalties and flags</li>
+      <li>Private rooms to race with friends over the internet</li>
       <li>Any hour of the day, rain and night</li>
       <li>Cars and circuits of an Assetto Corsa you own are converted in the game, for your own use</li>
     </ul>
@@ -57,7 +58,10 @@
     <control>keyboard</control>
     <control>pointing</control>
   </supports>
-  <content_rating type="oars-1.1"/>
+  <!-- Players meet in rooms, without a chat -->
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">mild</content_attribute>
+  </content_rating>
   <releases>
     <release version="@PROJECT_VERSION@" date="2026-12-29">
       <description>

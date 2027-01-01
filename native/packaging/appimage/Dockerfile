@@ -2,14 +2,15 @@
 # Qt's own builds and the libraries AlmaLinux lacks or has too old (its libarchive reads few RAR 4 archives). The versions are the Flatpak's
 FROM almalinux:9
 
-RUN dnf -y install epel-release dnf-plugins-core && dnf config-manager --set-enabled crb && dnf -y install \
+# (A mirror that is too slow is left for another)
+RUN printf 'minrate=200k\ntimeout=15\n' >> /etc/dnf/dnf.conf && dnf -y install epel-release dnf-plugins-core && dnf config-manager --set-enabled crb && dnf -y install \
         gcc-toolset-15-gcc-c++ cmake ninja-build git patchelf file python3-pip pkgconf-pkg-config \
         vulkan-headers vulkan-loader-devel glslang glslang-devel spirv-tools \
         libva libicu-devel libwebp-devel libzstd-devel zlib-devel xz-devel bzip2-devel libvorbis-devel opusfile-devel \
         libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel libXi-devel libXScrnSaver-devel \
         libXtst-devel libxkbcommon-devel libxkbcommon-x11-devel wayland-devel wayland-protocols-devel libdecor-devel \
         mesa-libEGL-devel mesa-libGL-devel mesa-libgbm-devel libdrm-devel alsa-lib-devel pulseaudio-libs-devel \
-        pipewire-devel dbus-devel systemd-devel fontconfig-devel freetype-devel glib2-devel \
+        pipewire-devel openssl-devel dbus-devel systemd-devel fontconfig-devel freetype-devel glib2-devel \
         xcb-util-cursor xcb-util-wm xcb-util-keysyms xcb-util-image xcb-util-renderutil \
     && dnf clean all
 
@@ -27,7 +28,7 @@ RUN source /opt/rh/gcc-toolset-15/enable && mkdir /src && cd /src \
     && build sdlsound -DSDLSOUND_BUILD_STATIC=OFF -DSDLSOUND_BUILD_TEST=OFF -DSDLSOUND_BUILD_DOCS=OFF \
         -DSDLSOUND_DECODER_AIFF=OFF -DSDLSOUND_DECODER_AU=OFF -DSDLSOUND_DECODER_VOC=OFF -DSDLSOUND_DECODER_RAW=OFF -DSDLSOUND_DECODER_SHN=OFF -DSDLSOUND_DECODER_MODPLUG=OFF \
     && fetch libarchive https://github.com/libarchive/libarchive.git 0c48412be2d94afe1859a807ea7896a18d8900bd \
-    && build libarchive -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_WERROR=OFF \
+    && build libarchive -DCMAKE_INSTALL_RPATH='$ORIGIN' -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_WERROR=OFF \
         -DENABLE_OPENSSL=OFF -DENABLE_NETTLE=OFF -DENABLE_CNG=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF -DENABLE_LZ4=OFF -DENABLE_LZO=OFF \
         -DENABLE_LIBB2=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF -DENABLE_PCREPOSIX=OFF -DENABLE_PCRE2POSIX=OFF \
     && fetch meshopt https://github.com/zeux/meshoptimizer.git 9d9890c73011d75920af614485296d1e03e95448 \

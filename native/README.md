@@ -662,7 +662,8 @@ QT_QPA_PLATFORM=xcb build/gcc/app/librecorsa-desktop --self-test
 ```
 
 Under `asan` it ends with a report of some hundred leaked bytes, allocated by OpenSSL, Qt and libraries that were
-unloaded before the check. Look for `lcd::` in it: that would be ours. Under `tsan` it takes longer than its two minutes
+unloaded before the check. Look for `lcd::` in it: that would be ours. With Qt 6.12.1 tens of megabytes more: the pool
+of QML's bindings (`QQmlPropertyCapture`), left behind at the end; while the program runs its memory stays level. Under `tsan` it takes longer than its two minutes
 (`LCD_SELF_TEST_SECONDS=540`) and may not reach its end: the sanitizer's own runtime stops at some new thread
 (`sanitizer_thread_registry.cpp`), Clang's at once and GCC's later. With
 `TSAN_OPTIONS=ignore_noninstrumented_modules=1` it leaves out what Qt and the driver do among themselves.

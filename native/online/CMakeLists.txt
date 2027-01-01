@@ -20,6 +20,12 @@ else()
         GIT_SUBMODULES deps/libjuice deps/usrsctp deps/plog
         EXCLUDE_FROM_ALL SYSTEM)
     FetchContent_MakeAvailable(libdatachannel)
+    if(MINGW)
+        # It is told to go without Windows' min and max, and uses them
+        target_compile_options(usrsctp PRIVATE -UNOMINMAX)
+    endif()
+    # Built into the program, so their licences go with it (packaging/)
+    set(LCD_ONLINE_LICENCES ${libdatachannel_SOURCE_DIR} PARENT_SCOPE)
 endif()
 
 add_library(lcd_online STATIC

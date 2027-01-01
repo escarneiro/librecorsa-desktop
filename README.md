@@ -110,7 +110,9 @@ compared with what the web version gives for the same inputs.
 | 8: racing | Done: qualifying, races with their starts, stops, damage, penalties and flags, and the podium |
 | The rest of the HUD | Done: all sixteen layouts and an editor |
 | 9: laps, replay and career | Under way: kept laps, the ghost, telemetry, the replay with its videos and the career's rounds are done; the career's own cars and circuits are still to come |
-| 10 to 12: full sound, online, more hardware | Later |
+| 10: full sound | Done |
+| 11: online | Private rooms are done; boards, races at set times and accounts are later |
+| 12: more hardware | Later |
 
 ### What works now
 
@@ -120,6 +122,11 @@ compared with what the web version gives for the same inputs.
   standing and rolling starts (by the clutch, if you like), pit stops, damage, track limits, contacts judged, penalties,
   yellow and blue flags and the virtual safety car, with the order and messages on the HUD, and the podium and
   the result at the end.
+- **Racing with friends**: "Multiplayer" on the title screen opens a private room, or joins one by its code: practice,
+  qualifying and races, with computer drivers if you like, race control and spectators. Everybody needs the same version
+  of this program and the same circuit. Players of the web version can't be met, as their cars drive by newer physics. Rooms use
+  LibreCorsa's own server, by its owner's leave; the players' computers then talk to each other directly where they can, so
+  they learn each other's internet address. Settings › Driver takes the address of another server.
 - **Graphics**: a Vulkan 1.3 renderer of its own, with sun shadows, live reflections, working mirrors, tyre smoke and
   marks, any hour of the day and night with headlights, clouds, rain, spray and wipers. Three qualities, the resolution
   and sharpening are in Settings.
@@ -149,7 +156,7 @@ compared with what the web version gives for the same inputs.
 
 ### Not yet
 
-- The career's own cars and circuits, telemetry for dashboards and motion rigs, the other cars' sound, online play, triple screens and VR.
+- The career's own cars and circuits, telemetry for dashboards and motion rigs, online boards and races at set times, triple screens and VR.
 - A macOS build, and a Windows one tried on real computers.
 
 Much of this has been checked by automatic tests more than by people driving: some of it, such as wheels other than the
@@ -163,7 +170,7 @@ On openSUSE (other systems need the same libraries; [native/README.md](native/RE
 ```sh
 sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
     SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel \
-    opusfile-devel libicu-devel libwebp-devel libzstd-devel
+    opusfile-devel libicu-devel libwebp-devel libzstd-devel libopenssl-devel git
 cd native
 cmake --workflow --preset default        # configure, build and run the tests
 build/default/app/librecorsa-desktop

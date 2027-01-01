@@ -119,8 +119,10 @@ struct RtcWire::Link {
 
 RtcWire::RtcWire(std::string certificates)
     : certificates_(std::move(certificates)), mail_(std::make_shared<Mail>()) {
-    // It says what went wrong through its callbacks: nothing on the terminal but what must not happen
-    rtc::InitLogger(rtc::LogLevel::Fatal);
+    // It says what went wrong through its callbacks: nothing on the terminal but what must not happen. Once only:
+    // the threads of an earlier connection read it
+    static std::once_flag quiet;
+    std::call_once(quiet, [] { rtc::InitLogger(rtc::LogLevel::Fatal); });
 }
 
 RtcWire::~RtcWire() = default;

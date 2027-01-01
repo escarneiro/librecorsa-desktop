@@ -15,12 +15,11 @@ commit message.
 
 | Order | Step | Why there |
 | --: | :-- | :-- |
-| **1** | **11.16** Online in the packages, and its whole check | **Next.** No released build has the rooms yet |
-| 2 | **P.4** The next release | Six circuits, sound, career, replay and rooms are waiting for players |
-| 3 | **14.1** V4: whether, and which revision | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
-| 4 | **C.4** to **C.6** The shipped cars, downloads | On the physics that 14.1 chose |
-| 5 | **14.2** and on, if chosen; then **11.12** to **11.15** | The web's boards take only V4 laps since 25 December |
-| 6 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
+| **1** | **P.4** The next release | **Next.** Six circuits, sound, career, replay and rooms are waiting for players |
+| 2 | **14.1** V4: whether, and which revision | It decides how the shipped cars are done and whether the boards are of any use. Ported to V3 first, those cars might be done twice |
+| 3 | **C.5.3** to **C.6** The last two shipped cars, downloads | Under way on V3 (2026-12-31), so it need not wait for 14.1 |
+| 4 | **14.2** and on, if chosen; then **11.12** to **11.15** | The web's boards take only V4 laps since 25 December |
+| 5 | The rest of **15**, then **13** and **12** | By what players ask for; good fillers between large steps: 13.1, 13.3, 13.5, 15.3 |
 
 ## 2. Done
 
@@ -36,7 +35,7 @@ commit message.
 | Mods panel, Settings | Import, convert, switch off; .zip, .7z and .rar; what drives, chosen in Settings | 2026-12-31 |
 | **9** Laps, replay, career | Laps kept, ghosts, telemetry page, replay, clips, flashback, career. Telemetry over UDP moved to 13.1 | 2026-12-31 |
 | **10** Sound | Kerbs, road, sound with a place, other cars, spotter, music | 2026-12-31 |
-| **11** Online, as far as 11.11 | Private rooms with races, computer drivers, race control and spectators, on the web's own room server | 2026-12-31 |
+| **11** Online, as far as 11.11, and 11.16 | Private rooms with races, computer drivers, race control and spectators, on the web's own room server, in the AppImage and the Windows zip too | 2026-12-31 |
 | **15.1** Race control's mended rules | As upstream's of 26 December: a course cut costs at most 30 s, places count only if taken from cars that race, riding a wall costs every 3 s, no passing under the virtual safety car | 2026-12-31 |
 | **C.1** to **C.3** Content | Six circuits that come with the releases, and their credits | 2026-12-31 |
 | **P.1** Packaging | Flatpak, AppImage, Windows zip; `native-0.1.0` and `native-0.2.0` published | 2026-12-29 |
@@ -99,7 +98,6 @@ rooms. The wire format is the same (version 7).
 
 | | Step | Size | Done when |
 | :-- | :-- | :-: | :-- |
-| [ ] | **11.16** The packages with online play, and the milestone's check: cost, memory, hours in a room, sanitizers, made-up messages by the million | M | Two packages meet in a room; clean |
 | [ ] | **11.12** The boards: switches, the driver's key, laps sent and kept back while there is no network, their ghosts (`board-client.ts`, `board-queue.ts`, `leaderboard.ts`). Waits for 14 and the owner | L | A lap driven here stands on a local server's board, and its ghost comes back |
 | [ ] | **11.13** The board's screens and its row in the HUD, time trials (three a week by now, with target times), the weekly challenge, the career's board. Waits as 11.12 | L | Side by side with the web's |
 | [ ] | **11.14** Races at set times, safety rating, splits; since then also Race A, B and C, race weekends and a weekly championship (`race-schedule.ts`, `race-series.ts`, `championship.ts`). Waits as 11.12 | L | A race every two minutes on a local server, driven by two copies |
@@ -214,7 +212,7 @@ driving device. Not planned: what serves phones, touch, browsers or the site, St
 
 ## 7. How we work
 
-1. One step at a time, in the order of section 1. Say "do step 11.16" to start.
+1. One step at a time, in the order of section 1. Say "do step P.4" to start.
 2. Read the reference for that step first, including its header comment and its `verify-*.ts` suite.
 3. Port behaviour before improving it. Fixes that change results go in separate commits.
 4. A step is done when its check passes and has been run, not when the code compiles.

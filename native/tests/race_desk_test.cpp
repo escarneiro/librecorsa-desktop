@@ -7,9 +7,14 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <random>
@@ -250,6 +255,8 @@ struct Party {
             std::erase_if(mail, [this](Letter& letter) {
                 if (letter.at > time)
                     return false;
+                if (overheard)
+                    overheard(*letter.to, letter.event);
                 if (!letter.to->dead)
                     letter.to->wire->say(std::move(letter.event));
                 return true;
@@ -285,6 +292,8 @@ struct Party {
     };
     std::vector<std::unique_ptr<Computer>> all;
     std::vector<Letter> mail;
+    /// Hears all that comes for anybody
+    std::function<void(Computer& to, const net::WireEvent& event)> overheard;
     double time = 0.0;
 };
 
@@ -294,6 +303,112 @@ net::RoomSettings settingsFor(int laps) {
     out.laps = laps;
     return out;
 }
+
+/// Makes what somebody might send who means harm, or whose line does it
+struct Spoiler {
+    std::size_t below(std::size_t n) { return n == 0 ? 0 : dice() % n; }
+
+    /// Where a number, a word or a list begins, and how long it is
+    static std::pair<std::size_t, std::size_t> valueFrom(const std::string& text, std::size_t at) {
+        at = text.find(':', at);
+        if (at == std::string::npos)
+            return {text.size(), 0};
+        at++;
+        if (at < text.size() && text[at] == '"') {
+            const std::size_t end = text.find('"', at + 1);
+            return {at, end == std::string::npos ? text.size() - at : end - at + 1};
+        }
+        return {at, std::min(text.find_first_of(",}]", at), text.size()) - at};
+    }
+
+    std::string spoilt(std::string text, const std::string& other) {
+        static const std::array<std::string, 24> kValues{"0",
+                                                         "-1",
+                                                         "1e999",
+                                                         "-1e308",
+                                                         "1e-320",
+                                                         "9007199254740993",
+                                                         "2147483648",
+                                                         "-2147483649",
+                                                         "0.5",
+                                                         "64",
+                                                         "1000000",
+                                                         "null",
+                                                         "true",
+                                                         "false",
+                                                         "[]",
+                                                         "{}",
+                                                         "[[[[]]]]",
+                                                         "\"\"",
+                                                         "\"peer_1\"",
+                                                         "\"bot_1\"",
+                                                         "\"\\ud800\"",
+                                                         "\"\\u0000x\"",
+                                                         "\"toString\"",
+                                                         "{\"peer\":\"peer_0\"}"};
+        for (std::size_t n = 1 + below(3); n > 0; n--) {
+            if (text.empty())
+                return text;
+            const std::size_t at = below(text.size());
+            switch (below(8)) {
+            case 0:
+                text[at] = static_cast<char>(below(256));
+                break;
+            case 1:
+                text.erase(at, 1 + below(20));
+                break;
+            case 2:
+                text.insert(at, text.substr(below(text.size()), below(200)));
+                break;
+            case 3:
+                text = text.substr(0, at) + other.substr(below(other.size()));
+                break;
+            default: {
+                const auto [from, size] = valueFrom(text, at);
+                if (size > 0)
+                    text.replace(from, size, kValues[below(kValues.size())]);
+            }
+            }
+        }
+        return text;
+    }
+
+    std::vector<std::uint8_t> spoilt(std::vector<std::uint8_t> bytes, const std::vector<std::uint8_t>& other) {
+        static constexpr std::array<double, 10> kValues{
+            std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(), 0.0, -1.0, 1e300, -1e300, 1e-310, 4294967296.0, 1e9};
+        for (std::size_t n = 1 + below(3); n > 0; n--) {
+            if (bytes.empty())
+                return bytes;
+            const std::size_t at = below(bytes.size());
+            const double value = kValues[below(kValues.size())];
+            switch (below(7)) {
+            case 0:
+                bytes.resize(at);
+                break;
+            case 1:
+                bytes.insert(bytes.end(), other.begin() + static_cast<std::ptrdiff_t>(below(other.size())),
+                             other.end());
+                break;
+            case 2:
+                if (at + sizeof value <= bytes.size())
+                    std::memcpy(bytes.data() + at, &value, sizeof value);
+                break;
+            case 3: {
+                const float small = static_cast<float>(value);
+                if (at + sizeof small <= bytes.size())
+                    std::memcpy(bytes.data() + at, &small, sizeof small);
+                break;
+            }
+            default:
+                bytes[at] = static_cast<std::uint8_t>(below(3) == 0 ? 255 : below(256));
+            }
+        }
+        return bytes;
+    }
+
+    std::mt19937 dice;
+};
 
 /// "0 1 2": who came where, by their computers' numbers
 std::string places(const Computer& at) {
@@ -788,6 +903,103 @@ TEST_CASE("race desk: the host judges what two cars have told it of their touch"
     CHECK(party[1].desk->race()->calls().all().size() >= 8);
     CHECK(std::ranges::equal(party[1].desk->race()->calls().all(), party[0].desk->race()->calls().all(), {},
                              &net::Call::number, &net::Call::number));
+}
+
+TEST_CASE("race desk: no message from outside ends the program, or the room") {
+    // LCD_ROOM_RUBBISH=3000000 for a long run, LCD_ROOM_RUBBISH_SEED for another
+    const char* const wanted = std::getenv("LCD_ROOM_RUBBISH");
+    const char* const seed = std::getenv("LCD_ROOM_RUBBISH_SEED");
+    const long most = wanted != nullptr ? std::atol(wanted) : 30'000;
+    Spoiler spoiler{.dice = std::mt19937(seed != nullptr ? static_cast<unsigned>(std::atoi(seed)) : 1U)};
+    long sent = 0;
+    for (int round = 0; sent < most; round++) {
+        Party party(3);
+        net::RoomSettings settings = settingsFor(1);
+        settings.computerDrivers = round % 3;
+        settings.start = round % 2 == 0 ? net::StartKind::Rolling : net::StartKind::Standing;
+        settings.rules.emplace();
+        settings.rules->stewards = true;
+        settings.rules->penalties = true;
+        settings.watchDelay = round % 4 == 0 ? 15 : 0;
+        party[0].room->settle(settings);
+        party[0].room->setDirector("peer_1", true);
+        if (round % 5 == 4)
+            party[0].room->startQualifying();
+        else
+            party[0].room->start();
+        // What was really said is what the rest is made from
+        std::vector<net::wire::PeerText> words;
+        std::vector<net::wire::PeerBytes> cars;
+        party.overheard = [&](Computer&, const net::WireEvent& event) {
+            if (const auto* said = std::get_if<net::wire::PeerText>(&event)) {
+                if (words.size() < 3000)
+                    words.push_back(*said);
+                else
+                    words[spoiler.below(words.size())] = *said;
+            } else if (const auto* car = std::get_if<net::wire::PeerBytes>(&event)) {
+                if (cars.size() < 1000)
+                    cars.push_back(*car);
+                else
+                    cars[spoiler.below(cars.size())] = *car;
+            }
+        };
+        party.go(4.0);
+        REQUIRE(!words.empty());
+        party[1].desk->touched("peer_1", "peer_0", 5.0);
+        party[1].desk->wave({.kind = net::RaceFlagKind::FullCourseYellow, .limitKmh = 80});
+        party[1].desk->direct("peer_2", {.kind = net::CallKind::TimePenalty, .seconds = 5});
+        // The third one sends rubbish, and so do a server and the host. As much as is listened to: a link that
+        // says more in a second isn't heard
+        const auto send = [&](Computer& to, const std::string& link, bool text) {
+            if (text) {
+                const std::string said = spoiler.spoilt(words[spoiler.below(words.size())].text,
+                                                        words[spoiler.below(words.size())].text);
+                if (spoiler.below(6) == 0)
+                    to.wire->say(net::wire::SocketText{said});
+                else
+                    to.wire->say(net::wire::PeerText{link, said});
+            } else if (!cars.empty()) {
+                const auto bytes = spoiler.spoilt(cars[spoiler.below(cars.size())].bytes,
+                                                  cars[spoiler.below(cars.size())].bytes);
+                if (spoiler.below(6) == 0)
+                    to.wire->say(net::wire::SocketBytes{bytes});
+                else
+                    to.wire->say(net::wire::PeerBytes{link, bytes});
+            }
+            sent++;
+        };
+        for (int i = 0; i < 1200 && sent < most; i++) {
+            for (const bool text : {true, false, false, false}) {
+                send(party[0], "room_guest_" + party[2].token, text);
+                send(party[1 + spoiler.below(2)], "room_host", text);
+            }
+            party.go(0.06);
+        }
+        // A host who was lied to still has a room, in which others race to the end
+        party.overheard = {};
+        party[0].room->end();
+        party.go(1.0);
+        REQUIRE(party[0].room->isHost());
+        REQUIRE(party[0].room->lobby());
+        CHECK(party[0].room->lobby()->players.size() <= 3);
+        party[0].room->removePlayer("peer_2");
+        party[2].dead = true;
+        party.all.push_back(std::make_unique<Computer>(3, 9000.0));
+        party[3].speed = 60.0;
+        party.join(party[3]);
+        party.go(2.0);
+        settings = settingsFor(1);
+        party[0].room->settle(settings);
+        party[0].room->startRace();
+        party.go(3.0);
+        REQUIRE(party[0].desk->race() != nullptr);
+        // (A minute longer for whoever was led to believe that it is over)
+        for (int i = 0; i < 240 && !(party[0].desk->state() != nullptr && party[0].desk->state()->closed); i++)
+            party.go(1.0);
+        CHECK(party[0].race().closed);
+        CHECK(std::ranges::any_of(party[3].desk->race()->drivers(),
+                                  [](const auto& driver) { return driver.peer == "peer_3"; }));
+    }
 }
 
 TEST_CASE("race desk: a race on another circuit isn't for this car") {
