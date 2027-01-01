@@ -119,9 +119,10 @@ void MfdModel::follow() {
     showSummary();
 }
 
-void MfdModel::setTuner(const GarageTuner& tuner) {
+void MfdModel::setTuner(const GarageTuner& tuner, const MotorSteps& motor) {
     tuner_ = tuner;
-    std::vector<CarDial> dials = carDials(tuner_, true);
+    motor_ = motor;
+    std::vector<CarDial> dials = carDials(tuner_, true, motor_);
     if (dials != dials_) {
         dials_ = std::move(dials);
         dialsShown_.clear();
@@ -313,7 +314,7 @@ void MfdModel::turn(int row, int way) {
         return;
     const CarDial dial = dials_[static_cast<std::size_t>(row)];
     if (dial != CarDial::Preset) {
-        if (const auto patch = dialStep(tuner_, dial, way))
+        if (const auto patch = dialStep(tuner_, dial, way, motor_))
             hooks_.turn(*patch);
         return;
     }
@@ -478,7 +479,7 @@ void MfdModel::showValues() {
     const auto at = matchingPreset(presets, tuner_);
     QVariantList now;
     for (const CarDial dial : dials_) {
-        const DialFill fill = dialFill(tuner_, dial);
+        const DialFill fill = dialFill(tuner_, dial, motor_);
         const bool preset = dial == CarDial::Preset;
         now.append(QVariantMap{
             {"text",

@@ -83,7 +83,7 @@ public:
     /// They changed, by whomever
     void follow();
     /// The car's dials as they are now; another car's too
-    void setTuner(const GarageTuner& tuner);
+    void setTuner(const GarageTuner& tuner, const MotorSteps& motor);
     /// Each frame of a drive
     /// @param runId, nowMs, drivers as HudModel::update's
     /// @param best where the best lap was when, on a lap of `lapLength`
@@ -168,6 +168,7 @@ private:
     MfdNav nav_{.folded = true};
     bool radarSheet_ = false;
     GarageTuner tuner_{};
+    MotorSteps motor_;
     std::vector<CarDial> dials_;
     /// Working now
     bool traction_ = false;

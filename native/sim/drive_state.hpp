@@ -70,6 +70,17 @@ struct ChassisReading {
     bool wall = false;
 };
 
+/// A hybrid's electric motor and its battery, as the web version's telemetry has them
+struct MotorReading {
+    /// Of the battery (percent)
+    double charge = 0.0;
+    /// kW: below 0 it charges the battery
+    double power = 0.0;
+    double rpm = 0.0;
+    /// It drives alone, the engine off
+    bool alone = false;
+};
+
 struct DriveState {
     CarPose pose;
     /// Where and how it moves along the circuit
@@ -135,6 +146,7 @@ struct DriveState {
     double shaftTorque = 0.0;
     /// What a boost gauge shows: the air's pressure is 1 bar
     double boostBar = 1.0;
+    std::optional<MotorReading> motor;
     /// How far each wheel is pressed up from rest, to a hundredth of a mm (mm)
     std::array<double, kWheels> travels{};
     /// How fast each wheel's suspension is compressed (m/s)

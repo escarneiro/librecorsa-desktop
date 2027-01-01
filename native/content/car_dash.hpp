@@ -2,6 +2,7 @@
 
 #include "content/car_driver.hpp"
 #include "content/car_lamps.hpp"
+#include "content/car_look.hpp"
 #include "content/dash_page.hpp"
 #include "content/gt3_dash.hpp"
 #include "content/model.hpp"
@@ -19,16 +20,19 @@ namespace lcd {
 /// (`revLeds`) and warning lamps, the texts of its digital dash (`digitalItems`), the figures of its odometer
 /// (`extFx.odometers`) and its steering wheel's screen. As the web's `ported-wheel-dash.ts` and
 /// `car-ext-displays.ts` have them, but for the odometer, which there covers the whole dial. And the dashes
-/// of the GT3 cars that come with the game, known by their materials' names (`gt3-dash-display.ts`). Not
+/// of the GT3 cars that come with the game, known by their materials' names (`gt3-dash-display.ts`), and its
+/// prototype's page in the steering wheel. Not
 /// ported: the head units and race dashes of CSP's scripts (`extFx.displays`), the baked dashes of hosted
 /// cars.
 class CarDash {
 public:
     CarDash() = default;
-    /// Gives the model the screens' pictures, and nodes and meshes for those that are on none of its own: what it has
-    /// keeps its place, the new things come last
+    /// Gives the model the screens' pictures, and nodes and meshes for those that are on none of its own:
+    /// what it has keeps its place, the new things come last
     /// @param revLights CarData::revLights
-    CarDash(Model& model, const std::array<double, 2>& revLights);
+    /// @param onWheel a prototype's page in its steering wheel, or null
+    CarDash(Model& model, const std::array<double, 2>& revLights,
+            const CarLook::WheelPage* onWheel = nullptr);
 
     /// A screen whose picture changes in this frame
     struct Change {

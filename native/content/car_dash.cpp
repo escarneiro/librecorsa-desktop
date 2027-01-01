@@ -255,7 +255,7 @@ bool laidFacing(MeshPart& part) {
 
 } // namespace
 
-CarDash::CarDash(Model& model, const std::array<double, 2>& revLights)
+CarDash::CarDash(Model& model, const std::array<double, 2>& revLights, const CarLook::WheelPage* lcd)
     : revLights_(revLights), blinkRpm_(std::numeric_limits<double>::infinity()) {
     const ThreeTree tree = threeTree(model, "car");
     const Json notes = carNotes(model, tree);
@@ -561,7 +561,7 @@ CarDash::CarDash(Model& model, const std::array<double, 2>& revLights)
         if (at.top == *wheel)
             onWheel.push_back(at.object);
 
-    const auto materialNamed = [&](std::size_t o, const char* name) {
+    const auto materialNamed = [&](std::size_t o, const std::string& name) {
         const std::optional<Place> place = partOf(o);
         return place && pieceOf(*place).material && model.materials[*pieceOf(*place).material].name == name;
     };
@@ -583,6 +583,25 @@ CarDash::CarDash(Model& model, const std::array<double, 2>& revLights)
             for (const std::size_t o : onWheel)
                 if (materialNamed(o, "wheel_lcd"))
                     changed(*partOf(o)).indices.clear();
+        }
+    }
+
+    const auto pageOn = lcd == nullptr ? onWheel.end() : std::ranges::find_if(onWheel, [&](std::size_t o) {
+        return materialNamed(o, lcd->screen);
+    });
+    if (pageOn != onWheel.end() && !dash_) {
+        const Place place = *partOf(*pageOn);
+        MeshPart laid = pieceOf(place);
+        if (!model.materials[*laid.material].unlit && laidAlong(laid, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0})) {
+            const auto [texture, material] = screenOf(model.materials[*laid.material], DashLayout::Lmdh);
+            laid.material = material;
+            laid.geometry.clear();
+            changed(place) = std::move(laid);
+            dash_ = DashScreen{DashLayout::Lmdh, texture, place};
+            for (const std::string& name : lcd->hides)
+                for (const std::size_t o : onWheel)
+                    if (materialNamed(o, name))
+                        changed(*partOf(o)).indices.clear();
         }
     }
 

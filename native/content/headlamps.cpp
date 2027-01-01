@@ -129,6 +129,13 @@ bool isNoTailLamp(const std::string& name) {
         std::regex::icase | std::regex::optimize);
     return hasWord(name, kNames);
 }
+/// The lights of its buttons and its screen are no lamps of the car's
+bool onSteeringWheel(const Model& model, std::size_t node) {
+    for (std::optional<std::size_t> at = node; at; at = model.nodes[*at].parent)
+        if (model.nodes[*at].name == "STEER" || model.nodes[*at].name == "STEER_BASE")
+            return true;
+    return false;
+}
 bool isCover(const std::string& name) {
     static const std::regex kNames("(?:light|lamp)s?_?(?:glass|lens|cover)|lens",
                                    std::regex::icase | std::regex::optimize);
@@ -406,7 +413,7 @@ Headlamps::Headlamps(const Model& model, const CarLamps& lamps, const std::strin
             place(foundRear, box.low.z);
 
         const std::size_t node = *mesh.node;
-        if (material.unlit || lamps.lights(node, mesh.part))
+        if (material.unlit || lamps.lights(node, mesh.part) || onSteeringWheel(model, node))
             continue;
         const bool front = (!atBack && (isHeadlamp(material.name) || isHeadlamp(mesh.name))) ||
                            (atFront && !isNoHeadlamp(material.name) && !isNoHeadlamp(mesh.name) &&

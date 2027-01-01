@@ -1,9 +1,9 @@
 /**
  * The web version's in-car menu (the MFD), for `tests/mfd_test.cpp` (input/mfd, input/extra_switches) and
  * `tests/tuner_presets_test.cpp` (content/tuner_presets, the presets in the settings file): made-up cars' dials with
- * their steps, bars and texts; runs of presses; buttons held and let go, frame by frame; typed characters; a car's
- * extra switches; presets, whole and broken; and the Pit tab's presses and plans. Cars with a battery or an electric
- * motor are left out. From the repository's root:
+ * their steps, bars and texts (those of hybrids in a list of their own); runs of presses; buttons held and let go, frame by frame; typed characters; a car's
+ * extra switches; presets, whole and broken; and the Pit tab's presses and plans. Cars whose
+ * battery has modes are left out. From the repository's root:
  *
  *   npx tsx native/tools/mfd-reference.ts > native/tests/mfd_reference.json
  */
@@ -37,6 +37,7 @@ const text = {
   custom: words.mfd.car.custom,
   engineMaps: [maps.quali, maps.race, maps.smooth, maps.lean, maps.wet],
   tx: (key: string, values: Record<string, unknown>) => {
+    if (key === "car.kw") return words.mfd.car.kw.replace("{kw}", String(values.kw));
     if (key !== "car.map") throw new Error(key);
     return words.mfd.car.map.replace("{map}", String(values.map)).replace("{name}", String(values.name));
   },
@@ -248,4 +249,26 @@ const keptPlans = Array.from({ length: 80 }, (_, i) => {
 // As with the GT-Like layout, which adds a sheet
 navRuns.push(...navRunsOf(12, ["rel", "stnd", "tyre", "radar"]));
 
-console.log(JSON.stringify({ tool: `mfd-reference.ts with Node ${process.versions.node}`, words: words.mfd.car.dials, cars, navRuns, buttonRuns, typed, labels, switchRuns, usual: DEFAULT_LIVE_TUNER_PRESETS, files, pitRuns, planRuns, keptPlans }));
+// A hybrid's two dials go by the car's own steps
+const hybrids = Array.from({ length: 80 }, (_, i) => {
+  const t = tuner();
+  const steps = () => (chance(0.15) ? pick([[], [120]]) : Array.from({ length: whole(2, 6) }, () => whole(0, 20) * 10).sort((a, b) => a - b).filter((s, k, all) => s !== all[k - 1]));
+  t.motorDeployStepsKw = i === 0 ? [0, 50, 90] : steps();
+  t.regenStepsKw = i === 0 ? [0, 50, 100, 150] : steps();
+  const at = (of: number[]) => (of.length && chance(0.8) ? pick(of) : chance(0.1) ? 33.5 : whole(0, 220));
+  t.motorDeployKw = at(t.motorDeployStepsKw);
+  t.regenKw = at(t.regenStepsKw);
+  return {
+    tuner: { ...dialsOf(t), motorDeployKw: t.motorDeployKw, regenKw: t.regenKw },
+    steps: [t.motorDeployStepsKw, t.regenStepsKw],
+    presets: true,
+    dials: carDials(t, 4).map((d) => ({
+      ...d,
+      steps: [dialStep(t, d.id, -1), dialStep(t, d.id, 1)],
+      fill: dialFill(t, d.id),
+      text: d.id === "mps" ? "" : dialText(d.id, t, text, null),
+    })),
+  };
+});
+
+console.log(JSON.stringify({ hybrids, tool: `mfd-reference.ts with Node ${process.versions.node}`, words: words.mfd.car.dials, cars, navRuns, buttonRuns, typed, labels, switchRuns, usual: DEFAULT_LIVE_TUNER_PRESETS, files, pitRuns, planRuns, keptPlans }));

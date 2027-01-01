@@ -9,7 +9,7 @@
  */
 import * as THREE from "three";
 import { setCabinBacklight } from "../../src/lib/render/cabin-backlight";
-import { Gt3DashDisplay } from "../../src/lib/render/gt3-dash-display";
+import { createLmdhWheelScreen, Gt3DashDisplay } from "../../src/lib/render/gt3-dash-display";
 import type { CarTelemetry } from "../../src/types/f1";
 
 let seed = 20261231;
@@ -46,11 +46,15 @@ class Context {
   units: number[] = [];
   constructor(readonly canvas: Canvas) {}
   setTransform(a: number, _b: number, _c: number, d: number) { this.units = [this.canvas.width / a, this.canvas.height / d]; }
-  private size() { return Number(/^bold (\d+)px Arial, Helvetica, sans-serif$/.exec(this.font)![1]); }
+  /** In whole pixels, as the port has its letters */
+  private size() { return Number(/^bold (\d+)(?:\.\d+)?px Arial, Helvetica, sans-serif$/.exec(this.font)![1]); }
   measureText(words: string) { return { width: words.length * this.size() * 0.6 }; }
   fillRect(x: number, y: number, w: number, h: number) {
     if (x === 0 && y === 0 && w === this.units[0] && h === this.units[1]) { this.canvas.page = []; this.canvas.draws++; }
-    this.canvas.page.push([x, y, w, h, coloured(this.fillStyle)]);
+    // Half black goes over the rectangle before it, which the port mixes itself
+    const over = /^rgba\(0,0,0,([\d.]+)\)$/.exec(this.fillStyle);
+    const before = over && (this.canvas.page.filter((s) => (s as unknown[]).length === 5).at(-1) as [number, number, number, number, number[]])[4];
+    this.canvas.page.push([x, y, w, h, before ? before.map((c) => Math.round(c * (1 - Number(over![1])))) : coloured(this.fillStyle)]);
   }
   strokeRect(x: number, y: number, w: number, h: number) {
     const wide = this.lineWidth, half = wide / 2, c = coloured(this.strokeStyle);
@@ -92,10 +96,11 @@ const lensColours = (mesh: THREE.Mesh) => {
   });
 };
 
-const cars = Array.from({ length: 12 }, (_, n) => {
-  const kind = (["amg", "lc", "bmw"] as const)[n % 3];
+// Three of each, and then the prototype's steering wheel
+const cars = Array.from({ length: 16 }, (_, n) => {
+  const kind = n >= 12 ? "lmdh" : (["amg", "lc", "bmw"] as const)[n % 3];
   const body = new THREE.Group();
-  body.name = "BODY";
+  body.name = kind === "lmdh" ? "STEER" : "BODY";
   body.position.set(round(within(-0.1, 0.1)), 0, round(within(-0.1, 0.1)));
   const parts: { material: string; place: number[]; triangles: Triangles }[] = [];
   const meshes: THREE.Mesh[] = [];
@@ -120,6 +125,9 @@ const cars = Array.from({ length: 12 }, (_, n) => {
     add("MI_Mercedes_AMG_GT3_Evo_Interactive_Lights", [0, 0, 0], many(...lenses.sort(() => random() - 0.5)));
   } else if (kind === "lc") {
     add("dash_lcd_page", [0, 0, 0], sheet(whole(1, 3), 1, 0.128, 0.096, new THREE.Vector3(0.36, 0.8, 0.3), lean, [0, 0, 1, 1]));
+  } else if (kind === "lmdh") {
+    add("light_004", [0, 0, 0], sheet(whole(1, 4), whole(1, 3), 0.1016, 0.066, new THREE.Vector3(0.01, 0.03, -0.04), lean, [0, 0, 1, 1]));
+    add("light_006", [0, 0, 0], sheet(1, 1, 0.01, 0.066, new THREE.Vector3(0.05, 0.03, -0.041), lean, [0, 0, 1, 1]));
   } else {
     const place = [round(within(-0.05, 0.05)), 0.01, 0];
     const at = (x: number, y: number, z: number) => new THREE.Vector3(x - place[0], y - place[1], z - place[2]);
@@ -135,7 +143,7 @@ const cars = Array.from({ length: 12 }, (_, n) => {
   root.updateMatrixWorld(true);
   const revLights: [number, number] = [round(within(5000, 6500), 0), round(within(6600, 8600), 0)];
   setCabinBacklight(90);
-  const dash = new Gt3DashDisplay(root, revLights);
+  const dash = kind === "lmdh" ? createLmdhWheelScreen(body, revLights)! : new Gt3DashDisplay(root, revLights);
 
   const overlay = root.getObjectByName("LIVE_DASH_SCREEN") as THREE.Mesh | undefined;
   const screen = overlay ?? meshes[1];
@@ -170,21 +178,24 @@ const cars = Array.from({ length: 12 }, (_, n) => {
       window: [75, 100], tc, abs, map, bias, tcWorks: chance(0.3), absWorks: chance(0.3), race, damage,
       call: chance(0.15) ? { kind: oneOf(CALLS), text: oneOf(WORDS) } : null,
     };
+    const motor = kind !== "lmdh" ? {} : {
+      wear: [0, 1, 2, 3].map(() => round(within(-5, 110))), charge: round(within(-2, 103)), motorKw: chance(0.2) ? round(within(-3, 3)) : round(within(-200, 200)),
+    };
     const swapped = <T,>([fl, fr, rl, rr]: T[]) => [fr, fl, rr, rl];
     const before = canvas.draws;
     dash.update({
-      ...t, tireTempsC: t.tyres, tireOptimalTempC: t.window, liveTuner: { tcLevel: tc, absLevel: abs, engineMap: map, brakeBiasPct: bias },
+      ...t, tireWearPct: motor.wear, ersBatteryPercent: motor.charge, mgukPowerKw: motor.motorKw, tireTempsC: t.tyres, tireOptimalTempC: t.window, liveTuner: { tcLevel: tc, absLevel: abs, engineMap: map, brakeBiasPct: bias, ersMode: "RAC" },
       f12026: { tcActive: t.tcWorks, absActive: t.absWorks }, trackLimits: { message: t.call },
       race: race ? { ...race, damage: damage ? { ...damage, suspension: swapped(damage.suspension), punctured: swapped(damage.punctured) } : undefined } : undefined,
       practiceDamage: damage && !race ? { ...damage, suspension: swapped(damage.suspension), punctured: swapped(damage.punctured) } : undefined,
     } as unknown as CarTelemetry, now, { deltaMs: t.deltaMs });
     return {
-      seconds, car: t, page: canvas.draws > before ? canvas.page.map((s) => (s as unknown[]).map((v) => (typeof v === "number" ? round(v, 4) : v))) : null,
+      seconds, car: { ...t, ...motor }, page: canvas.draws > before ? canvas.page.map((s) => (s as unknown[]).map((v) => (typeof v === "number" ? round(v, 4) : v))) : null,
       lights: lights ? lensColours(lights) : null,
     };
   });
   return {
-    revLights, body: body.position.toArray(), parts, size: [canvas.width, canvas.height], overlay: Boolean(overlay),
+    kind, revLights, body: body.position.toArray(), parts, size: [canvas.width, canvas.height], overlay: Boolean(overlay),
     at: Array.from(geometry.getAttribute("position").array as Float32Array), uv: Array.from(geometry.getAttribute("uv").array as Float32Array),
     glow: material.emissiveIntensity, frames,
   };

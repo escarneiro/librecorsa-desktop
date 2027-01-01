@@ -531,6 +531,8 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
         b.stalled = in.stalled;
         b.shaftSpeed = in.shaftSpeed;
         b.shaftTorque = in.shaftTorque;
+        b.motorPower = in.motorPower;
+        b.motorRpm = in.motorRpm;
         bank->update(b, dt);
     }
 
@@ -603,8 +605,7 @@ void CarSound::update(const CarSoundInputs& in, double seconds) {
     const double speedMs = js::max(0.0, in.speedKmh / 3.6);
     const double u2 = speedMs * speedMs;
     if (synthVoices) {
-        // (The web adds the electric machine's power here, times 1.1: none on these cars)
-        const double axleFreq = 320.0 + speedMs * 16.5;
+        const double axleFreq = 320.0 + speedMs * 16.5 + std::abs(in.motorPower) * 1.1;
         const double axleAmp = clamp(
             0.022 * std::sqrt(speedMs * 0.05) * (0.45 + 0.55 * std::abs(in.throttle - in.brake)), 0.0, 0.028);
         axleOsc_->frequency.setTarget(static_cast<float>(axleFreq), now, tau);

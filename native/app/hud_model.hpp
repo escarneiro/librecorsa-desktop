@@ -66,6 +66,8 @@ class HudModel : public QObject {
     Q_PROPERTY(double fullRevs READ fullRevs NOTIFY changed)
     Q_PROPERTY(double rpmBar READ rpmBar NOTIFY changed)
     Q_PROPERTY(QColor rpmColor READ rpmColor NOTIFY changed)
+    /// A hybrid's battery, in the revs' place: charge, bar, colour, word, wordColour; empty for other cars
+    Q_PROPERTY(QVariantMap energy READ energy NOTIFY changed)
     Q_PROPERTY(QString lapClock READ lapClock NOTIFY changed)
     Q_PROPERTY(bool lapInvalid READ lapInvalid NOTIFY changed)
     /// The clock's tag, upper case, and its colour
@@ -332,6 +334,7 @@ public:
     double fullRevs() const { return revRange_[1]; }
     double rpmBar() const { return r_.rpmBar; }
     QColor rpmColor() const { return colour(r_.rpmTone); }
+    QVariantMap energy() const;
     QString lapClock() const { return text(r_.lapClock); }
     bool lapInvalid() const { return r_.lapInvalid; }
     QString tag() const;
@@ -530,6 +533,8 @@ private:
     hud::BladeReadings r_;
     hud::WrongWayWatch wrongWayWatch_;
     hud::FuelUse fuelUse_;
+    hud::HeldEnergy energy_;
+    std::optional<std::uint64_t> energyRun_;
     hud::LowFuelWatch lowFuelWatch_;
     bool wrongWay_ = false;
     std::optional<hud::LowFuelWatch::Notice> lowFuel_;

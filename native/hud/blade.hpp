@@ -14,7 +14,25 @@
 namespace lcd::hud {
 
 /// The palette's colours by meaning (`globals.css`, `palette.css`)
-enum class Tone { Chalk, Slate, Gain, Loss, Best, Caution, Red, Green, Yellow, Shift };
+enum class Tone { Chalk, Slate, Gain, Loss, Best, Caution, Red, Green, Yellow, Shift, Info };
+
+/// What a hybrid's battery is doing (the web's `ErsState`, without the modes that no car here has yet)
+enum class EnergyState { Neutral, Deploy, Braking, LiftCoast, SuperClip, Trickle, Clipped };
+/// @param power the electric motor's (kW, below 0 when it charges)
+/// @param throttle, brake the pedals, 0 to 1
+EnergyState energyStateOf(double power, double throttle, double brake, double speedKmh);
+
+/// The state held for a moment, so that one frame between two others doesn't flicker
+class HeldEnergy {
+public:
+    EnergyState update(EnergyState now, double milliseconds);
+    void reset() { shown_.reset(); }
+
+private:
+    std::optional<EnergyState> shown_;
+    EnergyState next_ = EnergyState::Neutral;
+    double since_ = 0.0;
+};
 
 /// The car and its lap, as the HUD reads them (the web's telemetry)
 struct BladeInputs {
@@ -65,6 +83,14 @@ struct BladeInputs {
     bool tractionCuts = false;
     bool absCuts = false;
 
+    /// A hybrid's
+    struct Energy {
+        /// Percent
+        double charge = 0.0;
+        EnergyState state = EnergyState::Neutral;
+    };
+    std::optional<Energy> energy;
+
     /// In a race against others
     struct Race {
         /// The best lap of anybody in it (ms)
@@ -105,6 +131,18 @@ struct BladeReadings {
     /// The bar under it, 0 to 1, and its colour
     double rpmBar = 0.0;
     Tone rpmTone = Tone::Chalk;
+
+    /// A hybrid's battery: percent, its bar from 0 to 1, and a word for what it is doing, or none
+    struct Energy {
+        std::string charge;
+        double bar = 0.0;
+        Tone tone = Tone::Info;
+        std::string word;
+        Tone wordTone = Tone::Info;
+
+        bool operator==(const Energy&) const = default;
+    };
+    std::optional<Energy> energy;
 
     /// The lap timing: the running lap's clock, in the loss colour when the lap won't count
     std::string lapClock;

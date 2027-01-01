@@ -495,6 +495,14 @@ void HudModel::update(const DriveState& car, std::uint64_t runId, double nowMs, 
     in.engineMap = dialAt(TunerDial::EngineMap).value_or(1.0);
     in.tractionCuts = car.traction < 0.98;
     in.absCuts = car.brakes < 0.98;
+    if (energyRun_ != runId) {
+        energyRun_ = runId;
+        energy_.reset();
+    }
+    if (car.motor)
+        in.energy = {car.motor->charge,
+                     energy_.update(
+                         hud::energyStateOf(car.motor->power, car.throttle, car.brake, in.speedKmh), nowMs)};
     if (const RaceState* race = car.race.get()) {
         hud::BladeInputs::Race& r = in.race.emplace();
         for (const RaceState::Standing& entry : race->order)
@@ -992,9 +1000,21 @@ QColor HudModel::colour(hud::Tone tone) {
     case hud::Tone::Yellow:
         return QColor(0xff, 0xb3, 0x00);
     case hud::Tone::Shift:
+    case hud::Tone::Info:
         break;
     }
     return QColor(0x00, 0xe5, 0xff);
+}
+
+QVariantMap HudModel::energy() const {
+    if (!r_.energy)
+        return {};
+    const hud::BladeReadings::Energy& e = *r_.energy;
+    return {{"charge", text(e.charge)},
+            {"bar", e.bar},
+            {"colour", colour(e.tone)},
+            {"word", text(e.word)},
+            {"wordColour", colour(e.wordTone)}};
 }
 
 QVariantMap HudModel::beside() const {

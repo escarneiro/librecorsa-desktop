@@ -74,6 +74,9 @@ lcd::CarSoundInputs inputsOf(const Json& f) {
     for (std::size_t i = 0; i < 4; i++)
         in.wheelSurfaces[i] = f.contains("wheelSurfaces") ? named(f.at("wheelSurfaces")[i]) : in.surface;
     in.kerbVolume = f.value("kerbVolume", 1.0);
+    in.motorPower = f.value("mguKw", 0.0);
+    in.motorRpm = f.value("mguRpm", in.rpm);
+    in.stalled = in.stalled || f.value("iceOff", false);
     in.along = f.at("along");
     in.brakeBiasPct = f.value("brakeBiasPct", 56.0);
     in.inside = f.at("interior");
@@ -272,7 +275,7 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
     // Every part the web version reads: those it plays for the player's car are played, the others read past
     const std::string whole = "{" + engine + R"(,
         "source": "made up", "loopSeconds": 2, "silentEvents": [], "limiterParamEffect": {}, "engineFront": [],
-        "throttleGainFront": {}, "cone": {}, "mgu": {}, "granular": {"tracks": []},
+        "throttleGainFront": {}, "cone": {}, "mgu": {"file": "m.ogg", "baseRpm": 7000, "fullKw": 50, "gain": {"int": 0.4}}, "granular": {"tracks": []},
         "turbo": [{"file": "t.ogg", "layer": "on", "boost": 1.2}],
         "transmission": [{"file": "g.ogg", "layer": "on", "drivetrainSpeed": 70, "gain": [[0, 1]],
                           "eq": [{"db": [0, -3, 2], "hz": [400, 3000], "slope": 1}]}],
@@ -290,6 +293,12 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
         "lift": {"popMinRpm": 6000, "crackleMinRpm": 6500, "downshiftPopChance": 0.4}, "limiterRetriggerS": 0.7})";
     const lcd::SoundBankManifest read = lcd::readBankManifest(whole);
     CHECK(read.turbo.size() == 1);
+    CHECK(read.motor->baseRpm == 7000.0);
+    CHECK(read.motor->fullPower == 50.0);
+    CHECK(read.motor->view == std::array<double, 2>{1.0, 0.4});
+    CHECK(
+        refusal("{" + engine + R"(, "mgu": {"file": "m.ogg", "fullKw": 0}})").find("mgu.baseRpm: missing") !=
+        std::string::npos);
     CHECK(read.transmission.at(0).eq.at(0).db[1] == -3.0);
     CHECK(read.transmissionMix->view == std::array<double, 2>{0.0, 2.0});
     CHECK(read.transmissionMix->maxSpeed == 250.0);
@@ -339,8 +348,8 @@ TEST_CASE("a sound bank's manifest is read, or refused naming what is wrong") {
           "numbers");
     // Sweeps without one are none
     CHECK(!read.granular);
-    CHECK(read.files() ==
-          std::vector<std::string>{"a.ogg", "b.ogg", "c.ogg", "g.ogg", "p.ogg", "r.ogg", "s.ogg", "t.ogg", "w.ogg"});
+    CHECK(read.files() == std::vector<std::string>{"a.ogg", "b.ogg", "c.ogg", "g.ogg", "m.ogg", "p.ogg",
+                                                   "r.ogg", "s.ogg", "t.ogg", "w.ogg"});
     CHECK(read.engineFiles() == std::vector<std::string>{"a.ogg", "a.ogg"});
 
     const lcd::SoundBankManifest swept = lcd::readBankManifest("{" + engine + R"(, "granular": {

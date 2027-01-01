@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { HudLiveDerived } from "../../src/components/hud/hot-hud-writer";
 import { BladeHud } from "../../src/components/hud/styles/BladeHud";
 import { I18nProvider } from "../../src/i18n/I18nProvider";
 import { F12026CarSim } from "../../src/lib/sim/f12026-car/F12026CarSim";
@@ -300,6 +301,39 @@ function cellsCase(i: number): number[] {
   return textOf(line);
 }
 
+/** A hybrid's energy cell: its name, charge, word and bar */
+function energyCase(i: number): number[] {
+  const t = {
+    ...BASE,
+    ersBatteryPercent: chance(0.1) ? [0, 9.99, 10, 19.99, 20, 100][Math.floor(within(0, 6))] : within(-3, 104),
+    mgukPowerKw: chance(0.3) ? within(-8, 8) : within(-250, 250),
+    throttle: chance(0.4) ? 1 : within(0, 1) * (chance(0.3) ? 0.15 : 1),
+    brake: chance(0.5) ? 0 : within(0, 0.3),
+    speedKmh: within(0, 300),
+    f12026: { ...BASE.f12026, hasErs: true },
+  } as CarTelemetry;
+  const props = { t, deltaS: null, map: MAP, revRange: [4000, 6000], lapInvalid: false };
+  const html = renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(BladeHud, props as never))).replace(/<!-- -->/g, "");
+  const cell = one(html, /text-lc-info">([^<]*)<\/span><div class="mt-\[7px\][^>]*><span class="[^"]*text-\[27px\]">([^<]*)<\/span><span class="[^"]*">%<\/span><span class="ml-auto[^>]*>(.*?)<\/span><\/div><div aria-hidden="true"[^>]*><i class="[^"]*" style="background-color:var\(--color-lc-(\w+)\);transform:scaleX\(([^)]*)\)/);
+  const word = /<span class="([^"]*)">([^<]*)/.exec(cell[3]);
+  const line = [cell[1], cell[2], word ? word[2] : "", word ? (word[1].includes("bg-lc-info") ? "info" : toneOf(word[1])) : "", cell[4], cell[5]].join("|");
+  if (process.env.BLADE_LINES) console.error(`${i} ${line}`);
+  return textOf(line);
+}
+/** The word is held for a moment */
+function heldCase(): number[] {
+  const live = new HudLiveDerived();
+  const names = ["neutral", "deploy", "braking", "liftCoast", "superclip", "trickle", "clipped"];
+  let now = within(0, 1000);
+  let [mgukPowerKw, throttle, brake] = [0, 0, 0];
+  return Array.from({ length: 60 }, () => {
+    now += within(5, 120);
+    if (chance(0.4)) [mgukPowerKw, throttle, brake] = [[-90, 0, 90][Math.floor(within(0, 3))], chance(0.5) ? 1 : 0.5 * Math.floor(within(0, 2)), chance(0.3) ? 0.5 : 0];
+    live.update({ ...BASE, mgukPowerKw, throttle, brake, speedKmh: 200 }, now);
+    return names.indexOf(live.ersState);
+  });
+}
+
 printFingerprints("hud-reference.ts", COUNT, {
   text: (i) => textOf(String(inputAt(i))),
   textSpecial: () => {
@@ -346,4 +380,6 @@ printFingerprints("hud-reference.ts", COUNT, {
   // Rendering takes a while: every 10th call
   blade: (i) => (i % 10 === 0 ? bladeCase(i) : []),
   bladeCells: (i) => (i % 10 === 0 ? cellsCase(i) : []),
+  bladeEnergy: (i) => (i % 10 === 0 ? energyCase(i) : []),
+  heldEnergy: (i) => (i % 10 === 0 ? heldCase() : []),
 });

@@ -168,6 +168,15 @@ struct SoundBankManifest {
         double floor = 0.2;
         std::array<double, 2> view{1.0, 1.0};
     };
+    /// The electric motor's loop
+    struct Motor {
+        std::string file;
+        /// The motor's speed at the loop's own pitch, and the power heard at full level (kW), driving or
+        /// charging
+        double baseRpm = 0.0;
+        double fullPower = 0.0;
+        std::array<double, 2> view{1.0, 1.0};
+    };
     /// Each forward pair of gears by itself, on its driving flank and on its coasting one
     struct GearMesh {
         struct Pair {
@@ -241,6 +250,7 @@ struct SoundBankManifest {
     std::optional<TransmissionMix> transmissionMix;
     std::optional<Driveline> driveline;
     std::optional<GearWhine> gearWhine;
+    std::optional<Motor> motor;
     /// In both views, or outside only when the cockpit has its own
     std::optional<GearMesh> gearMesh;
     std::optional<GearMesh> gearMeshInside;
@@ -393,6 +403,9 @@ struct WhineMix {
 };
 WhineMix gearWhineMix(const SoundBankManifest::GearWhine& spec, double rpm, int gear, double load,
                       double viewMix);
+/// The electric motor's loop (the web's `mguMix`): silent without power
+WhineMix motorMix(const SoundBankManifest::Motor& spec, double rpm, double power, double viewMix);
+
 struct MeshMix {
     /// Of the spec's pairs; -1: none
     int pair = -1;
@@ -430,6 +443,9 @@ struct BankInputs {
     /// negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;
+    /// The electric motor's (kW, below 0 when it charges)
+    double motorPower = 0.0;
+    double motorRpm = 0.0;
 };
 
 /// A bank playing (`Lc26SoundBank`): built with every file it needs decoded
@@ -523,6 +539,7 @@ private:
     std::unique_ptr<LoopVoice> rollingVoice_;
     std::unique_ptr<LoopVoice> bodyworkVoice_;
     std::unique_ptr<LoopVoice> whineVoice_;
+    std::unique_ptr<LoopVoice> motorVoice_;
     MeshVoices meshVoices_;
     MeshVoices meshVoicesInside_;
     /// The one-shots by role, in the manifest's order, each with its own level and rate

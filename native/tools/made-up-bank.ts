@@ -60,7 +60,7 @@ export function filesOf(m: Record<string, any>): string[] {
   for (const view of ["ext", "int"]) if (m.skid?.[view]) names.push(m.skid[view].file);
   if (m.tractionControl?.views) names.push(m.tractionControl.views.ext.file, m.tractionControl.views.int.file);
   else if (m.tractionControl) names.push(m.tractionControl.file);
-  for (const key of ["wind", "tyreRolling", "bodywork", "gearWhine"]) if (m[key]) names.push(m[key].file);
+  for (const key of ["wind", "tyreRolling", "bodywork", "gearWhine", "mgu"]) if (m[key]) names.push(m[key].file);
   for (const key of ["gearMesh", "gearMeshInt"]) for (const e of m[key]?.gears ?? []) names.push(e.drive, e.coast);
   return [...new Set(names)].sort();
 }

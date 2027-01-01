@@ -88,6 +88,7 @@ GT3_POPS = {
 }
 AMG = 'alp/site/cars/amg-gt3'
 LC_GT3 = 'alp/site/cars/lc-gt3-r3'
+LMDH = 'alp/site/cars/lc-lmdh'
 M4 = 'open-cars/site/cars/bmw-m4-gt3'
 
 
@@ -168,6 +169,42 @@ CARS = {
             'licenseUrl': 'https://github.com/librecorsa/lc-gt3/blob/main/LICENSE',
             'note': 'LC-GT3 by LibreCorsa, © 2026 Alp Yalay, unchanged. Its source: github.com/librecorsa/lc-gt3. '
                     'Engine sound mixed from recordings by Pessio Garage and iballobar13.',
+        },
+    },
+    'librecorsa.lc-lmdh': {
+        'id': 'lc-lmdh', 'title': 'LC-LMDH', 'sub': 'LMDh prototype · twin-turbo V8 hybrid · rear-wheel drive',
+        'badge': 'LC-LMDH', 'classId': 'hypercar', 'year': 2026, 'physics': 'lc-lmdh',
+        'model': f'{LMDH}/model/lc-lmdh.glb', 'pictures': LMDH, 'baked': 'lc-lmdh',
+        'sound': f'{LMDH}/audio', 'limiterRpm': 8300,
+        'look': {
+            'lamps': {'halfWidth': 0.65, 'height': 0.365, 'frontAt': 2.61, 'flare': 0.30, 'rearFlare': 0.16,
+                      'rear': [[0.958, 0.95, -2.37, 0.15], [0.78, 0.40, -2.27, 0.17]]},
+            # Under the low roof, clear of its visor
+            'cockpit': {'fromWheel': [-0.008, 0.161, -0.262], 'pitchDeg': -4, 'fov': 58},
+                 'mendedGlass': 'glass_001',
+                 'wheelPage': {'screen': 'light_004', 'hides': ['light_005', 'light_006', 'light_007']},
+                 'wiper': {'material': 'carbon_weave', 'low': [-0.022, 0.745, 1.06], 'high': [0.022, 0.975, 1.52],
+                           'pivot': [0, 0.738, 1.496], 'from': [0, 0.244, -0.434], 'to': [-0.852, -0.05, -0.521]},
+            'overWheel': {'fromEye': [0, -0.02, 0.15], 'pitchDeg': -5, 'fov': 58},
+        },
+        'skins': [
+            # The model's own paint
+            {'id': 'factory_01', 'thumb': 'lmdh_factory_01', 'name': '#01 LibreCorsa Factory', 'swatch': ['#eef2f6', '#00b3cc', '#12161e'],
+             'own': True},
+            {'id': 'rossa_51', 'thumb': 'lmdh_rossa_51', 'name': '#51 Scuderia Rossa', 'swatch': ['#c40814', '#f2c200', '#111419']},
+            {'id': 'penske_6', 'thumb': 'lmdh_penske_6', 'name': '#6 Stuttgart Penske', 'swatch': ['#f4f6fa', '#d91628', '#12151c']},
+            {'id': 'gold_12', 'thumb': 'lmdh_gold_12', 'name': '#12 Jota Gold', 'swatch': ['#cfa024', '#101319', '#f8fafc']},
+            {'id': 'alpine_36', 'thumb': 'lmdh_alpine_36', 'name': '#36 Bleu Endurance', 'swatch': ['#004ec7', '#11151d', '#e11d2e']},
+            {'id': 'bavaria_15', 'thumb': 'lmdh_bavaria_15', 'name': '#15 WRT Hybrid V8', 'swatch': ['#12161f', '#009fe3', '#e11d2e']},
+            {'id': 'valkyrie_009', 'thumb': 'lmdh_valkyrie_009', 'name': '#009 British Racing Works', 'swatch': ['#004d3d', '#b4ee00', '#10141a']},
+            {'id': 'gazoo_7', 'thumb': 'lmdh_gazoo_7', 'name': '#7 Matte Works Kuro', 'swatch': ['#13161c', '#e11d2e', '#f4f7fb']},
+        ],
+        'credit': {
+            'author': 'kilianhoffmann13', 'url': 'https://sketchfab.com/3d-models/d786aa263a804254aa92543dda11dba0',
+            'license': 'CC BY 4.0', 'licenseUrl': CC + 'by/4.0/',
+            'note': "Changed for LibreCorsa: cut to the game's budget, its marks removed, repainted. Liveries by "
+                    'LibreCorsa. Engine sound: Engine Lab by bimbalanch. No car maker, team or '
+                    'sponsor has a part in this game.',
         },
     },
     'ddiaz-design.bmw-m4-gt3-evo': {
@@ -304,12 +341,18 @@ def pack_car(package, c):
     for name, file in c.get('texts', {}).items():
         shutil.copyfile(source(file), os.path.join(made, name))
     shutil.copytree(source(c['sound']), os.path.join(home, 'audio'))
+    file = os.path.join(home, 'audio/manifest.json')
+    with open(file, encoding='utf-8') as f:
+        bank = json.load(f)
+    # What the tool that made it noted for itself; its author is in the package's own credit
+    bank.pop('credit', None)
+    for shot in bank.get('oneshots', []):
+        for note in ('rpm', 'level_cut_db'):
+            shot.pop(note, None)
     if 'pops' in c:
-        file = os.path.join(home, 'audio/manifest.json')
-        with open(file, encoding='utf-8') as f:
-            bank = json.load(f)
-        with open(file, 'w', encoding='utf-8') as f:
-            json.dump({**bank, 'popTuning': c['pops']}, f, ensure_ascii=False)
+        bank['popTuning'] = c['pops']
+    with open(file, 'w', encoding='utf-8') as f:
+        json.dump(bank, f, ensure_ascii=False)
     baked = {}
     if 'baked' in c:
         folder = os.path.join(made, 'baked')

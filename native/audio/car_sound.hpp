@@ -43,6 +43,9 @@ struct CarSoundInputs {
     /// negative on the overrun)
     double shaftSpeed = 0.0;
     double shaftTorque = 0.0;
+    /// The electric motor's (kW, below 0 when it charges), and its speed
+    double motorPower = 0.0;
+    double motorRpm = 0.0;
     bool stalled = false;
     /// Absolute: 1 with no boost
     double boostBar = 1.0;

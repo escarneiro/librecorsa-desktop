@@ -659,6 +659,12 @@ CarSoundInputs soundOf(const DriveState& car, bool inside, bool paused, const Au
     in.shaftSpeed = car.shaftSpeed;
     in.shaftTorque = car.shaftTorque;
     in.stalled = car.stalled;
+    if (car.motor) {
+        in.motorPower = car.motor->power;
+        in.motorRpm = car.motor->rpm;
+        // The banks then mute the engine alone
+        in.stalled = in.stalled || car.motor->alone;
+    }
     in.boostBar = js::round(car.boostBar * 100.0) / 100.0;
     bool kerb = false;
     for (std::size_t i = 0; i < kWheels; i++) {
@@ -2517,7 +2523,7 @@ void SceneControls::loadSetup() {
         }
     }
     setup_.tuner = shownTuner();
-    mfd_->setTuner(setup_.tuner);
+    mfd_->setTuner(setup_.tuner, motorStepsOf(*data_));
     hud_.setTuner(setup_.tuner);
     garage_->setWorld({.car = &*data_,
                        .ownTyres = own,
@@ -2562,7 +2568,7 @@ void SceneControls::setDials(const GarageTuner& dials) {
     if (live_)
         live_->ask([dials](DrivenCar& car) { car.setTuner(dials); });
     setup_.tuner = shownTuner();
-    mfd_->setTuner(setup_.tuner);
+    mfd_->setTuner(setup_.tuner, motorStepsOf(*data_));
     hud_.setTuner(setup_.tuner);
     // The aid levels it touched, as the car then has them (the web's `onPlayer`)
     GarageTuner touched{};
@@ -2740,7 +2746,7 @@ void SceneControls::changeSettings(const PlayerSettings& settings) {
     applySettings();
     saveSettings();
     setup_.tuner = shownTuner();
-    mfd_->setTuner(setup_.tuner);
+    mfd_->setTuner(setup_.tuner, motorStepsOf(*data_));
     hud_.setTuner(setup_.tuner);
     garage_->setTuner(setup_.tuner);
 }

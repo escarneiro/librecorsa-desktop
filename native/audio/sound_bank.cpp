@@ -163,6 +163,13 @@ WhineMix gearWhineMix(const SoundBankManifest::GearWhine& spec, double rpm, int 
             .gain = levelOfView(spec.view, viewMix) * clamp01(std::isfinite(load) ? load : 0.0)};
 }
 
+WhineMix motorMix(const SoundBankManifest::Motor& spec, double rpm, double power, double viewMix) {
+    const double kw = std::isfinite(power) ? std::abs(power) : 0.0;
+    return {
+        .rate = js::min(4.0, js::max(0.25, (std::isfinite(rpm) ? rpm : 0.0) / js::max(1.0, spec.baseRpm))),
+        .gain = levelOfView(spec.view, viewMix) * js::pow(clamp01(kw / js::max(1e-3, spec.fullPower)), 0.6)};
+}
+
 MeshMix gearMeshMix(const SoundBankManifest::GearMesh& spec, const std::array<double, 2>& view, double rpm,
                     int gear, double load, double onness, double viewMix, double shaftSpeed) {
     if (gear < 1 || static_cast<std::size_t>(gear) > spec.pairs.size() || !std::isfinite(rpm) || rpm <= 0.0)
@@ -438,6 +445,22 @@ SoundBankManifest readBankManifest(std::string_view text) {
             if (from.contains("gain"))
                 d.view = read.perView(from.at("gain"), "driveline.gain", 1.0);
             out.driveline = d;
+        }
+    }
+    if (json.contains("mgu")) {
+        const Json& from = json.at("mgu");
+        if (read.object(from, "mgu")) {
+            read.onlyKnown(from, {"file", "channels", "rms", "baseRpm", "fullKw", "gain"}, "mgu",
+                           "not a part of it");
+            SoundBankManifest::Motor m;
+            m.file = read.file(from, "mgu");
+            m.baseRpm = read.needed(from, "baseRpm", "mgu");
+            m.fullPower = read.needed(from, "fullKw", "mgu");
+            if (!(m.baseRpm > 0.0 && m.fullPower > 0.0))
+                read.problem("mgu", "baseRpm and fullKw have to be above 0");
+            if (from.contains("gain"))
+                m.view = read.perView(from.at("gain"), "mgu.gain", 1.0);
+            out.motor = std::move(m);
         }
     }
     if (json.contains("gearWhine")) {
@@ -901,6 +924,8 @@ std::vector<std::string> SoundBankManifest::files() const {
         out.insert(out.end(), tractionControl->viewFiles.begin(), tractionControl->viewFiles.end());
     if (gearWhine)
         out.push_back(gearWhine->file);
+    if (motor)
+        out.push_back(motor->file);
     for (const auto* mesh : {&gearMesh, &gearMeshInside})
         if (*mesh)
             for (const auto& pair : (*mesh)->pairs) {
@@ -1225,6 +1250,8 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
         bodyworkVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
     if (m.gearWhine)
         whineVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
+    if (m.motor)
+        motorVoice_ = std::make_unique<LoopVoice>(graph, bus_, 0.0, random);
     if (m.gearMesh)
         meshVoices_ = makeMesh(*m.gearMesh);
     if (m.gearMeshInside)
@@ -1292,6 +1319,8 @@ SoundBank::SoundBank(SoundGraph& graph, SoundNode& destination, const SoundBankM
             tcViewVoices_[v]->buffer = buffer(m.tractionControl->viewFiles[v]);
     if (m.gearWhine)
         whineVoice_->buffer = buffer(m.gearWhine->file);
+    if (m.motor)
+        motorVoice_->buffer = buffer(m.motor->file);
     for (const auto& [spec, voices] :
          {std::pair{&m.gearMesh, &meshVoices_}, std::pair{&m.gearMeshInside, &meshVoicesInside_}}) {
         for (std::size_t i = 0; i < voices->size(); i++) {
@@ -1743,6 +1772,11 @@ void SoundBank::update(const BankInputs& in, double dt) {
     if (m.gearMeshInside)
         updateMesh(*m.gearMeshInside, meshVoicesInside_, {0.0, m.gearMeshInside->view[kInside]}, in, shafts,
                    effThrottle, onnessExt, dsFade, now, dt);
+
+    if (motorVoice_) {
+        const WhineMix motor = motorMix(*m.motor, in.motorRpm, in.motorPower, viewMix_);
+        motorVoice_->set(motor.gain, motor.rate, now, dt, 0.04, 0.03);
+    }
 
     // The source's own backfire: one per lift, from the pedal at its trigger down to its maximum
     if (const auto& bf = m.backfire) {

@@ -344,8 +344,14 @@ DashReadings dashReadingsOf(const DriveState& car, std::optional<double> deltaS)
     if (deltaS)
         out.deltaMs = *deltaS * 1000.0;
     out.tractionControl = car.aids.traction;
-    for (std::size_t i = 0; i < kWheels; i++)
+    for (std::size_t i = 0; i < kWheels; i++) {
         out.tyres[i] = car.tyres[i].temp;
+        out.tyreWear[i] = car.tyres[i].wearPct;
+    }
+    if (car.motor) {
+        out.charge = car.motor->charge;
+        out.motorPower = car.motor->power;
+    }
     out.tyreWindow = car.tyreWindow;
     out.abs = car.aids.abs;
     out.engineMap = car.engineMap;

@@ -217,7 +217,7 @@ function valuesOf(profile: CarSimProfile, plan: Plan | undefined): [string, numb
   curve("hybrid.charge", hybrid?.coastLut);
   curve("hybrid.forGear", hybrid && (hybrid.deployVsGear ?? [[0, 1], [1, 1]]));
   add("hybrid", hybrid?.ERS_MAX_DEPLOY, hybrid?.maxHarvestW, hybrid?.ERS_MAX_CHARGE, hybrid?.deployEfficiency, hybrid?.harvestEfficiency, hybrid?.mguDemandFilter?.maxHz, hybrid?.mguDemandFilter?.belowKmh,
-    hybrid?.pitLaneElectric?.cruiseKmh, hybrid?.pitLaneElectric?.cruiseS, hybrid?.pitLaneElectric?.maxKmh, hybrid?.pitLaneElectric?.minSoc);
+    hybrid?.pitLaneElectric?.cruiseKmh, hybrid?.pitLaneElectric?.cruiseS, hybrid?.pitLaneElectric?.maxKmh, hybrid?.pitLaneElectric?.minSoc, hybrid && (profile.motorOnGearbox ?? false));
   add("hybrid.dials", dial?.deployStepsKw[dial.defaultDeployIndex], dial?.regenStepsKw[dial.defaultRegenIndex], dial?.minDeploySpeedKmh, dial && (dial.socTarget ?? 0.5), ...(dial?.deployStepsKw ?? []), ...(dial?.regenStepsKw ?? []));
   const blocks = a.plankPhysics;
   add("skidBlocks", blocks?.kLinearNm, blocks?.kExpNm, blocks?.betaPerM, blocks?.dampNsPerM, blocks?.frictionMu, blocks?.initialWearMarginMm, blocks?.wearMmPerMJ);

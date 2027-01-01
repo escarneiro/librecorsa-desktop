@@ -58,6 +58,7 @@ std::vector<double> operator+(std::vector<double> a, const std::vector<double>& 
 }
 
 std::string bladeLine(const hud::BladeReadings& r);
+std::string nameOf(hud::Tone tone);
 std::string cellsLine(const hud::BladeReadings& r);
 
 /// The tool's made-up inputs, drawn in its order (C++ leaves the order of a call's arguments open: each is drawn
@@ -171,6 +172,48 @@ struct Cases {
         if (chance(0.1))
             return sector;
         return chance(0.3) ? sector + in.within(-2.0, 2.0) : in.around(5000.0, 60000.0);
+    }
+
+    /// As the tool's: a hybrid's energy cell
+    std::vector<double> energyCase() {
+        constexpr std::array kEdges{0.0, 9.99, 10.0, 19.99, 20.0, 100.0};
+        hud::BladeInputs t;
+        t.revRange = {4000.0, 6000.0};
+        hud::BladeInputs::Energy& energy = t.energy.emplace();
+        energy.charge =
+            chance(0.1) ? kEdges[static_cast<std::size_t>(in.within(0.0, 6.0))] : in.within(-3.0, 104.0);
+        const double power = chance(0.3) ? in.within(-8.0, 8.0) : in.within(-250.0, 250.0);
+        double throttle = 1.0;
+        if (!chance(0.4)) {
+            throttle = in.within(0.0, 1.0);
+            throttle *= chance(0.3) ? 0.15 : 1.0;
+        }
+        const double brake = chance(0.5) ? 0.0 : in.within(0.0, 0.3);
+        energy.state = hud::energyStateOf(power, throttle, brake, in.within(0.0, 300.0));
+        const hud::BladeReadings::Energy out = *hud::bladeReadings(t).energy;
+        return textOf("ERS|" + out.charge + "|" + out.word + "|" +
+                      (out.word.empty() ? "" : nameOf(out.wordTone)) + "|" + nameOf(out.tone) + "|" +
+                      js::toFixed(out.bar, 3));
+    }
+    std::vector<double> heldCase() {
+        constexpr std::array kPowers{-90.0, 0.0, 90.0};
+        hud::HeldEnergy held;
+        double now = in.within(0.0, 1000.0);
+        double power = 0.0;
+        double throttle = 0.0;
+        double brake = 0.0;
+        std::vector<double> out;
+        for (int i = 0; i < 60; i++) {
+            now += in.within(5.0, 120.0);
+            if (chance(0.4)) {
+                power = kPowers[static_cast<std::size_t>(in.within(0.0, 3.0))];
+                throttle = chance(0.5) ? 1.0 : 0.5 * std::floor(in.within(0.0, 2.0));
+                brake = chance(0.3) ? 0.5 : 0.0;
+            }
+            out.push_back(
+                static_cast<double>(held.update(hud::energyStateOf(power, throttle, brake, 200.0), now)));
+        }
+        return out;
     }
 
     /// As the tool's: the Blade's sectors, tyres, fuel and electronics over made-up values
@@ -302,6 +345,8 @@ std::string nameOf(hud::Tone tone) {
         return "green";
     case hud::Tone::Yellow:
         return "amber";
+    case hud::Tone::Info:
+        return "info";
     case hud::Tone::Shift:
         break;
     }
@@ -481,6 +526,10 @@ std::vector<std::pair<std::string, Made>> made() {
          [](Cases& c, std::uint32_t i) { return i % 250 == 0 ? c.trackerCase() : std::vector<double>{}; }},
         {"blade",
          [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.bladeCase(i) : std::vector<double>{}; }},
+        {"bladeEnergy",
+         [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.energyCase() : std::vector<double>{}; }},
+        {"heldEnergy",
+         [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.heldCase() : std::vector<double>{}; }},
         {"bladeCells",
          [](Cases& c, std::uint32_t i) { return i % 10 == 0 ? c.cellsCase(i) : std::vector<double>{}; }},
     };

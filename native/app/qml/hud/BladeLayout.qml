@@ -751,8 +751,60 @@ HudLayout {
                     }
                 }
             }
-            // Revs: a car without a hybrid shows them in the energy's place
+            // A hybrid's battery; other cars have the revs in its place
             Item {
+                readonly property var energy: hud.model.energy
+
+                visible: energy.charge !== undefined
+                x: blade.deltaX + blade.deltaW
+                width: blade.rpmW
+                height: parent.height
+                Rule {}
+                TightLabel {
+                    x: 16
+                    y: 10
+                    text: "ERS"
+                    color: hud.cyan
+                }
+                Tight {
+                    id: charge
+                    x: 16
+                    y: 10 + 10 + 7
+                    text: parent.energy.charge ?? ""
+                    size: 27
+                }
+                Tight {
+                    anchors.left: charge.right
+                    anchors.leftMargin: 5
+                    anchors.baseline: charge.baseline
+                    text: "%"
+                    size: 11
+                    color: hud.slate
+                }
+                Tight {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: charge.verticalCenter
+                    text: parent.energy.word ?? ""
+                    size: 10
+                    font.capitalization: Font.AllUppercase
+                    color: parent.energy.wordColour ?? hud.slate
+                }
+                Rectangle {
+                    x: 16
+                    y: parent.height - 10 - height
+                    width: parent.width - 32
+                    height: 5
+                    color: hud.titanium
+                    Rectangle {
+                        width: parent.width * (parent.parent.energy.bar ?? 0)
+                        height: parent.height
+                        color: parent.parent.energy.colour ?? hud.slate
+                    }
+                }
+            }
+            Item {
+                visible: hud.model.energy.charge === undefined
                 x: blade.deltaX + blade.deltaW
                 width: blade.rpmW
                 height: parent.height

@@ -258,6 +258,8 @@ struct HybridData {
         double leastCharge = 0.0;
     };
     std::optional<PitLane> pitLane = std::nullopt;
+    /// On the gearbox's side of the clutch: in gear it turns with the wheels, not with the engine
+    bool onGearbox = false;
     /// Steps of a dial (kW), and which of them it starts at
     struct Dial {
         std::vector<double> steps;

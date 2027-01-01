@@ -119,6 +119,24 @@ DriveState stateOf(const DrivenCar& car) {
     out.gear = from.drive.gear;
     out.clutchGrip = from.drive.clutch;
     out.engineRpm = vehicle.engineRpm();
+    if (const std::optional<HybridData>& hybrid = vehicle.car().hybrid) {
+        const Drivetrain& drive = from.drive;
+        const GearboxData& box = vehicle.car().gearbox;
+        MotorReading& motor = out.motor.emplace();
+        motor.charge = drive.battery / js::max(1.0, hybrid->capacity) * 100.0;
+        motor.power = drive.motorTorque * drive.engineSpeed / 1000.0;
+        motor.alone = drive.electric;
+        motor.rpm = out.engineRpm;
+        if (hybrid->onGearbox && drive.gear != 0) {
+            const double ratio =
+                (drive.gear > 0 ? box.ratios[static_cast<std::size_t>(drive.gear - 1)] : box.reverse) *
+                box.finalDrive;
+            if (ratio > 0.0)
+                motor.rpm = std::abs(out.shaftSpeed) * ratio * 30.0 / std::numbers::pi;
+        }
+        if (motor.alone)
+            out.engineRpm = 0.0;
+    }
     out.fuel = car.fuel();
     out.traction = car.electronics().traction();
     out.brakes = car.electronics().brakes();

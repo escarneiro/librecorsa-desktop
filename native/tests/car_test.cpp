@@ -410,7 +410,8 @@ Values valuesOf(const lcd::CarData& car) {
             {of(h, &Hybrid::mostDrive), of(h, &Hybrid::mostCharge), of(h, &Hybrid::capacity),
              of(h, &Hybrid::driveEfficiency), of(h, &Hybrid::chargeEfficiency), of(calm, &Hybrid::Calm::rate),
              of(calm, &Hybrid::Calm::below), of(pits, &PitLane::speed), of(pits, &PitLane::seconds),
-             of(pits, &PitLane::most), of(pits, &PitLane::leastCharge)});
+             of(pits, &PitLane::most), of(pits, &PitLane::leastCharge),
+             h ? std::optional(h->onGearbox ? 1.0 : 0.0) : std::nullopt});
     std::vector<std::optional<double>> dials(4);
     if (h) {
         dials = {h->driveDial.start(), h->chargeDial.start(), h->leastSpeed, h->wantedCharge};

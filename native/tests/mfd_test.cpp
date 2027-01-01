@@ -54,9 +54,16 @@ ButtonActions::Frame frameOf(const Json& held, const Json& pressed) {
 TEST_CASE("the menu lists a car's own dials, and each steps, fills its bar and is written as the web's") {
     std::size_t ends = 0;
     std::size_t off = 0;
-    for (const Json& car : reference()["cars"]) {
+    std::vector<Json> cars = reference()["cars"];
+    for (const Json& hybrid : reference()["hybrids"])
+        cars.push_back(hybrid);
+    REQUIRE(cars.size() == 240);
+    for (const Json& car : cars) {
         const GarageTuner tuner = tunerIn(car["tuner"]);
-        const std::vector<CarDial> dials = carDials(tuner, car["presets"].get<bool>());
+        MotorSteps motor;
+        if (car.contains("steps"))
+            motor = {car["steps"][0].get<std::vector<double>>(), car["steps"][1].get<std::vector<double>>()};
+        const std::vector<CarDial> dials = carDials(tuner, car["presets"].get<bool>(), motor);
         REQUIRE(dials.size() == car["dials"].size());
         for (std::size_t i = 0; i < dials.size(); i++) {
             const Json& expected = car["dials"][i];
@@ -67,10 +74,10 @@ TEST_CASE("the menu lists a car's own dials, and each steps, fills its bar and i
             CHECK(dialText(tuner, dial) == expected["text"].get<std::string>());
             CHECK(isOff(tuner, dial) == (expected["text"] == "OFF"));
             off += isOff(tuner, dial) ? 1 : 0;
-            CHECK(dialFill(tuner, dial).share == expected["fill"]["frac"].get<double>());
-            CHECK(dialFill(tuner, dial).pieces == expected["fill"]["segments"].get<int>());
+            CHECK(dialFill(tuner, dial, motor).share == expected["fill"]["frac"].get<double>());
+            CHECK(dialFill(tuner, dial, motor).pieces == expected["fill"]["segments"].get<int>());
             for (std::size_t way = 0; way < 2; way++) {
-                const auto step = dialStep(tuner, dial, way == 0 ? -1 : 1);
+                const auto step = dialStep(tuner, dial, way == 0 ? -1 : 1, motor);
                 CHECK(step.has_value() == !expected["steps"][way].is_null());
                 if (step && !expected["steps"][way].is_null())
                     CHECK(*step == tunerIn(expected["steps"][way]));
@@ -84,8 +91,9 @@ TEST_CASE("the menu lists a car's own dials, and each steps, fills its bar and i
 
 TEST_CASE("the dials are called as the web's") {
     for (const CarDial dial :
-         {CarDial::BrakeBias, CarDial::Traction, CarDial::Abs, CarDial::EngineMap, CarDial::TractionCut,
-          CarDial::TractionSlip, CarDial::DiffEntry, CarDial::DiffMid, CarDial::DiffExit, CarDial::Preset}) {
+         {CarDial::MotorDrive, CarDial::MotorCharge, CarDial::BrakeBias, CarDial::Traction, CarDial::Abs,
+          CarDial::EngineMap, CarDial::TractionCut, CarDial::TractionSlip, CarDial::DiffEntry,
+          CarDial::DiffMid, CarDial::DiffExit, CarDial::Preset}) {
         const Json& expected = reference()["words"][idOf(dial)];
         const DialWords& words = wordsOf(dial);
         CHECK(words.title == expected["title"].get<std::string>());

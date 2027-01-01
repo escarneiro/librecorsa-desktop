@@ -9,12 +9,14 @@
 namespace lcd {
 
 /// The dashes of the GT3 cars that come with the game, whose models have only a photo of a page (the web's
-/// `gt3-dash-display.ts`). Not ported: the LC-LMDH's page, whose car can't be driven here yet.
+/// `gt3-dash-display.ts`), and the page in the LC-LMDH's steering wheel.
 enum class DashLayout {
     /// The Bosch DDU of the AMG GT3 and the LC-GT3
     Ddu,
     /// The M4 GT3's, with the lights in its frame
-    Bmw
+    Bmw,
+    /// The LC-LMDH's, with the battery and the electric motor
+    Lmdh
 };
 
 /// What matters most of what a dash has to warn of

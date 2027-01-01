@@ -71,6 +71,12 @@ struct DashReadings {
     // They are cutting in
     bool tractionWorks = false;
     bool absWorks = false;
+    /// How much is gone (percent), as the temperatures
+    std::array<double, 4> tyreWear{};
+    /// A hybrid's: the battery's charge (percent) and the electric motor's power (kW, below 0 when it
+    /// charges)
+    double charge = 0.0;
+    double motorPower = 0.0;
     // In a race
     std::optional<int> raceLap;
     std::optional<std::size_t> position;

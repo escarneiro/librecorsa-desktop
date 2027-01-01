@@ -1,6 +1,7 @@
 #pragma once
 
 #include "input/button_actions.hpp"
+#include "sim/car_data.hpp"
 #include "sim/pit_plans.hpp"
 #include "sim/setup_data.hpp"
 
@@ -20,20 +21,32 @@ enum class MfdSheet { Relative, Standings, Tyres, Radar };
 /// a row, left and right change it
 enum class MfdPress { Up, Down, Left, Right, NextTab, Toggle };
 
-/// A dial of the Car tab. The web's others need a battery or an electric motor, which no car here has
+/// A dial of the Car tab. The web's others are for cars with modes for their battery, which none here has yet
 enum class CarDial {
     BrakeBias,
     Traction,
     Abs,
+    /// How much an electric motor helps, and how much it brakes
+    MotorDrive,
     EngineMap,
     TractionCut,
     TractionSlip,
+    MotorCharge,
     DiffEntry,
     DiffMid,
     DiffExit,
     /// No dial: the presets of several
     Preset
 };
+/// The steps of a hybrid's two dials (kW); empty for other cars
+struct MotorSteps {
+    std::vector<double> drive;
+    std::vector<double> charge;
+
+    bool operator==(const MotorSteps&) const = default;
+};
+MotorSteps motorStepsOf(const CarData& car);
+
 /// Turned less often than every few laps: under a heading of their own
 bool isRare(CarDial dial);
 /// The web's name for it, by which its words are found
@@ -41,17 +54,18 @@ const char* idOf(CarDial dial);
 
 /// Those that a car has, the everyday ones first
 /// @param tuner DrivenCar::tuner: a car without a dial has no value for it
-std::vector<CarDial> carDials(const GarageTuner& tuner, bool presets);
+std::vector<CarDial> carDials(const GarageTuner& tuner, bool presets, const MotorSteps& motor = {});
 
 /// One step left (-1) or right (+1): what to set, or nothing at the end of its range, and for the presets
-std::optional<GarageTuner> dialStep(const GarageTuner& tuner, CarDial dial, int way);
+std::optional<GarageTuner> dialStep(const GarageTuner& tuner, CarDial dial, int way,
+                                    const MotorSteps& motor = {});
 
 /// How much of its bar is filled, 0 to 1, and in how many pieces it is drawn
 struct DialFill {
     double share = 0.0;
     int pieces = 0;
 };
-DialFill dialFill(const GarageTuner& tuner, CarDial dial);
+DialFill dialFill(const GarageTuner& tuner, CarDial dial, const MotorSteps& motor = {});
 /// The dial's value as it is written: "56.5", "4", "OFF", "M2 · RACE"; empty for the presets
 std::string dialText(const GarageTuner& tuner, CarDial dial);
 /// What it is called, its short name, and what turning it left and right does

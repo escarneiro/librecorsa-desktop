@@ -40,6 +40,9 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.model = loadModel(model);
     finishCar(out.model);
     hideDistantDriver(out.model);
+    out.mod = modCarOf(model);
+    if (out.mod)
+        wearLook(out.model, out.mod->look);
     keepCabinPaint(out.model);
     out.liverySlots = liverySlotsOf(out.model);
     out.skin = worn.id;
@@ -47,7 +50,6 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.notes = out.paint.notes;
     // A model on its own is shown as it is
     out.data = carOfModel(model);
-    out.mod = modCarOf(model);
     if (out.data)
         out.seat = bodySeatOf(out.model, *out.data);
     const double middle = shapeOf(out.data.value_or(CarData{})).middle;
@@ -62,7 +64,8 @@ LoadedCar loadCar(const std::filesystem::path& model, std::string id, const Worn
     out.dents = CarDents(out.model);
     // These last, as they add to the model
     out.wheels = CarWheels(out.model);
-    out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights);
+    out.dash = CarDash(out.model, out.data.value_or(CarData{}).revLights,
+                       out.mod && out.mod->look.wheelPage ? &*out.mod->look.wheelPage : nullptr);
     out.standIn = StandInDriver::in(out.model);
     if (const std::optional<CarEye> eye = eyeOf(out.model, "cockpit")) {
         out.mirrors = CarMirrors(out.model, eye->position);

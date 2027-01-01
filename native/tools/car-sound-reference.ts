@@ -70,6 +70,10 @@ interface Frame {
   brakeBiasPct?: number;
   suspensionMs: number[];
   surface: Surface;
+  /** An electric motor's power (kW, below 0 when it charges) and speed, and that it drives alone */
+  mguKw?: number;
+  mguRpm?: number;
+  iceOff?: boolean;
   /** What each wheel is on, where they differ, and the kerbs' level where it isn't 1 */
   wheelSurfaces?: Surface[];
   kerbVolume?: number;
@@ -173,6 +177,9 @@ function drive(
       suspensionMs: (f.suspensionMs ?? [0.1, -0.08, 0.06, -0.05].map((a, i) => a * Math.sin(7 * t + i))).map((s) => round(s)),
       surface: f.surface ?? (f.wheelSurfaces?.includes("kerb") ? "kerb" : "asphalt"),
       wheelSurfaces: f.wheelSurfaces,
+      mguKw: f.mguKw === undefined ? undefined : round(f.mguKw, 2),
+      mguRpm: f.mguRpm === undefined ? undefined : Math.round(f.mguRpm),
+      iceOff: f.iceOff,
       kerbVolume: f.kerbVolume,
       interior: f.interior ?? false,
       paused: f.paused ?? false,
@@ -910,11 +917,43 @@ function drives(): Drive[] {
     list.push(rig);
   }
 
+  // An electric motor: driving, charging under the brakes and at full throttle, at rest, alone out of the pits, its
+  // speed the engine's or its own, from outside and inside; then over the synthesised voices
+  const electric = (t: number) => ({
+    speedKmh: 40 + 25 * t,
+    rpm: t > 3 && t < 4 ? 0 : 3000 + 700 * t,
+    throttle: t > 1.5 && t < 2.5 ? 0 : 1,
+    brake: t > 1.5 && t < 2.5 ? 0.6 : 0,
+    gear: 3,
+    mguKw: t < 0.5 ? 0 : t < 1.5 ? 60 * (t - 0.5) : t < 2.5 ? -190 : t < 3 ? 0.4 : t < 4 ? 45 : t < 5 ? 260 : -60 * (t - 5),
+    interior: t > 1 && t < 4.5,
+  });
+  const motorBank = {
+    sampleRate: SAMPLE_RATE,
+    loopSeconds: 0.5,
+    engine: {
+      ext: [loop("engine_ext_on.wav", "on", "rpm", 6000, { gain: [[0, 0.1]] }), loop("engine_ext_off.wav", "off", "rpm", 6000, { gain: [[0, 0.1]] })],
+      int: [loop("engine_int_on.wav", "on", "rpm", 6000, { gain: [[0, 0.1]] }), loop("engine_int_off.wav", "off", "rpm", 6000, { gain: [[0, 0.1]] })],
+    },
+    oneshots: [],
+    lift: { popMinRpm: 20000, crackleMinRpm: 20000, downshiftPopChance: 0 },
+    mgu: { file: "mgu.wav", channels: 1, rms: 0.1, baseRpm: 5000, fullKw: 200, gain: { int: 0.8, ext: 0.35 } },
+  };
+  list.push(
+    drive("a bank with an electric motor", "madeup", 8000, 6, (t) => ({
+      ...electric(t),
+      iceOff: t > 3 && t < 4,
+      mguRpm: t < 2 ? undefined : t < 5 ? 900 + 5200 * (t - 2) : 400,
+    }), undefined, madeUpBank(motorBank)),
+    drive("an electric motor without a bank", "synth", 8000, 4, (t) => ({ ...electric(t), rpm: 3000 + 700 * t })),
+  );
+
   // BANK=folder (with OUT, LIMITER): a bank of one's own, through the gears and down again, lifts, the limiter,
   // a skid and the cockpit
   if (process.env.BANK) {
     const limiter = Number(process.env.LIMITER ?? 7000);
     const road = [3.45, 2.1, 1.43, 1.03, 0.81];
+    const electricToo = "mgu" in JSON.parse(readFileSync(`${path.resolve(process.env.BANK)}/manifest.json`, "utf8"));
     const own = drive("a bank of one's own", "local", limiter, 9, (t) => {
       const gear = t < 4.5 ? 1 + Math.min(4, Math.floor(t / 0.9)) : t < 6.5 ? 5 - Math.floor((t - 4.5) / 0.5) : 2;
       const speed = t < 4.5 ? 20 + 38 * t : Math.max(30, 191 - 45 * (t - 4.5));
@@ -925,6 +964,7 @@ function drives(): Drive[] {
         throttle: lift ? 0 : 1,
         gear: Math.max(1, gear),
         interior: t > 3.0 && t < 6.0,
+        mguKw: electricToo ? (lift ? -170 : t > 7.5 ? 0 : 40) : undefined,
         slipAnglesDeg: t > 7 && t < 8.2 ? [11, 11, 14, 14] : undefined,
         slipRatios: t > 7 && t < 8.2 ? [0.2, 0.2, 0.3, 0.3] : undefined,
       };
@@ -1073,9 +1113,10 @@ async function play(d: Drive, seed: number, sampleRate: number, step: number, ke
         brake: f.brake,
         gear: f.gear,
         engineStalled: f.stalled,
-        iceOff: false,
+        iceOff: f.iceOff ?? false,
         turboBoostBar: f.boostBar,
-        mgukPowerKw: 0,
+        mgukPowerKw: f.mguKw ?? 0,
+        mguRpm: f.mguRpm,
         liveTuner: { tcCutFraction: f.tcCut, brakeBiasPct: f.brakeBiasPct },
         f12026: { tcActive: f.tcActive, carId: d.open ? "f12026-car" : "vw-scirocco-gtx" },
         tireSlipRatio: f.combinedSlips,

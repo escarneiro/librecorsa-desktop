@@ -271,3 +271,83 @@ TEST_CASE("a car's own views stand where its look says, from the driver's eye") 
     CHECK(own.eye(DrivingView::Dash)->fieldOfViewDeg == 50.0);
     CHECK(usual.eye(DrivingView::Dash)->position.z == doctest::Approx(-0.33));
 }
+
+TEST_CASE("a look places the eye from the steering wheel, lays the wiper down and mends glass") {
+    const auto triangle = [](std::array<float, 3> a, std::array<float, 3> b, std::array<float, 3> c) {
+        MeshPart part;
+        for (const auto& at : {a, b, c})
+            part.vertices.push_back({at, {0.0F, 1.0F, 0.0F}, {}});
+        part.indices = {0, 1, 2};
+        return part;
+    };
+    Model model;
+    for (const char* name : {"black", "glass"}) {
+        Material material;
+        material.name = name;
+        model.materials.push_back(material);
+    }
+    // A blade that stands on its pivot, and beside it a part that stays
+    MeshPart body = triangle({0.0F, 1.0F, 1.0F}, {0.0F, 2.0F, 1.0F}, {0.01F, 2.0F, 1.0F});
+    for (const float y : {1.0F, 2.0F, 3.0F}) {
+        body.indices.push_back(static_cast<std::uint32_t>(body.vertices.size()));
+        body.vertices.push_back({{0.5F, y, 1.0F}, {0.0F, 1.0F, 0.0F}, {}});
+    }
+    body.material = 0;
+    // The same triangle again the other way round, and one of its own that looks into the car
+    MeshPart glass = triangle({0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F});
+    glass.vertices.push_back({{1.0F, 1.0F, 0.0F}, {}, {}});
+    glass.indices = {0, 1, 2, 2, 1, 0, 1, 2, 3};
+    glass.material = 1;
+    model.meshes.push_back({"body", {}, {body, glass}});
+    model.meshes.push_back(
+        {"wheel", {}, {triangle({-0.1F, 0.0F, 0.0F}, {0.3F, 0.0F, 0.0F}, {0.0F, 0.2F, 0.1F})}});
+    for (const char* name : {"CAR", "BODY", "STEER"}) {
+        Node node;
+        node.name = name;
+        node.local = kStill;
+        model.nodes.push_back(node);
+    }
+    model.nodes[0].children = {1, 2};
+    model.nodes[1].parent = model.nodes[2].parent = 0;
+    model.nodes[1].mesh = 0;
+    model.nodes[2].mesh = 1;
+    model.nodes[2].local[13] = 0.7;
+    model.roots = {0};
+
+    wearLook(model, carLookOf(R"({"cockpit":{"fromWheel":[0,0.2,-0.3],"pitchDeg":-4,"fov":58},
+        "mendedGlass":"glass","wiper":{"material":"black","low":[-0.1,0.9,0.9],"high":[0.1,2.1,1.1],
+        "pivot":[0,1,1],"from":[0,1,0],"to":[-1,0,0]}})"));
+
+    const std::optional<CarEye> eye = eyeOf(model, "cockpit");
+    REQUIRE(eye);
+    CHECK(eye->position.x == doctest::Approx(0.1));
+    CHECK(eye->position.y == doctest::Approx(1.0));
+    CHECK(eye->position.z == doctest::Approx(-0.25));
+    CHECK(eye->fieldOfViewDeg == 58.0);
+    // The blade has become a node of its own, which the wipers can sweep
+    REQUIRE(model.nodes.size() == 4);
+    CHECK(model.nodes[0].extras.find(R"("wiperNodes":["WIPER"])") != std::string::npos);
+    CHECK(model.nodes[3].parent == 1);
+    REQUIRE(model.nodes[3].mesh);
+    const MeshPart& laid = model.meshes[*model.nodes[3].mesh].parts[0];
+    REQUIRE(laid.indices.size() == 3);
+    CHECK(laid.material == 0);
+    CHECK(laid.vertices[0].position[1] == doctest::Approx(1.0));
+    CHECK(laid.vertices[1].position[0] == doctest::Approx(-1.0));
+    CHECK(laid.vertices[1].position[1] == doctest::Approx(1.0));
+    CHECK(laid.vertices[1].normal[0] == doctest::Approx(-1.0));
+    CHECK(model.meshes[0].parts[0].indices == std::vector<std::uint32_t>{3, 4, 5});
+    // All face away from the eye, behind them: two triangles, no copy
+    const MeshPart& mended = model.meshes[0].parts[1];
+    REQUIRE(mended.indices.size() == 6);
+    for (std::size_t i = 0; i < 6; i += 3) {
+        const auto& a = mended.vertices[mended.indices[i]].position;
+        const auto& b = mended.vertices[mended.indices[i + 1]].position;
+        const auto& c = mended.vertices[mended.indices[i + 2]].position;
+        CHECK((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0.0F);
+    }
+
+    CHECK_THROWS(carLookOf(R"({"wiper":{"material":"black"}})"));
+    CHECK_THROWS(carLookOf(R"({"cockpit":{"fromWheel":[0,1],"pitchDeg":0,"fov":58}})"));
+    CHECK_THROWS(carLookOf(R"({"wheelPage":{"screen":""}})"));
+}

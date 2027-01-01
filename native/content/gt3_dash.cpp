@@ -19,6 +19,7 @@ constexpr ScreenColour kGreen{0x36, 0xE0, 0x7A};
 constexpr ScreenColour kRed{0xFF, 0x3B, 0x3B};
 constexpr ScreenColour kAmber{0xFF, 0xB0, 0x20};
 constexpr ScreenColour kOrange{0xFF, 0x8C, 0x1A};
+constexpr ScreenColour kCyan{0x38, 0xD9, 0xFF};
 constexpr ScreenColour kBlue{0x2F, 0x7B, 0xFF};
 constexpr ScreenColour kTractionLit{0xAD, 0xD8, 0xE6};
 constexpr ScreenColour kAbsLit{0xFF, 0xE6, 0x00};
@@ -126,7 +127,7 @@ public:
         text(middle, (top + box.y + box.h) / 2.0, std::move(value), size, ink, box.w - 12.0);
     }
 
-    void revBar(const Box& bar, double rpm, double thousands, bool numbers) {
+    void revBar(const Box& bar, double rpm, double thousands, bool numbers, double size = 30.0) {
         rect(bar, {0x14, 0x17, 0x1C});
         const double share = std::min(1.0, std::max(0.0, rpm / (thousands * 1000.0)));
         rect({bar.x, bar.y, bar.w * share, bar.h}, rpm >= revLights_[1]   ? kRed
@@ -136,12 +137,13 @@ public:
             const double x = bar.x + bar.w * k / thousands;
             rect({x - 1.5, bar.y, 3.0, bar.h}, kWhite);
             if (numbers)
-                text(std::min(bar.x + bar.w - 10.0, std::max(bar.x + 10.0, x)), bar.y - 30.0 * 0.72,
-                     std::to_string(k), 30.0, kWhite);
+                text(std::min(bar.x + bar.w - 10.0, std::max(bar.x + 10.0, x)), bar.y - size * 0.72,
+                     std::to_string(k), size, kWhite);
         }
     }
 
-    void tyres(const Box& area, const DashReadings& now, double size) {
+    /// @param wear with a bar of what is left of each
+    void tyres(const Box& area, const DashReadings& now, double size, bool wear = false) {
         const auto [low, high] = now.tyreWindow.value_or(std::array{80.0, 105.0});
         constexpr double kGap = 8.0;
         const double w = (area.w - kGap) / 2.0;
@@ -151,11 +153,30 @@ public:
             const Box cell{area.x + static_cast<double>(i % 2) * (w + kGap),
                            area.y + static_cast<double>(i / 2) * (h + kGap), w, h};
             const bool known = std::isfinite(temp);
-            rect(cell, !known        ? ScreenColour{0x30, 0x34, 0x3B}
-                       : temp < low  ? ScreenColour{0x4A, 0x9D, 0xFF}
-                       : temp > high ? kRed
-                                     : kGreen);
-            text(cell.x + w / 2.0, cell.y + h / 2.0, known ? whole(temp) : "--", size, kBlack, w - 8.0);
+            const ScreenColour back = !known        ? ScreenColour{0x30, 0x34, 0x3B}
+                                      : temp < low  ? ScreenColour{0x4A, 0x9D, 0xFF}
+                                      : temp > high ? kRed
+                                                    : kGreen;
+            rect(cell, back);
+            text(cell.x + w / 2.0, cell.y + (wear ? h * 0.38 : h / 2.0), known ? whole(temp) : "--", size,
+                 kBlack, w - 8.0);
+            if (!wear)
+                continue;
+            constexpr double kBar = 10.0;
+            const double gone =
+                std::isfinite(now.tyreWear[i]) ? std::clamp(now.tyreWear[i], 0.0, 100.0) : 0.0;
+            const double left = js::round(100.0 - gone);
+            const Box bar{cell.x + 5.0, cell.y + h - kBar - 4.0, w - 10.0, kBar};
+            // Black at 45 % over the tyre's colour
+            ScreenColour dark{};
+            std::ranges::transform(back, dark.begin(), [](std::uint8_t c) {
+                return static_cast<std::uint8_t>(js::round(c * 0.55));
+            });
+            rect(bar, dark);
+            rect({bar.x, bar.y, bar.w * left / 100.0, bar.h}, left < 35.0   ? kRed
+                                                              : left < 65.0 ? kAmber
+                                                                            : ScreenColour{0x0C, 0x11, 0x18});
+            text(cell.x + w / 2.0, bar.y - 10.0, js::text(left) + "%", 16.0, {0x0B, 0x0D, 0x10}, w - 8.0);
         }
     }
 
@@ -346,6 +367,66 @@ Page bmwPage(const DashReadings& now, const std::array<double, 2>& revLights, do
     return p.done();
 }
 
+Page lmdhPage(const DashReadings& now, const std::array<double, 2>& revLights, double ms,
+              const DashMemory& memory) {
+    constexpr Box kBand{8.0, 4.0, 784.0, 72.0};
+    constexpr Box kTyres{16.0, 206.0, 228.0, 188.0};
+    constexpr Box kCharge{328.0, 416.0, 296.0, 90.0};
+    const auto look = [](int label, const ScreenColour& colour = kWhite) {
+        return Look{.colour = colour, .fill = {}, .label = label};
+    };
+    Painter p(revLights);
+    p.rect({0.0, 0.0, 800.0, 520.0}, kBlack);
+    if (now.car.rpm >= revLights[1] && flash(ms, 60.0))
+        p.rect(kBand, kBlue);
+    p.revBar({20.0, 38.0, 760.0, 30.0}, now.car.rpm, thousandsOf(revLights), true, 24.0);
+
+    p.field({16.0, 94.0, 108.0, 90.0}, "LAP", std::to_string(std::max(1, now.raceLap.value_or(now.lap))),
+            52.0, look(18));
+    p.field({136.0, 94.0, 108.0, 90.0}, "POS", now.position ? std::to_string(*now.position) : "--", 52.0,
+            look(18, now.position ? kWhite : kDim));
+    p.delta({256.0, 94.0, 288.0, 90.0}, now, memory.showsLastLap(ms), 48.0, 58.0, look(18));
+    p.field({556.0, 94.0, 228.0, 90.0}, "KM/H", whole(now.car.speedKmh), 66.0, look(18));
+
+    p.field(kTyres, "TYRES °C / %", "", 10.0, look(18));
+    p.tyres({kTyres.x + 12.0, kTyres.y + 14.0, kTyres.w - 24.0, kTyres.h - 24.0}, now, 38.0, true);
+    p.field({256.0, 206.0, 288.0, 188.0}, "GEAR", gearOf(now.car.gear), 166.0, look(18));
+
+    Look traction = look(17);
+    if (now.tractionWorks)
+        traction.fill = kTractionLit;
+    Look abs = look(17);
+    if (now.absWorks)
+        abs.fill = kAbsLit;
+    p.field({556.0, 206.0, 70.0, 88.0}, "TC", level(now.tractionControl), 44.0, traction);
+    p.field({635.0, 206.0, 70.0, 88.0}, "ABS", level(now.abs), 44.0, abs);
+    // This car has one mode, the race's
+    p.field({714.0, 206.0, 70.0, 88.0}, "ERS", "RAC", 30.0, look(17, kGreen));
+    p.field({556.0, 312.0, 112.0, 82.0}, "BB %", now.brakeBias ? js::toFixed(*now.brakeBias, 1) : "--", 36.0,
+            look(17));
+    const double power = std::isfinite(now.motorPower) ? js::round(now.motorPower) : 0.0;
+    p.field({676.0, 312.0, 108.0, 82.0}, "MGU kW", (power > 0.0 ? "+" : "") + js::text(power), 34.0,
+            look(17, power > 2.0    ? kGreen
+                     : power < -2.0 ? kCyan
+                                    : kDim));
+
+    p.field({16.0, 416.0, 300.0, 90.0}, "LAP TIME", lapTime(now.lapMs), 50.0, look(18));
+    const double charge = std::isfinite(now.charge) ? std::clamp(now.charge, 0.0, 100.0) : 0.0;
+    const ScreenColour colour = charge < 18.0 ? kRed : charge < 40.0 ? kAmber : kGreen;
+    p.field(kCharge, "ERS SOC", "", 10.0, look(18));
+    const Box bar{kCharge.x + 14.0, kCharge.y + 52.0, kCharge.w - 28.0, 24.0};
+    p.rect(bar, {0x16, 0x1B, 0x22});
+    p.rect({bar.x, bar.y, bar.w * charge / 100.0, bar.h}, colour);
+    p.text(kCharge.x + kCharge.w / 2.0, kCharge.y + 30.0, whole(charge) + "%", 32.0, colour,
+           kCharge.w - 24.0);
+    p.field({636.0, 416.0, 148.0, 90.0}, "FUEL L", js::toFixed(now.car.fuel / kFuel, 1), 46.0, look(18));
+
+    if (const auto turned = memory.turned(ms))
+        p.turned({556.0, 200.0, 228.0, 194.0}, *turned);
+    p.banner(kBand, now);
+    return p.done();
+}
+
 } // namespace
 
 std::optional<DashBanner> dashBanner(const DashReadings& now) {
@@ -416,13 +497,28 @@ std::optional<DashMemory::Turned> DashMemory::turned(double milliseconds) const 
 }
 
 DashSheet sheetOf(DashLayout layout) {
-    return layout == DashLayout::Ddu ? DashSheet{{800, 600}, {640, 480}} : DashSheet{{880, 600}, {704, 480}};
+    switch (layout) {
+    case DashLayout::Ddu:
+        return {{800, 600}, {640, 480}};
+    case DashLayout::Bmw:
+        return {{880, 600}, {704, 480}};
+    case DashLayout::Lmdh:
+        break;
+    }
+    return {{800, 520}, {640, 416}};
 }
 
 Page dashPage(DashLayout layout, const DashReadings& now, const std::array<double, 2>& revLights,
               double milliseconds, const DashMemory& memory) {
-    return layout == DashLayout::Ddu ? dduPage(now, revLights, milliseconds, memory)
-                                     : bmwPage(now, revLights, milliseconds, memory);
+    switch (layout) {
+    case DashLayout::Ddu:
+        return dduPage(now, revLights, milliseconds, memory);
+    case DashLayout::Bmw:
+        return bmwPage(now, revLights, milliseconds, memory);
+    case DashLayout::Lmdh:
+        break;
+    }
+    return lmdhPage(now, revLights, milliseconds, memory);
 }
 
 LightRow lightRow(double rpm, const std::array<double, 2>& revLights, int lights, double milliseconds,

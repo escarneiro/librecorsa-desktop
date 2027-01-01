@@ -6,6 +6,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -44,6 +45,34 @@ struct CarLook {
         double fieldOfViewDeg = 0.0;
     };
     std::optional<OverWheel> overWheel;
+    /// The driver's eye, from the middle of the steering wheel, in place of the model's
+    struct Cockpit {
+        Vector3 fromWheel;
+        double pitchDeg = 0.0;
+        double fieldOfViewDeg = 0.0;
+    };
+    std::optional<Cockpit> cockpit;
+    /// The screen in the steering wheel that shows a prototype's page, and the pictures before it that the
+    /// page takes the place of: their materials
+    struct WheelPage {
+        std::string screen;
+        std::vector<std::string> hides;
+    };
+    std::optional<WheelPage> wheelPage;
+    /// A wiper that is part of the bodywork: the material and the box that its triangles are in (m), and how
+    /// it is laid down about its pivot, from one direction to the other
+    struct Wiper {
+        std::string material;
+        Vector3 low;
+        Vector3 high;
+        Vector3 pivot;
+        Vector3 from;
+        Vector3 to;
+    };
+    std::optional<Wiper> wiper;
+    /// The material of glass some of whose triangles look into the car instead of out of it, or are there
+    /// twice: both show as darker shards
+    std::string mendedGlass;
     /// How far ahead of the driver's eye the cockpit's view is (m)
     double cockpitForward = 0.0;
 };
@@ -51,6 +80,10 @@ struct CarLook {
 /// @param json the `look` object
 /// @throws std::runtime_error when a value is missing, of the wrong kind or absurd
 CarLook carLookOf(std::string_view json);
+
+/// Puts on the model what its look changes of it: the driver's eye, a wiper that is laid down, and
+/// glass without its shards
+void wearLook(Model& model, const CarLook& look);
 
 /// How strongly each triangle glows, or -1 for not at all: those of a piece join where their corners in the
 /// picture meet (the web's `islandGlowPerTriangle`)

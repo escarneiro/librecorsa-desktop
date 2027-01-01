@@ -1119,6 +1119,8 @@ CarData car(const Json& profile) {
     else
         // Those of a car without a hybrid drive do nothing: `changedCar` sees to it
         config.leaveOut({"ers", "performanceModes"});
+    if (const bool onGearbox = from.flag("motorOnGearbox", false); out.hybrid)
+        out.hybrid->onGearbox = onGearbox;
     config.done();
 
     // The web's switch for the turbo in the engine's data
@@ -1181,9 +1183,7 @@ CarData car(const Json& profile) {
     packages.done();
     from.leaveOut({"tcMinSpeedMs",
                    // For a race plan, which none of the cars here has
-                   "aiPlanRimSpeedDegS",
-                   // For its sound
-                   "motorOnGearbox"});
+                   "aiPlanRimSpeedDegS"});
     from.done();
     return out;
 }

@@ -81,6 +81,11 @@ DashReadings readingsOf(const Json& t) {
     out.deltaMs = maybe(t["deltaMs"]);
     out.tyres = t["tyres"].get<std::array<double, 4>>();
     out.tyreWindow = t["window"].get<std::array<double, 2>>();
+    if (t.contains("wear")) {
+        out.tyreWear = t["wear"].get<std::array<double, 4>>();
+        out.charge = t["charge"];
+        out.motorPower = t["motorKw"];
+    }
     out.tractionControl = t["tc"].get<int>();
     out.abs = t["abs"].get<int>();
     out.engineMap = t["map"];
@@ -171,7 +176,13 @@ TEST_CASE("the GT3 dashes show what the web's do, where the web's do") {
         CAPTURE(&car - &reference()["cars"][0]);
         Model model = carWith(car["parts"], car["body"]);
         const std::size_t nodes = model.nodes.size();
-        const CarDash dash(model, car["revLights"].get<std::array<double, 2>>());
+        const bool inWheel = car["kind"] == "lmdh";
+        if (inWheel)
+            model.nodes[1].name = "STEER";
+        const CarLook::WheelPage wheel{"light_004", {"light_006"}};
+        const CarDash dash(model, car["revLights"].get<std::array<double, 2>>(), inWheel ? &wheel : nullptr);
+        if (inWheel)
+            CHECK(model.meshes[*model.nodes[4].mesh].parts[0].indices.empty());
 
         // The page's screen, as it is now
         const std::size_t at = car["overlay"] ? nodes : 3;
@@ -213,7 +224,9 @@ TEST_CASE("the GT3 dashes show what the web's do, where the web's do") {
             CHECK(now.screens.size() <= 1);
             for (const CarDash::Change& change : now.screens) {
                 CHECK(change.texture == *glass.emissiveTexture);
-                CHECK(change.units == (car["overlay"] ? std::array{880, 600} : std::array{800, 600}));
+                CHECK(change.units == (inWheel          ? std::array{800, 520}
+                                       : car["overlay"] ? std::array{880, 600}
+                                                        : std::array{800, 600}));
                 CHECK(Json{change.width, change.height} == car["size"]);
                 shown = noted(change.page);
             }

@@ -67,6 +67,7 @@ std::string colour(Tone tone) {
     case Tone::Yellow:
         return "amber";
     case Tone::Shift:
+    case Tone::Info:
         break;
     }
     return "cyan";
