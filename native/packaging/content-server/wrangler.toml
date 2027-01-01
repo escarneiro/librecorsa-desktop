@@ -4,6 +4,8 @@ name = "librecorsa-content"
 main = "src/index.js"
 compatibility_date = "2026-11-27"
 workers_dev = true
+# Only the one address: no preview address for each version
+preview_urls = false
 # No logs of who downloaded what
 observability = { enabled = false }
 
