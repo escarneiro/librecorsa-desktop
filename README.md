@@ -135,10 +135,12 @@ compared with what the web version gives for the same inputs.
 | 10: full sound | Done |
 | 11: online | Private rooms are done; boards, races at set times and accounts are later |
 | 12: more hardware | Later |
+| 14: physics V4, the web version's newer physics | Being ported, checked against its Rust to the last bit: the ground is done. Until it is whole, the program drives by V3 |
+| Cars and circuits | Five cars and six circuits come with the download; downloading the rest in the game is being made |
 
 ### What works now
 
-- **Driving**: the web version's 500 Hz vehicle model in full (tyres, suspension, brakes, aero, gearbox, walls), on a
+- **Driving**: the web version's 500 Hz vehicle model (V3, which it drove by until late December 2026) in full (tyres, suspension, brakes, aero, gearbox, walls), on a
   thread of its own, with its driving aids and its autopilot. The weather and the road's temperature change the grip.
 - **Racing**: "Race AI" on the title screen sets up a race against up to 11 computer drivers, over laps or a time. It has
   standing and rolling starts (by the clutch, if you like), pit stops, damage, track limits, contacts judged, penalties,
@@ -192,9 +194,10 @@ and what comes next.
 On openSUSE (other systems need the same libraries; [native/README.md](native/README.md) lists them):
 
 ```sh
-sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel \
-    SDL3-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel libvorbis-devel \
-    opusfile-devel libicu-devel libwebp-devel libzstd-devel libopenssl-devel git
+sudo zypper install cmake ninja gcc-c++ qt6-gui-devel qt6-quick-devel qt6-quickcontrols2-devel qt6-multimedia-devel \
+    SDL3-devel SDL3_sound-devel vulkan-devel glslang-devel meshoptimizer-devel nlohmann_json-devel stb-devel \
+    libvorbis-devel opusfile-devel libicu-devel libwebp-devel libzstd-devel zlib-devel libarchive-devel \
+    libopenssl-devel git
 cd native
 cmake --workflow --preset default        # configure, build and run the tests
 build/default/app/librecorsa-desktop
@@ -260,7 +263,8 @@ For the web game itself (running it, its scripts, its features) see
   from their code.
 - **The native code includes** ports of V8's maths functions (BSD, `native/third_party/v8-math`), of Chromium's Web
   Audio (BSD 3-Clause, `native/audio/LICENSE.chromium`), and of Adam D.'s gamepad assist and force-feedback ideas
-  (MIT). It uses doctest (MIT) for its tests and the Geist Mono and Chakra Petch fonts (SIL Open Font Licence).
+  (MIT), and CORE-MATH's correctly rounded functions for physics V4 (MIT, `native/third_party/core-math`). It uses
+  doctest (MIT) for its tests and the Geist Mono and Chakra Petch fonts (SIL Open Font Licence).
   The menus' sounds are LibreCorsa's, made with Earshot (MIT) and free for any use.
 - **The test car**: the Bonneville's model is by everhard (CC BY 4.0), ported by Street Corsa Mods (CC BY-NC-SA 4.0).
 

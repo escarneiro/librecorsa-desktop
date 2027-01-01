@@ -8,7 +8,7 @@ Needs CMake 3.25 or newer, Ninja, a C++20 compiler, and these libraries:
 
 | Library | Used for | Licence | openSUSE package |
 | :-- | :-- | :-- | :-- |
-| [Qt](https://www.qt.io) 6.5 or newer, with Qt Quick and its Controls | Window and interface | LGPL 3 | `qt6-gui-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
+| [Qt](https://www.qt.io) 6.9 or newer, with Qt Quick and its Controls | Window and interface | LGPL 3 | `qt6-gui-devel`, `qt6-quick-devel`, `qt6-quickcontrols2-devel` |
 | [SDL](https://libsdl.org) 3 | Wheels, gamepads, force feedback, sound | zlib | `SDL3-devel` |
 | Qt Multimedia, with its FFmpeg plugin | Saving a stretch of the replay as a video. Optional: without it the replay has no "Export clip" | LGPL 3 | `qt6-multimedia-devel` |
 | Vulkan headers and loader | 3D | Apache 2.0 | `vulkan-devel` |
