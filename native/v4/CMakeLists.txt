@@ -2,6 +2,8 @@
 add_library(lcd_v4 STATIC
     aero_frame.cpp
     aero_frame.hpp
+    aero_map.cpp
+    aero_map.hpp
     asphalt.cpp
     asphalt.hpp
     belt.cpp
@@ -13,17 +15,24 @@ add_library(lcd_v4 STATIC
     brakes.cpp
     brakes.hpp
     car_config.cpp
+    car_v4.cpp
+    car_v4.hpp
     car_laws.cpp
     car_laws.hpp
     car_config.hpp
     drive_laws.cpp
+    driveline.cpp
+    driveline.hpp
     drive_laws.hpp
     flat_spot.cpp
     flat_spot.hpp
     helpers.cpp
     helpers.hpp
+    kernels.cpp
+    kernels.hpp
     kinematics.cpp
     kinematics.hpp
+    lc_math.hpp
     lut.cpp
     lut.hpp
     math3d.hpp
@@ -34,6 +43,8 @@ add_library(lcd_v4 STATIC
     rust.hpp
     slide.cpp
     slide.hpp
+    suspension.cpp
+    suspension.hpp
     tread_patch.cpp
     tread_patch.hpp
     tyre_laws.cpp
