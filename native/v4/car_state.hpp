@@ -791,6 +791,9 @@ public:
     double baseTrackTempC = 0.0;
     bool drsOpen = false;
     double drsBlend = 0.0;
+    /// The port's own: how far the flaps are open, decided outside (the program's own flap rules, which know
+    /// the circuit's zones), in place of `updateDrs`'s. Upstream never sets it
+    std::optional<double> flapsFromOutside;
     DrsFlaps drsFlaps = DrsFlaps::FrontRear;
     std::optional<bool> flapsLowGrip;
     bool drsGatedByDetection = true;

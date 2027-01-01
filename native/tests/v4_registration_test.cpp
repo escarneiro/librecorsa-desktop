@@ -366,3 +366,66 @@ TEST_CASE("physics V4: the others' cars drive in less detail, as upstream's worl
     MESSAGE("4 s driven: the player's " << own << " s, another's " << other << " s");
     CHECK(other < own * 0.85);
 }
+
+TEST_CASE("physics V4: the program's flaps open V4's wing") {
+    // Without a lap to follow the flaps may open anywhere (`Vehicle::findsLap`): pressed at full throttle,
+    // they cut the drag
+    const CarData data = ownCar("lc25");
+    REQUIRE(data.aero.flaps);
+    DriverInput input;
+    input.throttle = 1.0;
+    Vehicle shut = drivenBy(data, true, input, 1500);
+    Vehicle opened = drivenBy(data, true, input, 1400);
+    input.flaps = true;
+    opened.step(input);
+    input.flaps = false;
+    for (int i = 0; i < 99; ++i) {
+        opened.step(input);
+        shut.step(input);
+    }
+    shut.step(input);
+    CAPTURE(shut.state().air.drag);
+    CAPTURE(opened.state().air.drag);
+    CAPTURE(opened.state().flaps.open);
+    CHECK(opened.state().flaps.open > 0.5);
+    CHECK(opened.state().air.drag < shut.state().air.drag * 0.95);
+}
+
+TEST_CASE("physics V4: the battery as the program reads it, drawn and filled") {
+    for (const char* model : {"lc-lmdh", "lc26"}) {
+        CAPTURE(model);
+        const CarData data = ownCar(model);
+        REQUIRE(data.hybrid);
+        const double full = data.hybrid->capacity;
+        DriverInput input;
+        input.throttle = 1.0;
+        Vehicle car = drivenBy(data, true, input, 5000);
+        const double drawn = car.state().drive.battery;
+        CAPTURE(drawn / full);
+        CHECK(drawn < full * 0.99);
+        CHECK(drawn >= 0.0);
+        // Filled in the pits: V4's own follows from the next step
+        car.chargeBattery();
+        car.step(input);
+        CAPTURE(car.state().drive.battery / full);
+        CHECK(car.state().drive.battery > drawn);
+        CHECK(car.state().drive.battery > full * 0.98);
+    }
+}
+
+TEST_CASE("physics V4: a car carried along the pit lane drives on at that speed") {
+    const CarData data = ownCar("lc-gt3");
+    DriverInput input;
+    Vehicle car = drivenBy(data, true, input, 500);
+    car.carry({0.0, 30.0}, 0.0, 16.0);
+    input.throttle = 0.2;
+    car.step(input);
+    const VehicleState& s = car.state();
+    CAPTURE(s.velocity.z);
+    CHECK(s.velocity.z > 15.0);
+    for (const VehicleWheel& wheel : s.wheels) {
+        CAPTURE(wheel.spin * wheel.rollingRadius);
+        CHECK(std::abs(wheel.spin * wheel.rollingRadius - 16.0) < 1.5);
+    }
+    CHECK(car.engineRpm() > 2500.0);
+}

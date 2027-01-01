@@ -233,6 +233,7 @@ public:
         own_.reset();
         const double pull = car_.takeFfbAverage();
         putState(car_, pull, car.state());
+        putEnergy(car);
         car.state().steering.settled = car.state().steering.mean;
     }
 
@@ -247,6 +248,7 @@ public:
         const double pull = car_.takeFfbAverage();
         car_.ffbSubframeLen = 0;
         const WallImpact hit = putState(car_, pull, car.state());
+        putEnergy(car);
         if (hit.speed > 0.0 && car.onWallImpact)
             car.onWallImpact(hit);
     }
@@ -305,6 +307,36 @@ public:
 private:
     static constexpr double kStep = 0.002;
 
+    /// What the battery holds, as a share, or none for a car V4 gives none
+    std::optional<double> charge() const {
+        if (car_.config.eAxle && car_.config.eAxle->battery && car_.eAxleBatteryJ > 0.0)
+            return car_.eAxleCharge;
+        if (car_.config.ers.ersMaxCharge > 0.0)
+            return car_.ersEnergyJ / car_.config.ers.ersMaxCharge;
+        return std::nullopt;
+    }
+
+    void setCharge(double share) {
+        share = std::clamp(share, 0.0, 1.0);
+        if (car_.config.eAxle && car_.config.eAxle->battery && car_.eAxleBatteryJ > 0.0)
+            car_.eAxleCharge = share;
+        else if (car_.config.ers.ersMaxCharge > 0.0)
+            car_.ersEnergyJ = share * car_.config.ers.ersMaxCharge;
+    }
+
+    /// V4's battery, coolant and motor in the program's readings. The battery as a share of the program's
+    /// capacity, which the HUD and the car's own energy rules divide by
+    void putEnergy(Vehicle& car) {
+        Drivetrain& d = car.state().drive;
+        if (car.car().hybrid)
+            if (const std::optional<double> share = charge())
+                d.battery = *share * car.car().hybrid->capacity;
+        shownBattery_ = d.battery;
+        if (car_.coolantModel)
+            d.coolant = car_.coolantTempC;
+        d.motorTorque = car_.lastMotorDriveNm;
+    }
+
     static std::optional<WallsLink> wallsOf(const Vehicle& car) {
         if (car.walls() == nullptr || car.walls()->faces().empty())
             return std::nullopt;
@@ -321,6 +353,18 @@ private:
         v.velocity = {s.velocity.x, s.velocity.y, s.velocity.z};
         v.angularVelocity = {s.turning.x, s.turning.y, s.turning.z};
         v.gear = s.drive.gear;
+        // Set by the program since the last step (carried in the pit lane, put back): as the trial's bridge
+        // didn't. Otherwise what V4 itself left there
+        v.engineOmega = s.drive.engineSpeed;
+        for (std::size_t i = 0; i < 4; i++) {
+            v.wheels[i].omega = s.wheels[i].spin;
+            v.wheels[i].hubY = s.wheels[i].hubHeight;
+        }
+        // Filled in the pits or at the line
+        if (car.car().hybrid && s.drive.battery != shownBattery_ && car.car().hybrid->capacity > 0.0)
+            setCharge(s.drive.battery / car.car().hybrid->capacity);
+        if (car.car().aero.flaps)
+            v.flapsFromOutside = s.flaps.open;
         if (car.fuel() != v.fuelMassKg())
             v.setFuelMass(car.fuel());
         const Surroundings& around = car.surroundings;
@@ -386,6 +430,7 @@ private:
     SlotGarage garage_;
     std::array<std::size_t, kCompoundSlots> fitted_;
     OwnControls own_;
+    double shownBattery_ = -1.0;
 };
 
 } // namespace

@@ -354,6 +354,19 @@ const FlapStretchCache& VehiclePhysics::flapStretchInfo() {
 }
 
 void VehiclePhysics::updateDrs(const VehicleInputs& inp, double dt, const VehicleEnv& env) {
+    if (flapsFromOutside) {
+        const double open = clampTs(*flapsFromOutside, 0.0, 1.0);
+        if ((open > 0.0) != drsOpen) {
+            drsOpen = open > 0.0;
+            VehicleEvent e;
+            e.kind = VehicleEvent::Kind::ChangedDrsOpen;
+            e.open = drsOpen;
+            emit(e);
+        }
+        drsBlend = open;
+        telemetry.drsOpen = drsOpen;
+        return;
+    }
     bool inZone = true;
     bool armed = true;
     double p = std::numeric_limits<double>::quiet_NaN();

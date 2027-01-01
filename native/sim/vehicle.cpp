@@ -559,6 +559,12 @@ void Vehicle::step(const DriverInput& given) {
     const DriverInput input = checked(given);
     lastInput_ = input;
     if (other_) {
+        // The program's own bookkeeping: the place in the lap, the flaps by the circuit's zones, a 2026 car's
+        // battery filled at the line. The gears are the other physics' own
+        if (input.flaps && !shiftsBefore_.flaps)
+            state_.flaps.press();
+        shiftsBefore_.flaps = input.flaps;
+        followLap(input);
         other_->step(*this, input);
         findAxes();
         placed_ = false;
