@@ -17,6 +17,7 @@ use lc_track::{GroundHit, GroundQuery, SurfaceKind};
 use serde_json::{Value, json};
 
 mod track;
+mod tyre;
 
 const CODE: u32 = 60;
 const STEPS: u64 = 4000;
@@ -338,7 +339,8 @@ fn main() {
         Some("math") => math(),
         Some("ground") => track::ground(args.get(2).expect("the circuit models' file")),
         Some("track") => track::track(),
-        _ => panic!("drives CARS | math | ground MODELS | track"),
+        Some("tyre") => tyre::tyre(),
+        _ => panic!("drives CARS | math | ground MODELS | track | tyre"),
     };
     println!("{out}");
 }

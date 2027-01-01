@@ -297,7 +297,8 @@ endif()
 # Physics V4 against upstream's Rust (milestone 14)
 add_executable(lcd_v4_tests
     main.cpp
-    v4_track_test.cpp)
+    v4_track_test.cpp
+    v4_tyre_test.cpp)
 target_include_directories(lcd_v4_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/third_party)
 target_link_libraries(lcd_v4_tests PRIVATE lcd_v4 lcd_content nlohmann_json::nlohmann_json)
 target_compile_definitions(lcd_v4_tests PRIVATE LCD_REPOSITORY="${PROJECT_SOURCE_DIR}/..")
