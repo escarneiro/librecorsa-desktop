@@ -24,6 +24,14 @@ add_library(lcd_v4 STATIC
     setup_wire.cpp
     own_controls.cpp
     vehicle_link.cpp
+    world/circuit.cpp
+    world/control.cpp
+    world/damage.cpp
+    world/obb.cpp
+    world/session.cpp
+    world/world.cpp
+    world/energy_rules.cpp
+    world/fuel.cpp
     spawn.cpp
     car_methods.inc
     car_reset.cpp

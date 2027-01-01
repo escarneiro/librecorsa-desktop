@@ -7,10 +7,13 @@
 #include "v4/calibration.hpp"
 #include "v4/car_state.hpp"
 #include "v4/setup_wire.hpp"
+#include "v4/world/circuit.hpp"
+#include "v4/world/session.hpp"
 
 #include <nlohmann/json_fwd.hpp>
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -103,17 +106,14 @@ struct TyreChoice {
     void applyColdPressures(VehiclePhysics& v) const;
 };
 
-/// The circuit's rules for overtaking (lc-ai's `OvertakingRules`)
-enum class OvertakingRules { None, DrsRear, StraightMode2026 };
-
-/// All that a spawned car's state at rest comes from, besides what it stands on (the world's `SpawnInputs`;
-/// no weather, no circuit's rules yet)
+/// All that a spawned car's state at rest comes from, besides what it stands on (the world's `SpawnInputs`)
 struct SpawnInputs {
     double x = 0.0;
     double z = 0.0;
     double yawRad = 0.0;
     double speedMs = 0.0;
     std::optional<double> airDensity;
+    std::optional<WeatherSample> weather;
     TyreChoice tyres;
     double waterMm = 0.0;
     std::array<double, 2> windXz{0.0, 0.0};
@@ -122,6 +122,8 @@ struct SpawnInputs {
     SimRealismFlags realism = kFullRealism;
     ChassisSetup setup;
     RegisteredCar car;
+    /// The circuit as the cars are told of it; none: no zone, no lap
+    std::shared_ptr<const CircuitRules> circuit;
     /// It races (the world's `RaceSession`): else practice, or a time trial
     bool inRace = false;
     bool timeTrial = false;
@@ -134,10 +136,12 @@ struct SpawnedCar {
     SlotGarage garage;
 };
 
-/// The car of `inputs` let down onto its springs on `ground` (`SettledCar::new`), then what the spawn puts on
-/// it
-/// (`spawn_car`): the tyres' cold pressures, the cold start spent, the session and the energy rules at the
-/// start
+/// The car of `inputs` let down onto its springs on `ground` beside `walls` (`SettledCar::new`)
+SpawnedCar settleCar(const SpawnInputs& inputs, Ground& ground, const WallQuery* walls);
+/// What the spawn puts on a settled car (`spawn_car`): the tyres' cold pressures, the cold start spent, the
+/// session; not yet the energy rules at the start
+void spawnOnto(const SpawnInputs& inputs, VehiclePhysics& v);
+/// `settleCar`, `spawnOnto`, then the energy rules at the start as a car with no run-up of its own has them
 SpawnedCar spawnCar(const SpawnInputs& inputs, Ground& ground);
 
 } // namespace lcd::v4

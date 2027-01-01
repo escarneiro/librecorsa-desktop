@@ -9,6 +9,8 @@
 //! calibration, garage and tyres (the port's step 14.5.3; the world's spawn is 14.6's). `trace CARS CAR DRIVE [plain]`:
 //! one drive with every step's row, to find the first value that differs.
 //!
+//! `world CARS`: cars together in upstream's `SimWorld` (`world.rs`).
+//!
 //! `math`: `lc_math::det64`'s functions, the only transcendental ones V4 uses, on fixed inputs: correctly rounded, so
 //! any correctly rounded library gives the same bits.
 use lc_ai::SimWorld;
@@ -23,6 +25,7 @@ use serde_json::{Value, json};
 
 mod track;
 mod tyre;
+mod world;
 
 const CODE: u32 = 60;
 const STEPS: u64 = 4000;
@@ -369,6 +372,8 @@ fn main() {
         Some("ground") => track::ground(args.get(2).expect("the circuit models' file")),
         Some("track") => track::track(),
         Some("tyre") => tyre::tyre(),
+        Some("world") => world::world(args.get(2).expect("the cars' file")),
+        Some("world-trace") => world::trace(args.get(2).expect("the cars' file"), args.get(3).expect("the scene")),
         _ => panic!("drives CARS [plain] | trace CARS CAR DRIVE [plain] | math | ground MODELS | track | tyre"),
     };
     println!("{out}");

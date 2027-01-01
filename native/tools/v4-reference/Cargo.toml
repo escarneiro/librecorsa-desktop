@@ -7,6 +7,7 @@
 #   cargo run --release --offline --manifest-path native/tools/v4-reference/Cargo.toml -- ground models.json > native/tests/v4_ground_reference.json
 #   cargo run --release --offline --manifest-path native/tools/v4-reference/Cargo.toml -- track > native/tests/v4_track_reference.json
 #   cargo run --release --offline --manifest-path native/tools/v4-reference/Cargo.toml -- tyre > native/tests/v4_tyre_reference.json
+#   cargo run --release --offline --manifest-path native/tools/v4-reference/Cargo.toml -- world native/tests/v4_cars_reference.json > native/tests/v4_world_reference.json
 [package]
 name = "v4-reference"
 version = "0.1.0"

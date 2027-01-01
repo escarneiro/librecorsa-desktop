@@ -300,6 +300,7 @@ add_executable(lcd_v4_tests
     main.cpp
     v4_car_test.cpp
     v4_drive_test.cpp
+    v4_world_test.cpp
     v4_registration_test.cpp
     v4_track_test.cpp
     v4_tyre_test.cpp)

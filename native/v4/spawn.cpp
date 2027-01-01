@@ -387,7 +387,7 @@ void TyreChoice::applyColdPressures(VehiclePhysics& v) const {
     }
 }
 
-SpawnedCar spawnCar(const SpawnInputs& i, Ground& ground) {
+SpawnedCar settleCar(const SpawnInputs& i, Ground& ground, const WallQuery* walls) {
     CarPhysicsConfig config = i.car.config;
     GarageTables tables = i.car.garage;
     const std::optional<std::string>& id = i.car.carId;
@@ -407,6 +407,7 @@ SpawnedCar spawnCar(const SpawnInputs& i, Ground& ground) {
         }
     }
     SlotGarage g{SetupBase::of(config), tables, ChassisSetup{}, false};
+    const double rho27 = i.airDensity.value_or(config.aero.airDensity);
     VehiclePhysicsOptions options;
     options.config = std::move(config);
     if (i.airDensity) {
@@ -415,6 +416,11 @@ SpawnedCar spawnCar(const SpawnInputs& i, Ground& ground) {
     // The place's compound, else the one V4 starts the car on
     options.compound =
         compoundForSlot(options.config, i.tyres.compound.value_or(v4StartSlot(options.config)));
+    if (i.weather) {
+        options.airDensity = i.weather->airDensity(rho27);
+        options.ambientC = i.weather->ambientC;
+        options.trackTempC = i.weather->trackTempC;
+    }
     SpawnedCar out{VehiclePhysics(std::move(options)), std::move(g)};
     VehiclePhysics& v = out.vehicle;
     v.waterMm = i.waterMm;
@@ -422,28 +428,17 @@ SpawnedCar spawnCar(const SpawnInputs& i, Ground& ground) {
     if (i.windXz != std::array<double, 2>{0.0, 0.0}) {
         v.windWorld = Vec3{i.windXz[0], 0.0, i.windXz[1]};
     }
+    if (i.weather) {
+        i.weather->applyTo(v, rho27, i.overtaking);
+    }
     v.coldGarageStart = i.tyres.coldGarageStart;
     i.tyres.applyCamber(v);
     v.setFuelMass(tables.startingFuelKg(0.0));
     v.setV4WingClickDeg(tables.wingClickDeg);
     v.setV4AeroPackageDeg(i.packageDeg);
     applyChassisSetup(v, out.garage, i.setup);
-    // No circuit's rules yet (`CircuitRules::apply_to(None, ...)`)
-    v.drsFitted = false;
-    v.drsFlaps = i.overtaking == OvertakingRules::DrsRear ? DrsFlaps::Rear : DrsFlaps::FrontRear;
-    v.drsGatedByDetection = i.overtaking == OvertakingRules::DrsRear;
-    v.drsZones.clear();
-    v.straightZones.clear();
-    v.drsArmedZones.clear();
-    v.lastDrsZone.reset();
-    v.drsQueue.reset();
-    v.flapStretchCache.reset();
-    v.lapLengthM = 0.0;
-    v.ersCircuit.reset();
-    // Race control's low-grip call, heard (as none) by every car on the 2026 rules
-    const bool straight = i.overtaking == OvertakingRules::StraightMode2026;
-    v.flapsLowGrip = straight ? std::optional<bool>(false) : std::nullopt;
-    v.ersLowGrip = false;
+    CircuitRules::applyTo(i.circuit.get(), i.overtaking, v);
+    applyLowGrip(v, i.weather && i.weather->lowGrip, i.overtaking);
     if (id) {
         for (const auto& [compound, cure] : calibration::cureLaws(*id)) {
             v.setV4Cure(compound, cure);
@@ -473,15 +468,25 @@ SpawnedCar spawnCar(const SpawnInputs& i, Ground& ground) {
     if (i.car.construction) {
         v.setV4TyreConstruction(*i.car.construction);
     }
-    v.reset(i.x, i.z, i.yawRad, i.speedMs, false, ground, nullptr);
-    // What `spawn_car` puts on the settled car: the set's cold pressures, and a cold start spent once the car
-    // is out
+    v.reset(i.x, i.z, i.yawRad, i.speedMs, false, ground, walls);
+    return out;
+}
+
+void spawnOnto(const SpawnInputs& i, VehiclePhysics& v) {
+    // The set's cold pressures, and a cold start spent once the car is out
     i.tyres.applyColdPressures(v);
     v.coldGarageStart = false;
     v.inRace = i.inRace;
     v.ersSession = i.inRace      ? EnergySession::Race
                    : i.timeTrial ? EnergySession::TimeTrial
                                  : EnergySession::Practice;
+    v.engineWear = i.engineWear;
+}
+
+SpawnedCar spawnCar(const SpawnInputs& i, Ground& ground) {
+    SpawnedCar out = settleCar(i, ground, nullptr);
+    VehiclePhysics& v = out.vehicle;
+    spawnOnto(i, v);
     // The energy rules at the start, on a car they govern
     if (v.ers2026) {
         if (!(i.speedMs > kAtRestMs) && v.inRace) {
@@ -489,7 +494,6 @@ SpawnedCar spawnCar(const SpawnInputs& i, Ground& ground) {
         }
         v.ersOutLap = true;
     }
-    v.engineWear = i.engineWear;
     return out;
 }
 
